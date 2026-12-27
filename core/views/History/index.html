@@ -4,22 +4,31 @@
 <title>History</title>
 <link rel="stylesheet" href="/novum.css">
 <style>
-  body { padding: 8px; }
-  button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 6px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  button.on, button:hover { background: var(--soft); }
+  body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-2); font-size: var(--text-sm); }
+  .icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  #new { flex: none; overflow: hidden; }
+  #chats { display: flex; flex-direction: column; gap: 2px; }
+  #chats:empty::before { content: "Your chats will be listed here."; padding: 0 var(--space-2); color: var(--color-muted); }
+  #chats button { width: 100%; justify-content: flex-start; padding: 0 var(--space-3); border: 0; background: none; color: var(--color-muted); font-weight: var(--weight-normal); }
+  #chats button:hover { background: var(--color-soft); color: var(--color-text); }
+  #chats button[aria-current] { background: var(--color-soft-strong); color: var(--color-text); font-weight: var(--weight-medium); }
+  #chats span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--color-accent); animation: pulse 1.4s var(--ease) infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; scale: 0.8; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
 </style>
-<button id="new">+ New chat</button>
-<div id="chats"></div>
+<button id="new"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+<nav id="chats" aria-label="Chats"></nav>
 <script src="/novum.js"></script>
 <script>
 const button = document.querySelector("#new"), list = document.querySelector("#chats");
+const el = (tag, props) => Object.assign(document.createElement(tag), props);
 button.onclick = () => novum.open("");
 novum.chats(chats => list.replaceChildren(...chats.map(c => {
-  const b = document.createElement("button");
-  b.textContent = b.title = (c.running ? "● " : "") + c.title;
-  b.className = c.open ? "on" : "";
-  b.onclick = () => novum.open(c.id);
+  const b = el("button", { title: c.title, onclick: () => novum.open(c.id) });
+  if (c.open) b.ariaCurrent = "true";
+  b.append(el("span", { textContent: c.title }));
+  if (c.running) b.append(el("i", { className: "dot", role: "img", ariaLabel: "Working" }));
   return b;
 })));
 </script>

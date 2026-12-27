@@ -1,8 +1,116 @@
-/* For views: <link rel="stylesheet" href="/novum.css"> gives them the look of the page, light and dark. */
-:root { color-scheme: light dark; --line: light-dark(#ddd, #333); --soft: light-dark(#f4f4f4, #242424); --bg: light-dark(#fff, #161616); --accent: light-dark(#2f6fde, #6ea0ff); }
-* { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); }
-button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 4px 12px; }
-input, textarea, select { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 6px 10px; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* For views: <link rel="stylesheet" href="/novum.css"> gives them the look of the page, light and dark.
+
+   The tokens below are the whole look. The page, Chat and History take every color, size, corner and shadow from them,
+   so changing a token changes it everywhere. Use them in your own styles too: color: var(--color-muted).
+   /root/style.css can set them for everything at once: the tokens in its :root rule reach the page and every view that uses novum.js.
+   All of this is in a layer, so any style of your own wins over it.
+   Buttons: <button class="primary"> is the main action, <button class="quiet"> has no border. */
+@layer novum {
+  :root {
+    color-scheme: light dark;
+
+    /* Colors: light-dark(on a light screen, on a dark screen) */
+    --color-page: light-dark(oklch(0.955 0.006 220), oklch(0.155 0.006 220));          /* behind the windows */
+    --color-surface: light-dark(oklch(0.995 0.002 220), oklch(0.205 0.007 220));       /* a window, a view */
+    --color-raised: light-dark(oklch(1 0 0), oklch(0.25 0.008 220));                   /* a menu, a card over a surface */
+    --color-soft: light-dark(oklch(0.965 0.005 220), oklch(0.25 0.008 220));           /* a quiet fill: hover, code */
+    --color-soft-strong: light-dark(oklch(0.93 0.007 220), oklch(0.3 0.01 220));       /* a stronger fill: what is chosen */
+    --color-line: light-dark(oklch(0.9 0.006 220), oklch(0.3 0.008 220));              /* borders */
+    --color-line-strong: light-dark(oklch(0.82 0.008 220), oklch(0.4 0.01 220));       /* borders of things to type in */
+    --color-text: light-dark(oklch(0.24 0.012 220), oklch(0.93 0.005 220));
+    --color-muted: light-dark(oklch(0.48 0.012 220), oklch(0.72 0.01 220));            /* text that matters less */
+    --color-accent: light-dark(oklch(0.5 0.09 185), oklch(0.78 0.11 185));             /* the main action, focus, what is on */
+    --color-accent-strong: light-dark(oklch(0.43 0.08 185), oklch(0.85 0.11 185));     /* the accent under the pointer */
+    --color-on-accent: light-dark(oklch(1 0 0), oklch(0.2 0.03 185));                  /* text on the accent */
+    --color-accent-soft: color-mix(in oklch, var(--color-accent) 14%, var(--color-surface));
+    --color-danger: light-dark(oklch(0.5 0.18 25), oklch(0.76 0.14 25));               /* errors */
+    --color-danger-soft: color-mix(in oklch, var(--color-danger) 14%, var(--color-surface));
+    --color-success: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
+    --color-warning: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 80));
+
+    /* Type */
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+    --text-xs: 0.75rem;
+    --text-sm: 0.8125rem;
+    --text-md: 0.9375rem;
+    --text-lg: 1.0625rem;
+    --text-xl: 1.375rem;
+    --leading: 1.55;
+    --weight-normal: 400;
+    --weight-medium: 500;
+    --weight-bold: 650;
+
+    /* Space */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --space-6: 2rem;
+
+    /* Shape */
+    --radius-sm: 0.375rem;
+    --radius-md: 0.625rem;
+    --radius-lg: 0.875rem;
+    --radius-full: 999px;
+    --control: 2.25rem;                 /* the height of a button or a field */
+
+    /* Depth */
+    --shadow-sm: 0 1px 2px light-dark(oklch(0.3 0.02 220 / 0.07), oklch(0 0 0 / 0.4));
+    --shadow-md: 0 1px 2px light-dark(oklch(0.3 0.02 220 / 0.06), oklch(0 0 0 / 0.4)), 0 4px 14px light-dark(oklch(0.3 0.02 220 / 0.08), oklch(0 0 0 / 0.35));
+    --shadow-lg: 0 2px 6px light-dark(oklch(0.3 0.02 220 / 0.08), oklch(0 0 0 / 0.45)), 0 16px 40px light-dark(oklch(0.3 0.02 220 / 0.16), oklch(0 0 0 / 0.5));
+
+    /* Motion */
+    --motion-fast: 120ms;
+    --motion-slow: 240ms;
+    --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root { --motion-fast: 0ms; --motion-slow: 0ms; }
+  }
+
+  *, ::before, ::after { box-sizing: border-box; }
+  @supports selector(::-webkit-scrollbar) {
+    ::-webkit-scrollbar { width: 0.75rem; height: 0.75rem; }
+    ::-webkit-scrollbar-thumb { border: 0.25rem solid transparent; border-radius: var(--radius-full); background: var(--color-line-strong) content-box; }
+    ::-webkit-scrollbar-thumb:hover { background-color: var(--color-muted); }
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: var(--color-line-strong) transparent; }
+  }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; font: var(--weight-normal) var(--text-md)/var(--leading) var(--font-sans); color: var(--color-text); background: var(--color-surface); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { margin: 0 0 var(--space-2); line-height: 1.25; font-weight: var(--weight-bold); text-wrap: balance; }
+  h1 { font-size: var(--text-xl); }
+  h2 { font-size: var(--text-lg); }
+  h3 { font-size: var(--text-md); }
+  a { color: var(--color-accent); text-underline-offset: 0.15em; }
+  code, pre, kbd { font-family: var(--font-mono); font-size: 0.9em; }
+  hr { border: 0; border-top: 1px solid var(--color-line); }
+  ::selection { background: color-mix(in oklch, var(--color-accent) 28%, transparent); }
+  ::placeholder { color: var(--color-muted); opacity: 1; }
+
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+    min-height: var(--control); padding: 0 var(--space-3); cursor: pointer;
+    border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); font-weight: var(--weight-medium); white-space: nowrap;
+    transition: background var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast), opacity var(--motion-fast);
+    &:hover { background: var(--color-soft); border-color: var(--color-line-strong); }
+    &:active { background: var(--color-soft-strong); }
+    &:disabled { opacity: 0.5; cursor: default; }
+    &.primary { border-color: transparent; background: var(--color-accent); color: var(--color-on-accent); }
+    &.primary:hover { background: var(--color-accent-strong); }
+    &.quiet { border-color: transparent; background: none; }
+    &.quiet:hover { background: var(--color-soft); }
+  }
+  input:not([type=checkbox], [type=radio], [type=range], [type=color], [type=file]), textarea, select {
+    min-height: var(--control); padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-surface);
+    transition: border-color var(--motion-fast);
+    &:focus-visible { border-color: var(--color-accent); outline-offset: -1px; }
+  }
+  input:is([type=checkbox], [type=radio], [type=range]) { accent-color: var(--color-accent); }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+}
