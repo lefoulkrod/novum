@@ -1,33 +1,102 @@
-// For views: <script src="/novum.js"></script>
+// For views: <script src="/novum.js"></script>. The core's own views, Chat and History, use only this too. You can do without it:
+// it only calls the addresses below, and gets a message {novum: 1, open: "<chat id>"} from the page when the user opens a chat.
 const novum = (() => {
+  const alone = parent === window;                    // opened by itself, not inside the page
+  let open = alone ? location.hash.slice(1) || null : null;   // the chat the user has open: "" is a new one, null is not known yet
+  const looks = [];
   const at = file => location.pathname.split("/").slice(0, 2).join("/") + "/" + encodeURIComponent(file);
+  const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
-  const load = async file => {                        // null if there is no such file
-    const r = await fetch(at(file));
-    return r.status === 404 ? null : check(r).json();
-  };
-  const save = async (file, value) => void check(await fetch(at(file), {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value ?? null) }));
-  function watch(file, use) {                         // use(value) now, and each time the file changes
-    let last;
-    (async function look() {
+  const get = path => fetch(path).then(check).then(r => r.json());
+  const post = (path, value) => fetch(path, json(value)).then(check);
+  const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
+
+  function follow(read, use) {                        // use(value) now, and each time it changes
+    let last, timer, turn = 0;
+    const look = async () => {
+      clearTimeout(timer);
+      const mine = ++turn;
       try {
-        const value = await load(file), text = JSON.stringify(value);
-        if (text !== last) { last = text; use(value); }
+        const value = await read(), text = JSON.stringify(value);
+        if (mine === turn && value !== undefined && text !== last) { last = text; use(value); }
       } catch (e) { console.error(e); }
-      setTimeout(look, 1000);
-    })();
+      if (mine === turn) timer = setTimeout(look, 1000);
+    };
+    looks.push(look);
+    look();
   }
-  let count = 0;
-  const send = (text, chat) => new Promise((ok, no) => {      // to the open chat, or a new one if chat is "new"
-    if (parent === window) return no(Error("novum.send only works in a tab of the chat page"));
-    const mine = ++count;
-    addEventListener("message", function answer(e) {
-      if (e.source !== parent || e.data?.novum !== mine) return;
-      removeEventListener("message", answer);
-      e.data.ok ? ok() : no(Error("novum: the message was not sent"));
-    });
-    parent.postMessage({ novum: mine, text, chat }, "*");
+  addEventListener("message", e => {
+    if (alone || e.source !== parent || e.data?.novum !== 1 || e.data.open === open) return;
+    open = e.data.open;
+    looks.forEach(look => look());
   });
-  return { load, save, watch, send };
+  tell({ hello: 1 });
+
+  const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
+  const api = {
+    // Data. These are JSON files in the view's own folder, which the agent can read and change too.
+    load: async file => {                             // the value in items.json, or null if there is no such file
+      const r = await fetch(at(file));
+      return r.status === 404 ? null : check(r).json();
+    },
+    save: async (file, value) => void await post(at(file), value ?? null),
+    watch: (file, use) => follow(() => api.load(file), use),      // calls use(value) now, and each time the file changes
+
+    // Programs. They are executable files in the view's own folder, or tools in /root/tools, in any language. They run in the view's folder.
+    // const text = await novum.run("forecast", "Denver")          gives what it prints. If it fails, this throws an error with code and output.
+    // const job = novum.run("build", line => show(line))          calls show with each line it prints, while it runs. await job for the end.
+    // job.stop() ends the program, and so does closing the view. Keep to a few at once: a browser allows all views together 6 requests at a time.
+    run: (program, ...args) => {
+      const each = typeof args.at(-1) === "function" ? args.pop() : null, stop = new AbortController();
+      const job = (async () => {
+        let out = "", all = "", rest = "", code;
+        const take = line => {
+          const m = JSON.parse(line), text = m.out ?? m.err;
+          if (text === undefined) { code = m.code; return; }
+          all += text;
+          if (m.out !== undefined) { out += text; each?.(text.replace(/\r?\n$/, "")); }
+        };
+        try {
+          const r = await fetch(at(program), json(args.map(String), { signal: stop.signal }));
+          if (!r.ok) throw Error("novum: " + (await r.json()).error);
+          for (const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); ;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const lines = (rest + value).split("\n");
+            rest = lines.pop();
+            lines.forEach(take);
+          }
+        } catch (e) { if (stop.signal.aborted) return out; throw e; }
+        if (code !== 0) throw Object.assign(Error(`${program} ${code === undefined ? "was cut off" : "ended with exit code " + code}\n${all}`), { code, output: all });
+        return out;
+      })();
+      job.stop = () => stop.abort();
+      return job;
+    },
+
+    // Chats
+    chats: use => follow(async () =>                  // calls use([{id, title, running, open}, ...]) now, and at each change
+      (await get("/api/chats")).map(c => ({ ...c, open: c.id === open })), use),
+    chat: use => tell({ follows: 1 }) && follow(async () => {     // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
+      if (alone) open ??= (await get("/api/chats"))[0]?.id ?? "";
+      const id = open;
+      return id ? { id, ...await get("/api/chats/" + id) } : id === "" ? none : undefined;
+    }, use),
+    send: async (text, chat = open) => {              // sends the agent a message from the user, in the open chat, in "new" or in a chat's id
+      const id = chat && chat !== "new" ? chat
+        : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+      await post("/api/chats/" + id, { text });
+      if (id !== chat) api.open(id); else looks.forEach(look => look());
+    },
+    stop: async (chat = open) => void await post(`/api/chats/${chat}/stop`, {}),   // stops the agent in that chat
+    open: chat => {                                   // shows a chat, in the view that uses novum.chat. "" is a new, empty one
+      open = chat;
+      tell({ open });
+      looks.forEach(look => look());
+    },
+
+    // The page
+    show: view => tell({ show: view }),               // opens a view, or brings it to the front
+  };
+  return api;
 })();

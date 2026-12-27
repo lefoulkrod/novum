@@ -1,0 +1,8 @@
+/* For views: <link rel="stylesheet" href="/novum.css"> gives them the look of the page, light and dark. */
+:root { color-scheme: light dark; --line: light-dark(#ddd, #333); --soft: light-dark(#f4f4f4, #242424); --bg: light-dark(#fff, #161616); --accent: light-dark(#2f6fde, #6ea0ff); }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); }
+button, input, textarea, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 4px 12px; }
+input, textarea, select { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); padding: 6px 10px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }

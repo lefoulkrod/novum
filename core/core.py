@@ -1,6 +1,6 @@
 """The core of novum: a loop that gives a model a shell, and a chat page. The agent cannot change it, but it can
 add tools, views, startup programs and plugins, which are files in /root. None of them can break the loop."""
-import base64, json, mimetypes, os, re, signal, subprocess, threading, time, urllib.error, urllib.request
+import base64, json, mimetypes, os, re, select, signal, socket, subprocess, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -8,27 +8,37 @@ from urllib.parse import unquote
 HOME, CORE = Path("/root"), Path(__file__).resolve().parent
 CHATS, OUTPUT, LOG = HOME / "chats", HOME / "output", HOME / "steps.jsonl"
 TOOLS, VIEWS, STARTUP, PLUGINS = HOME / "tools", HOME / "views", HOME / "startup", HOME / "plugins"
+OWN_VIEWS, LAYOUT = CORE / "views", HOME / "layout.json"    # the core's own views, and where all views are on the page
+STYLE = HOME / "style.css"      # how the page looks, if the agent wants that different
 PIDS = Path("/run/novum")
 OLLAMA, MODEL = os.environ["OLLAMA_URL"], os.environ["MODEL"]
-WAIT = 120          # seconds before a command is left running in the background
+WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
 HOOK_WAIT = 10      # seconds a plugin's before or after may take
 SHOW = 20_000       # characters of output the model sees
 PICTURES = 10       # how many of the latest pictures are sent to the model
 ABOUT = 300         # characters of a tool's description the model sees
 MOST_TOOLS = 100    # how many tools are described
+STOPPED = "[stopped by the user]"
 
 SHELL = [{"type": "function", "function": {
     "name": "shell",
-    "description": f"Run a bash command as root. Each call is a new shell in /root. A command still running "
-                   f"after {WAIT} seconds keeps running, and you get its pid and output file.",
-    "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]},
+    "description": f"Run a bash command as root. Each call is a new shell in /root. If a command takes longer "
+                   f"than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
+                   f"ends, even after you have answered the user, so do not keep checking on it.",
+    "parameters": {"type": "object", "required": ["command"], "properties": {
+        "command": {"type": "string"},
+        "wait": {"type": "number", "description": f"Seconds to wait for it. {WAIT} if left out. Use 0 for something that "
+                                                  f"keeps running, and more when you can do nothing until it is done."}}},
 }}]
 
 lock = threading.Lock()
-turns = {}          # chat id -> {"stop": bool, "proc": Popen}, for chats that are working
+turns = {}          # chat id -> {"stop": bool, "hurry": the user sent a message, "proc": Popen}, for chats that are working
 errors = {}         # chat id -> text of the last failure
 problems = {}       # "plugins/name/script" or "startup/name" -> what went wrong
 used = {}           # chat id -> tokens in its last step
+layout_lock = threading.Lock()
+put_aside = {}      # file -> where the last reset moved it
+news = []           # what the agent is told at its next step
 
 
 # ---- chats: the files are the truth, nothing is kept in memory ----
@@ -37,7 +47,7 @@ def chat_file(cid):
     return CHATS / f"{cid}.jsonl"
 
 
-def waiting_file(cid):      # messages the user sent that the agent has not read yet
+def waiting_file(cid):      # messages the agent has not read yet
     return CHATS / f"{cid}.waiting"
 
 
@@ -98,29 +108,120 @@ def tools():
     return "\n".join(["Your tools. Run them in the shell:", *lines]) if lines else ""
 
 
-# ---- views: folders in /root/views. Each is a tab in the chat page ----
+# ---- views: folders in /root/views. Each is a tab or a window in the page ----
 
 def views():
-    found = []
+    found = [{"name": d.name, "own": True, "url": None, "problem": None, "changed": changed(d)} for d in sorted(OWN_VIEWS.iterdir())]
+    taken = {v["name"] for v in found} | {"api"}
     for d in sorted(VIEWS.glob("[!.]*")):
         try:
             if not d.is_dir():
                 continue
-            url, files = None, [d / "index.html"]
-            if (d / "url").is_file():
-                url, files = (d / "url").read_text(errors="replace").strip(), [d / "url"]
-            else:
-                files += [f for f in d.iterdir() if f.suffix in (".js", ".css")]
-            wrong = None
-            if url is not None and not re.match(r"https?://\S+$", url):
-                wrong = "the file url must hold one address that starts with http"
-            elif not files[0].is_file():
+            url, wrong = None, None
+            if d.name in taken:
+                wrong = "the core uses this name, pick another"
+            elif (d / "url").is_file():
+                url = (d / "url").read_text(errors="replace").strip()
+                if not re.match(r"https?://\S+$", url):
+                    wrong = "the file url must hold one address that starts with http"
+            elif not (d / "index.html").is_file():
                 wrong = "it needs an index.html, or a file called url"
-            found.append({"name": d.name, "url": url, "problem": wrong,
-                          "changed": 0 if wrong else max(f.stat().st_mtime for f in files if f.exists())})
+            found.append({"name": d.name, "own": False, "url": url, "problem": wrong, "changed": changed(d)})
         except OSError:
             pass
     return found
+
+
+def changed(folder):
+    """When a view's pages and programs last changed. Other files do not count. They can be data, which a view follows
+    itself, or something its own program writes, and loading the view again for that could go on forever."""
+    last = 0
+    for at, folders, files in os.walk(folder):
+        folders[:] = [f for f in folders if f[0] not in "._" and f != "node_modules"]
+        for f in files:
+            if f[0] != ".":
+                try:
+                    info = os.stat(os.path.join(at, f))
+                    if f == "url" or info.st_mode & 0o111 or f.endswith((".html", ".js", ".mjs", ".css", ".py", ".sh")):
+                        last = max(last, info.st_mtime_ns)
+                except OSError:
+                    pass
+    return str(last)
+
+
+def program(view, name):
+    """The file of a program that a view may run: one in its own folder or in /root/tools. Links to other places do not count."""
+    folder, tools_folder = (VIEWS / view).resolve(), TOOLS.resolve()
+    if folder.parent != VIEWS.resolve() or not folder.is_dir() or any(p[:1] in ("", ".") for p in name.split("/")):
+        return None
+    for base in (folder, tools_folder):
+        file = (base / name).resolve()
+        if file.is_file() and os.access(file, os.X_OK) and (file.is_relative_to(folder) or file.is_relative_to(tools_folder)):
+            return file
+    return None
+
+
+# ---- the layout: where each view is on the page. The user changes it by dragging, the agent by editing the file ----
+
+def first_layout():
+    """The chat and its history. The agent's views are closed, not deleted."""
+    return {"docked": {"row": [{"tabs": ["History"], "size": 1}, {"tabs": ["Chat"], "size": 4}]}, "windows": [],
+            "closed": [v["name"] for v in views() if not v["own"]]}
+
+
+def layout():
+    """The layout, which version of the file it is, and what is wrong with the file. The page skips parts it does not understand."""
+    try:
+        version = str(LAYOUT.stat().st_mtime_ns)
+        value = json.loads(LAYOUT.read_text())
+        json.dumps(value, allow_nan=False)      # a browser cannot read NaN
+        wrong = None if isinstance(value, dict) and ("docked" in value or "windows" in value) else "it has no docked and no windows"
+    except FileNotFoundError:
+        return {**first_layout(), "closed": []}, "", None
+    except (OSError, ValueError, RecursionError) as e:
+        wrong = f"it cannot be read: {e}"
+    return (None, version, wrong) if wrong else (value, version, None)
+
+
+def save_layout(value, version):
+    """Save it, unless the file changed since the page read it. The agent may have just written it."""
+    with layout_lock:
+        if not isinstance(value, dict) or layout()[1] != version:
+            return None
+        write_json(LAYOUT, value)
+        return layout()[1]
+
+
+def reset():
+    """Back to the first layout and look. The agent's files are moved aside, not deleted."""
+    with layout_lock:
+        put_aside.clear()
+        for file in (LAYOUT, STYLE):
+            if file.exists():
+                old = file.with_name(f"{file.stem}.old{file.suffix}")
+                file.replace(old)
+                put_aside[file] = old
+        news[:] = [f"The user pressed Reset on the page. These files were moved aside: {', '.join(map(str, put_aside.values()))}"]
+        write_json(LAYOUT, first_layout())
+        return layout()[1]
+
+
+def undo_reset():
+    with layout_lock:
+        if not put_aside:
+            return None
+        for file, old in put_aside.items():
+            if old.exists() and (file == LAYOUT or not file.exists()):
+                old.replace(file)
+        put_aside.clear()
+        news.clear()
+        return layout()[1]
+
+
+def write_json(file, value):
+    new = file.with_name(f".{file.name}.{time.time_ns()}")      # so that nobody reads half a file
+    new.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+    new.replace(file)
 
 
 # ---- plugins: scripts in /root/plugins that run around each step ----
@@ -279,6 +380,10 @@ def ask(cid):
     system = "\n\n".join(t for t in [core, tools(), *(p.read_text(errors="replace").strip() for p in plugins("prompt.md"))] if t)
     said += [f"Problem in {k}: {v}" for k, v in list(problems.items())]
     said += [f"Problem in views/{v['name']}: {v['problem']}" for v in views() if v["problem"]]
+    if wrong := layout()[2]:
+        said.append(f"Problem in {LAYOUT}: {wrong}")
+    while news:
+        said.append(news.pop())
     history = with_pictures(read(chat_file(cid)))
     # What plugins say goes last, so that the model's cache of everything above it still works.
     extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
@@ -320,8 +425,13 @@ def send(cid, messages):
 
 # ---- the loop ----
 
-def shell(cid, command):
-    job = OUTPUT / str(time.time_ns())
+def shell(cid, command, wait=None):
+    """Run a command. Gives what the model is told, and whether it went to the background without the model asking."""
+    try:
+        wait = WAIT if wait is None else float(wait)
+    except (TypeError, ValueError):
+        wait = WAIT
+    job, turn = OUTPUT / str(time.time_ns()), turns[cid]
     script, out, codes = (job.with_suffix(s) for s in (".sh", ".txt", ".codes"))
     # The command goes in a file, so that `pkill -f` and `pgrep -f` do not match the shell that runs them.
     script.write_text(f"PATH={TOOLS}:$PATH\ntrap 'echo \"${{PIPESTATUS[*]}}\" > {codes}' EXIT\n{command}\n")
@@ -329,36 +439,73 @@ def shell(cid, command):
         proc = subprocess.Popen(["/bin/bash", "-l", script], cwd=HOME, stdin=subprocess.DEVNULL, stdout=f,
                                 stderr=subprocess.STDOUT, start_new_session=True,
                                 env={**os.environ, "NOVUM_JOB": job.name})
-    turns[cid]["proc"] = proc
-    try:
-        code = proc.wait(WAIT)
-        status = f"exit code {code}"
-        parts = tail(codes).split()     # a failure earlier in a pipe is easy to miss
-        if parts and parts[-1] == str(code) and any(p not in ("0", "141") for p in parts[:-1]):
-            status += f", but parts of the pipe ended with {' | '.join(parts)}"
-        script.unlink()
-    except subprocess.TimeoutExpired:
-        status = f"still running, pid {proc.pid}, output in {out}"
-    turns[cid]["proc"] = None
-    codes.unlink(missing_ok=True)
+    turn["proc"], began = proc, time.monotonic()
+    # When the user sends a message, stop waiting, but let quick commands finish.
+    while proc.poll() is None and (past := time.monotonic() - began) < wait and not (turn["hurry"] and past > 1):
+        time.sleep(0.02)
+    turn["proc"] = None
+    background = proc.returncode is None
+    if background:
+        why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn["hurry"] and wait > 0 else ""
+        status = f"still running, pid {proc.pid}, output in {out}. {why}You get a message when it ends, so do not wait for it or check on it."
+        job.with_suffix(".job").write_text(json.dumps({"chat": cid, "pid": proc.pid, "command": command}))
+        threading.Thread(target=report, args=(cid, proc, job, command), daemon=True).start()
+    else:
+        status = ended(proc, job)
     text = out.read_text(errors="replace")
     if len(text) > SHOW:
         text = f"{text[:SHOW // 2]}\n[... middle cut, full output in {out} ...]\n{text[-SHOW // 2:]}"
-    return {"role": "tool", "tool_name": "shell", "content": f"{text}\n[{status}]".strip()}
+    return {"role": "tool", "tool_name": "shell", "content": f"{text}\n[{status}]".strip()}, background and wait > 0
+
+
+def ended(proc, job):
+    codes, status = job.with_suffix(".codes"), f"exit code {proc.returncode}"
+    parts = tail(codes).split()     # a failure earlier in a pipe is easy to miss
+    if parts and parts[-1] == str(proc.returncode) and any(p not in ("0", "141") for p in parts[:-1]):
+        status += f", but parts of the pipe ended with {' | '.join(parts)}"
+    for suffix in (".codes", ".sh", ".job"):
+        job.with_suffix(suffix).unlink(missing_ok=True)
+    return status
+
+
+def report(cid, proc, job, command):
+    """Tell the agent when a command in the background ends."""
+    proc.wait()
+    out = job.with_suffix(".txt")
+    notify(cid, f"The command with pid {proc.pid} ended: {ended(proc, job)}. It was: {command[:200]}\n"
+                f"Its output is in {out}. The end of it:\n{tail(out, 2000)}")
+
+
+def notify(cid, text):
+    """A message from the core. It wakes the agent, unless the user stopped the chat."""
+    message = {"role": "system", "content": text}
+    with lock:
+        history = read(chat_file(cid))
+        if not history:     # the chat was deleted
+            return
+        if cid not in turns and history[-1].get("content") == STOPPED:
+            append(chat_file(cid), message)
+            append(chat_file(cid), {"role": "assistant", "content": STOPPED})
+            return
+    start(cid, message)
 
 
 def step(cid, turn):
-    message = ask(cid)
+    message, cut = ask(cid), False
     append(chat_file(cid), message)
     for call in message.get("tool_calls") or []:
         args = call["function"].get("arguments") or {}
         if turn["stop"]:
-            result = {"role": "tool", "tool_name": "shell", "content": "[the user pressed stop, this was not run]"}
+            text = "[the user pressed stop, this was not run]"
+        elif cut:       # it may need the one before it to be done
+            text = "[not run, because the command before it is still running]"
         elif call["function"]["name"] != "shell" or not isinstance(args.get("command"), str):
-            result = {"role": "tool", "tool_name": "shell", "content": "[not run: the only tool is shell, with a command]"}
+            text = "[not run: the only tool is shell, with a command]"
         else:
-            result = shell(cid, args["command"])
-        append(chat_file(cid), result)
+            result, cut = shell(cid, args["command"], args.get("wait"))
+            append(chat_file(cid), result)
+            continue
+        append(chat_file(cid), {"role": "tool", "tool_name": "shell", "content": text})
     hooks("after", cid)
 
 
@@ -371,11 +518,12 @@ def run(cid):
                 for m in read(waiting):
                     append(chat, m)
                 waiting.unlink(missing_ok=True)
+                turn["hurry"] = False
                 history = read(chat)
                 unanswered = history and history[-1]["role"] != "assistant"
                 if turn["stop"] or not unanswered:
                     if unanswered:      # mark the end, so a restart does not carry on with it
-                        append(chat, {"role": "assistant", "content": "[stopped by the user]"})
+                        append(chat, {"role": "assistant", "content": STOPPED})
                     del turns[cid]
                     return
             step(cid, turn)
@@ -391,8 +539,9 @@ def start(cid, message=None):
         if message:
             append(waiting_file(cid), message)
         if cid in turns:
+            turns[cid]["hurry"] |= bool(message) and message["role"] == "user"
             return
-        turns[cid] = {"stop": False, "proc": None}
+        turns[cid] = {"stop": False, "hurry": False, "proc": None}
     threading.Thread(target=run, args=(cid,), daemon=True).start()
 
 
@@ -406,8 +555,13 @@ def resume():
         for _ in (last.get("tool_calls") or [])[answered:]:
             append(chat_file(cid), {"role": "tool", "tool_name": "shell",
                                     "content": "[the core restarted while this command was running, its result is unknown]"})
-        if last.get("tool_calls") or last.get("role") == "user" or waiting_file(cid).exists():
+        if last.get("tool_calls") or last.get("role") in ("user", "system") or waiting_file(cid).exists():
             start(cid)
+    for file in OUTPUT.glob("*.job"):
+        for job in read(file, "chat"):
+            notify(job["chat"], f"The computer restarted, which ended the command with pid {job['pid']}. It was: {job['command'][:200]}\n"
+                                f"Its output until then is in {file.with_suffix('.txt')}.")
+        file.unlink()
 
 
 # ---- the chat page ----
@@ -432,6 +586,9 @@ def chats():
 
 
 class Web(BaseHTTPRequestHandler):
+    """The page, and the core's own views."""
+    folder = OWN_VIEWS
+
     def send(self, body, kind="application/json", code=200):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code)
@@ -452,8 +609,14 @@ class Web(BaseHTTPRequestHandler):
         parts = path.strip("/").split("/")
         if path == "/":
             self.send((CORE / "index.html").read_bytes(), "text/html; charset=utf-8")
+        elif path in ("/novum.js", "/novum.css"):
+            self.send_file(CORE, path[1:])
         elif path == "/api/views":
-            self.send(views())
+            place, version, wrong = layout()
+            style = str(STYLE.stat().st_mtime_ns) if STYLE.is_file() else None
+            self.send({"views": views(), "layout": place, "version": version, "problem": wrong, "style": style})
+        elif path == "/style.css":
+            self.send_file(HOME, "style.css")
         elif path == "/api/chats":
             self.send(chats())
         elif re.fullmatch(r"/api/chats/[\w-]+", path):
@@ -466,15 +629,28 @@ class Web(BaseHTTPRequestHandler):
             except (LookupError, TypeError):
                 file = Path("/")
             self.send_file(file.parent, file.name)
+        elif parts[0] != "api":
+            self.send_view(path)
+        else:
+            self.send({"error": "not found"}, code=404)
+
+    def send_view(self, path):
+        view = re.fullmatch(r"/([^./][^/]*)/(.*)", path, re.S)
+        if view:
+            self.send_file(self.folder / view[1], view[2] or "index.html")
         else:
             self.send({"error": "not found"}, code=404)
 
     def do_POST(self):
         chat = re.fullmatch(r"/api/chats/([\w-]+)(/stop)?", self.path)
+        place = re.fullmatch(r"/api/layout(/reset|/undo)?", self.path)
         # Requiring JSON stops other websites from posting here through the user's browser.
-        if not chat or self.headers.get("Content-Type") != "application/json":
+        if not (chat or place) or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "bad request"}, code=400)
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if place:
+            version = {"/reset": reset, "/undo": undo_reset}[place[1]]() if place[1] else save_layout(body.get("layout"), body.get("version"))
+            return self.send({"version": version}, code=200 if version else 409)
         cid = chat[1]
         if chat[2]:
             turn = turns.get(cid)
@@ -491,31 +667,80 @@ class Web(BaseHTTPRequestHandler):
 
 
 class Views(Web):
-    """The views, on a port of their own. To a browser that is another website, so a view cannot touch the chat page."""
+    """The agent's views, on a port of their own. To a browser that is another website, so they cannot touch the page
+    or the core's own views. They can use the same /api."""
+    folder = VIEWS
+
     def do_GET(self):
-        path = unquote(self.path.partition("?")[0])
-        view = re.fullmatch(r"/([^./][^/]*)/(.*)", path, re.S)
-        if path == "/novum.js":
-            self.send_file(CORE, "novum.js")
-        elif view:
-            self.send_file(VIEWS / view[1], view[2] or "index.html")
-        else:
-            self.send({"error": "not found"}, code=404)
+        if self.path.partition("?")[0] == "/":
+            return self.send({"error": "not found"}, code=404)
+        super().do_GET()
 
     def do_POST(self):
-        """Save a data file: /<view>/<name>.json"""
-        m = re.fullmatch(r"/([^./][^/]*)/([\w-][\w.-]*\.json)", unquote(self.path))
+        """Save a data file: /<view>/<name>.json. Or run a program: /<view>/<program>, with a list of arguments."""
+        if self.path.startswith("/api/"):
+            return super().do_POST()
+        m = re.fullmatch(r"/([^./][^/]*)/(.+)", unquote(self.path), re.S)
         if not m or not (VIEWS / m[1]).is_dir() or self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "bad request"}, code=400)
-        value, file = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0)))), VIEWS / m[1] / m[2]
-        new = file.with_name(f".{file.name}.{time.time_ns()}")      # so that nobody reads half a file
-        new.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
-        new.replace(file)
-        self.send({"ok": True})
+        try:
+            value = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        except ValueError:
+            return self.send({"error": "this is not JSON"}, code=400)
+        if m[2].endswith(".json"):
+            if not re.fullmatch(r"[\w-][\w.-]*", m[2]):
+                return self.send({"error": "bad request"}, code=400)
+            write_json(VIEWS / m[1] / m[2], value)
+            return self.send({"ok": True})
+        file = program(m[1], m[2])
+        if not file:
+            return self.send({"error": f"there is no program {m[2]} in the view's folder or in {TOOLS}, or it is not executable"}, code=404)
+        if not isinstance(value, list) or not all(isinstance(a, str) and "\0" not in a for a in value):
+            return self.send({"error": "the arguments must be a list of texts"}, code=400)
+        self.run(file, value, VIEWS / m[1])
+
+    def run(self, file, args, folder):
+        """Answer with a line of JSON for each line the program prints, {"out": text} or {"err": text}, and at the end {"code": number}."""
+        writing = threading.Lock()
+
+        def tell(message):
+            try:
+                with writing:
+                    self.wfile.write(json.dumps(message).encode() + b"\n")
+            except OSError:     # the view is gone, which is noticed below
+                pass
+
+        def pass_on(pipe, kind):
+            for line in pipe:
+                tell({kind: line.decode(errors="replace")})
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-ndjson")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            proc = subprocess.Popen([file, *args], cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                    start_new_session=True, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+        except OSError as e:
+            tell({"err": f"{e}\n"})
+            return tell({"code": 126})
+        readers = [threading.Thread(target=pass_on, args=a, daemon=True) for a in ((proc.stdout, "out"), (proc.stderr, "err"))]
+        for r in readers:
+            r.start()
+        while proc.poll() is None:
+            # The view was closed or loaded again, or it called stop.
+            if select.select([self.connection], [], [], 0.05)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                kill(proc)
+                proc.wait()
+        for r in readers:
+            r.join(1)       # not for ever, because something it left running can hold on to the output
+        tell({"code": proc.returncode})
 
 
 if __name__ == "__main__":
     make_folders()
+    if not LAYOUT.exists():
+        write_json(LAYOUT, layout()[0])
     os.environ["PATH"] = f"{TOOLS}:{os.environ['PATH']}"
     for row in read(LOG, "chat"):
         used[row["chat"]] = row.get("tokens_in", 0) + row.get("tokens_out", 0)

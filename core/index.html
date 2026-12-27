@@ -3,187 +3,537 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>novum</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/novum.css">
 <style>
-  :root { color-scheme: light dark; --line: light-dark(#ddd, #333); --soft: light-dark(#f4f4f4, #1e1e1e); --bg: light-dark(#fff, #141414); }
-  * { box-sizing: border-box; }
-  body { margin: 0; height: 100dvh; display: flex; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); }
-  nav { width: 230px; border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; flex: none; }
-  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 6px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  nav button.on, nav button:hover { background: var(--soft); }
-  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
-  #tabs[hidden], iframe[hidden] { display: none; }
-  #tabs button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; white-space: nowrap; }
-  #tabs button.on, #tabs button:hover { background: var(--soft); }
-  #tabs #beside { margin-left: auto; border: 1px solid var(--line); }
-  #panes { flex: 1; min-height: 0; display: flex; }
-  #chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  #views { flex: 1.5; min-width: 0; min-height: 0; display: none; }
-  .view #views, .beside #views { display: block; }
-  .view #chat { display: none; }
-  .beside #views { border-left: 1px solid var(--line); }
-  iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
-  #log { flex: 1; overflow-y: auto; padding: 20px; }
-  #log > *, form { max-width: 800px; margin: 0 auto 12px; }
-  .user { background: var(--soft); padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .assistant { white-space: pre-wrap; overflow-wrap: anywhere; }
-  details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-  summary { cursor: pointer; font: 13px/1.5 ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  pre { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow-y: auto; margin: 8px 0; }
-  .waiting { opacity: .55; }
-  #log img { display: block; max-width: 100%; max-height: 400px; border: 1px solid var(--line); border-radius: 8px; }
-  .error { color: light-dark(#b00020, #ff8a8a); white-space: pre-wrap; }
-  #stats { font-size: 13px; opacity: .7; min-height: 20px; }
-  form { width: 100%; padding: 0 20px 8px; display: flex; gap: 8px; flex-wrap: wrap; }
-  textarea { flex: 1; min-width: 0; resize: none; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
-  button, textarea { font: inherit; color: inherit; }
-  button { cursor: pointer; }
-  form button { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 0 16px; }
-  #stats { flex-basis: 100%; }
-  @media (max-width: 640px) { nav { display: none; } #panes { flex-direction: column; } .beside #views { border-left: 0; border-top: 1px solid var(--line); } }
+  :root { --gap: 6px; }
+  body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: light-dark(#e9e9ea, #0b0b0b); font-size: 13px; }
+  header { flex: none; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 6px; z-index: 2; }
+  header button { padding: 2px 10px; border-radius: 6px; }
+  #status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: light-dark(#b00020, #ff8a8a); }
+  #menu { position: absolute; top: 34px; left: 6px; min-width: 200px; max-height: 70dvh; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--bg); box-shadow: 0 6px 24px #0004; }
+  #menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 6px 10px; }
+  #menu button:hover { background: var(--soft); }
+  #menu hr { border: 0; border-top: 1px solid var(--line); }
+  #stage { flex: 1; min-height: 0; position: relative; z-index: 1; overflow: hidden; margin: 0 6px 6px; touch-action: none; }
+  #stage > * { position: absolute; }
+  .group { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); overflow: hidden; }
+  .group.window { box-shadow: 0 8px 28px #0005; }
+  .strip { height: 30px; display: flex; align-items: stretch; background: var(--soft); border-bottom: 1px solid var(--line); user-select: none; cursor: grab; }
+  .tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tab { display: flex; align-items: center; border-right: 1px solid var(--line); flex: none; opacity: .65; }
+  .tab.on { background: var(--bg); opacity: 1; box-shadow: inset 0 2px var(--accent); }
+  .strip button { border: 0; border-radius: 0; background: none; padding: 0 8px; white-space: nowrap; cursor: inherit; }
+  .strip .small { padding: 0 7px; cursor: pointer; opacity: .6; }
+  .strip .small:hover { opacity: 1; background: var(--line); }
+  .space { flex: 1; min-width: 12px; }
+  iframe { border: 0; background: #fff; border-radius: 0 0 7px 7px; }
+  .bar { border-radius: 3px; }
+  .bar:hover { background: var(--accent); }
+  #hint { z-index: 9000; pointer-events: none; border: 2px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  #empty { inset: 0; display: grid; place-content: center; opacity: .7; }
+  @media (max-width: 640px) { .tabs { touch-action: pan-x; } }
+  .busy iframe { pointer-events: none; }
+  .busy, .busy * { user-select: none; }
+  [hidden] { display: none !important; }
 </style>
-<nav><button id="new">+ New chat</button><div id="chats"></div></nav>
-<main>
-  <div id="tabs" hidden></div>
-  <div id="panes"><div id="chat">
-  <div id="log"></div>
-  <form>
-    <div id="stats"></div>
-    <textarea rows="3" placeholder="Ask for something" aria-label="Message" autofocus></textarea>
-    <button>Send</button>
-    <button type="button" id="stop" hidden>Stop</button>
-  </form>
-  </div><div id="views"></div></div>
-</main>
+<header>
+  <button id="views" aria-haspopup="true" aria-expanded="false">Views ▾</button>
+  <div id="status" role="status"></div>
+  <button id="reset" title="Put the original chat and history back. Nothing is deleted">Reset</button>
+  <div id="menu" hidden></div>
+</header>
+<div id="stage"><div id="empty" hidden>Nothing is open. Pick something under Views, or press Reset.</div><div id="hint" hidden></div></div>
 <script>
-const $ = s => document.querySelector(s), log = $("#log"), box = $("textarea");
-const newId = () => new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
-// The address is #<chat>, or #<chat>/<view> when a view is open.
-let [id, view = ""] = location.hash.slice(1).split("/").map(decodeURIComponent), drawn = "", listed = "", tabbed = "";
-id ||= newId();
-let views = [], beside = false;
-const viewsAt = `${location.protocol}//${location.hostname}:${+location.port + 9}`;   // 4109, if this is 4100
-const opened = new Map();   // view name -> its iframe, kept so that switching tabs loses nothing
-const address = () => { location.hash = id + (view && "/" + encodeURIComponent(view)); };
-const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text ?? "" });
-const post = (path, body) => fetch("/api/chats/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+// This page is only the window system. What is in the windows are views, each in an iframe. The layout is a tree:
+//   docked:  {row: [...]}, {column: [...]} or {tabs: [names], open: name}, each with a size compared to the ones beside it
+//   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front
+//   closed:  names of views that do not open by themselves
+// Parts of the file that are something else are skipped. /root/style.css is added to this page, if there is one.
+const $ = s => document.querySelector(s), stage = $("#stage"), hint = $("#hint"), menu = $("#menu");
+const LEAST = 90;       // pixels
+let GAP = 6;            // --gap in the style
+const el = (tag, cls, props) => Object.assign(document.createElement(tag), { className: cls || "" }, props);
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+// Another name for this computer, so that the browser runs the agent's views in a process of their own. One that hangs cannot hang this page.
+const host = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[location.hostname] || location.hostname;
+const viewsAt = `${location.protocol}//${host}:${+location.port + 9}`;     // 4109, if this is 4100
 
-function fold(title, body, key, open) {
-  const d = el("details"); d.dataset.key = key; d.open = open.has(key);
-  d.append(el("summary", "", title), el("pre", "", body));
-  return d;
+let views = [], layout = null, version = null, groups = [], frames = new Map(), seen = {};
+let chat = location.hash.slice(1).replace(/[^\w-].*/, "");
+let big = null, drag = null, saves = 0, saving = Promise.resolve(), small = false, front = null;
+
+// ---- the tree ----
+
+const ready = name => views.find(v => v.name === name && !v.problem);
+const kids = n => n.row || n.column;
+const shown = n => n.tabs ? n.tabs.filter(ready) : kids(n).filter(k => shown(k).length);
+const openTab = n => { const s = shown(n); return s.includes(n.open) ? n.open : s[0]; };
+const leaves = n => !n ? [] : n.tabs ? [n] : kids(n).flatMap(leaves);
+const everywhere = () => [...leaves(layout.docked), ...layout.windows];
+const homeOf = name => everywhere().find(n => n.tabs.includes(name));
+const parentOf = (n, at = layout.docked) => !at || at.tabs ? null : kids(at).includes(n) ? at : kids(at).map(k => parentOf(n, k)).find(Boolean) || null;
+const size = n => n.size ?? 1;
+
+function take(names) {
+  for (const n of everywhere()) n.tabs = n.tabs.filter(t => !names.includes(t));
+  layout.closed = layout.closed.filter(t => !names.includes(t));
 }
-const pictures = (m, i) => [m.images || []].flat().map((p, n) =>
-  Object.assign(el("img"), { src: `/api/chats/${id}/pictures/${i}/${n}`, alt: "Picture shown to the agent: " + p, title: p }));
-function draw(data) {
-  const now = JSON.stringify([id, data.messages, data.waiting, data.error, data.running, data.problems]);
-  if (now === drawn) return;
-  drawn = now;
-  const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  const open = new Set([...log.querySelectorAll("details[open]")].map(d => d.dataset.key));
-  const out = []; let calls = [];
-  data.messages.forEach((m, i) => {
-    if (m.role === "tool") {
-      const d = calls.shift();
-      if (d) d.append(el("pre", "", m.content)); else out.push(fold("output", m.content, i, open));
-      out.push(...pictures(m, i));
-      return;
-    }
-    if (m.thinking) out.push(fold("thinking", m.thinking, i + "t", open));
-    if (m.content) out.push(el("div", m.role, m.content));
-    out.push(...pictures(m, i));
-    if (m.role !== "assistant") return;   // a message can land between a command and its result
-    calls = (m.tool_calls || []).map((c, n) => {
-      const cmd = c.function?.arguments?.command ?? JSON.stringify(c.function);
-      return fold("$ " + cmd.split("\n")[0], cmd, i + "c" + n, open);
+function tidy(n = layout.docked, top = true) {        // drop what is empty, and rows and columns of one
+  if (n && !n.tabs) {
+    const key = n.row ? "row" : "column";
+    n[key] = n[key].map(k => tidy(k, false)).filter(Boolean);
+    if (n[key].length < 2) n = n[key].length ? Object.assign(n[key][0], { size: size(n) }) : null;
+  } else if (n && !n.tabs.length) n = null;
+  if (top) { layout.docked = n; layout.windows = layout.windows.filter(w => w.tabs.length); }
+  return n;
+}
+function dock(group, side, beside) {                  // next to another part, or at a side of the whole page
+  const key = side === "left" || side === "right" ? "row" : "column", first = side === "left" || side === "top";
+  const target = beside || layout.docked;
+  if (!target) { layout.docked = group; return; }
+  const up = parentOf(target);
+  if (!beside && target[key]) {
+    group.size = target[key].reduce((a, k) => a + size(k), 0) / target[key].length;
+    target[key].splice(first ? 0 : target[key].length, 0, group);
+  } else if (up?.[key]) {
+    group.size = target.size = size(target) / 2;
+    up[key].splice(up[key].indexOf(target) + (first ? 0 : 1), 0, group);
+  } else {
+    const both = { [key]: first ? [group, target] : [target, group], size: size(target) };
+    group.size = target.size = 1;
+    if (!up) layout.docked = both; else { const list = kids(up); list[list.indexOf(target)] = both; }
+  }
+}
+function arrive(name) {                               // where a view goes that has no place yet
+  if (name === "History") return dock({ tabs: [name] }, "left");
+  const last = layout.docked?.row?.at(-1);
+  if (last?.tabs && !last.tabs.some(t => t === "Chat" || t === "History")) { last.tabs.push(name); last.open = name; return; }
+  const group = { tabs: [name] };
+  dock(group, "right");
+  const list = layout.docked.row;
+  if (list) group.size = Math.max(...list.filter(k => k !== group).map(size));
+}
+function show(name) {
+  if (!ready(name)) return;
+  let n = homeOf(name);
+  if (!n) { take([name]); arrive(name); n = homeOf(name); }
+  n.open = name;
+  raise(n);
+  if (big && !n.tabs.includes(big)) big = null;
+  save();
+}
+function raise(n) {
+  const i = layout.windows.indexOf(n);
+  if (i < 0 || i === layout.windows.length - 1) return false;
+  layout.windows.push(...layout.windows.splice(i, 1));
+  return true;
+}
+function grid() {                                     // every open view in a cell of its own
+  const names = everywhere().flatMap(shown), across = Math.ceil(Math.sqrt(names.length));
+  for (const n of everywhere()) n.tabs = n.tabs.filter(t => !names.includes(t));
+  const rows = [];
+  while (names.length) rows.push({ row: names.splice(0, across).map(t => ({ tabs: [t] })) });
+  const rest = leaves(layout.docked).filter(n => n.tabs.length);    // views that are not ready keep a place
+  layout.docked = { column: rows };
+  for (const n of rest) dock(n, "right");
+  tidy(); big = null; save();
+}
+
+// ---- drawing. The iframes never move in the page, only on it, because moving one would load it again ----
+
+function draw() {
+  const W = stage.clientWidth, H = stage.clientHeight, bars = [];
+  const focus = document.activeElement?.dataset?.key;
+  small = W < 640;
+  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap"));
+  GAP = gap >= 0 ? gap : 6;
+  groups = [];
+  const place = (n, x, y, w, h) => {
+    if (n.tabs) { groups.push({ n, x, y, w, h, z: 1 }); return; }
+    const list = shown(n), row = !!n.row, all = list.reduce((a, k) => a + size(k), 0), room = (row ? w : h) - GAP * (list.length - 1);
+    let at = row ? x : y;
+    list.forEach((k, i) => {
+      const part = room * size(k) / all;
+      if (row) place(k, at, y, part, h); else place(k, x, at, w, part);
+      at += part;
+      if (i < list.length - 1) bars.push({ row, a: k, b: list[i + 1], each: all / room, x: row ? at : x, y: row ? y : at, w: row ? GAP : w, h: row ? h : GAP });
+      at += GAP;
     });
-    out.push(...calls);
-  });
-  for (const m of data.waiting) out.push(el("div", "user waiting", m.content));
-  if (data.error) out.push(el("div", "error", data.error));
-  for (const [k, v] of Object.entries(data.problems)) out.push(el("div", "error", `Problem in ${k}: ${v}`));
-  if (data.running) out.push(el("div", "", "Working…"));
-  log.replaceChildren(...out);
-  if (bottom) log.scrollTop = log.scrollHeight;
-}
-function openView(v) {
-  let f = opened.get(v.name);
-  if (!f) { f = el("iframe"); f.title = v.name; opened.set(v.name, f); $("#views").append(f); }
-  const version = v.url + " " + v.changed;
-  if (f.dataset.version === version) return;
-  f.dataset.version = version;
-  // A view may not use this page's own address, where it could change the chat.
-  const apart = v.url && new URL(v.url).origin === location.origin;
-  f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
-  f.src = v.url || `${viewsAt}/${encodeURIComponent(v.name)}/`;
-}
-function drawViews(running) {
-  for (const [name, f] of opened) if (!views.some(v => v.name === name)) { f.remove(); opened.delete(name); }
-  const now = views.find(v => v.name === view);
-  if (view && !now) { view = ""; address(); }
-  if (now) openView(now);
-  for (const [name, f] of opened) f.hidden = name !== view;
-  document.body.className = !view ? "" : beside ? "beside" : "view";
-  const key = JSON.stringify([views.map(v => v.name), view, beside, running]);
-  if (key === tabbed) return;
-  tabbed = key;
-  const tab = (name, text) => {
-    const b = el("button", name === view ? "on" : "", text);
-    b.onclick = () => {
-      if (name && name === view) delete opened.get(name).dataset.version;   // a second click loads it again
-      view = name; address(); drawViews(running);
-    };
-    return b;
   };
-  const side = el("button", beside ? "on" : "", beside ? "Hide chat" : "Show chat beside");
-  side.id = "beside";
-  side.onclick = () => { beside = !beside; drawViews(running); };
-  $("#tabs").replaceChildren(tab("", (running ? "● " : "") + "Chat"), ...views.map(v => tab(v.name, v.name)), ...(view ? [side] : []));
-  $("#tabs").hidden = !views.length;
+  if (small) {          // a phone: everything is a tab
+    const names = everywhere().flatMap(shown);
+    if (names.length) groups.push({ n: { tabs: names, open: names.includes(front) ? front : names.includes("Chat") ? "Chat" : names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
+  } else {
+    if (layout.docked && shown(layout.docked).length) place(layout.docked, 0, 0, W, H);
+    layout.windows.forEach((n, i) => {
+      if (!shown(n).length) return;
+      const w = Math.min(W, Math.max(160, (n.width ?? 45) / 100 * W)), h = Math.min(H, Math.max(LEAST, (n.height ?? 55) / 100 * H));
+      groups.push({ n, w, h, x: Math.max(0, Math.min(W - w, (n.left ?? 25) / 100 * W)), y: Math.max(0, Math.min(H - h, (n.top ?? 20) / 100 * H)), z: 10 + 3 * i, window: true });
+    });
+    const only = big && groups.find(g => shown(g.n).includes(big));
+    if (only) { groups = [Object.assign(only, { x: 0, y: 0, w: W, h: H, big: true })]; bars.length = 0; } else big = null;
+  }
+
+  stage.querySelectorAll(".group, .bar, .edge").forEach(e => e.remove());
+  for (const b of bars) {
+    const e = el("div", "bar", { onpointerdown: ev => startBar(ev, b) });
+    e.style.cursor = b.row ? "col-resize" : "row-resize";
+    put(e, b, 2); stage.append(e);
+  }
+  for (const g of groups) {
+    stage.append(put(g.el = drawGroup(g), g, g.z));
+    g.strip = g.el.clientTop + g.el.firstChild.offsetHeight;     // measured, because a style can change it
+    if (g.window && !g.big) stage.append(...drawEdges(g));
+  }
+  $("#empty").hidden = groups.length > 0;
+
+  const placed = new Set(everywhere().flatMap(shown));
+  for (const [name, f] of frames) if (!placed.has(name)) { f.remove(); f.next?.remove(); frames.delete(name); }
+  for (const f of frames.values()) f.style.visibility = "hidden";
+  for (const g of groups) {
+    const f = frameFor(openTab(g.n));
+    f.style.visibility = "visible";
+    for (const one of [f, f.next]) if (one) put(one, { x: g.x + g.el.clientLeft, y: g.y + g.strip, w: g.el.clientWidth, h: g.h - g.strip - g.el.clientTop }, g.z + 1);
+  }
+  if (focus) stage.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
-// A view can send a message to the agent, through novum.js.
-addEventListener("message", async e => {
-  const v = views.find(v => !v.url && opened.get(v.name)?.contentWindow === e.source);
-  if (!v || e.origin !== viewsAt || !e.data?.novum) return;
-  if (e.data.chat === "new") { id = newId(); address(); }
-  const ok = await post(id, { text: String(e.data.text) }).then(r => r.ok, () => false);
-  e.source.postMessage({ novum: e.data.novum, ok }, viewsAt);
-  refresh();
+function put(e, r, z) {
+  Object.assign(e.style, { left: r.x + "px", top: r.y + "px", width: Math.max(0, r.w) + "px", height: Math.max(0, r.h) + "px", zIndex: z });
+  return e;
+}
+function drawGroup(g) {
+  const box = el("div", "group" + (g.window ? " window" : "")), strip = el("div", "strip"), tabs = el("div", "tabs");
+  const button = (text, label, act) => el("button", "small", { textContent: text, title: label, ariaLabel: label, onclick: act });
+  tabs.role = "tablist";
+  for (const name of shown(g.n)) {
+    const t = el("div", "tab" + (name === openTab(g.n) ? " on" : "")), b = el("button", "", { textContent: name, role: "tab", ariaSelected: name === openTab(g.n) });
+    t.dataset.name = b.dataset.key = name;
+    b.onclick = () => pick(g.n, name);
+    t.append(b, button("×", "Close " + name, () => { take([name]); layout.closed.push(name); tidy(); save(); }));
+    tabs.append(t);
+  }
+  strip.append(tabs, el("div", "space"));
+  if (!small) {
+    strip.append(
+      g.window ? button("⇥", "Dock on the right", () => { layout.windows.splice(layout.windows.indexOf(g.n), 1); dock({ tabs: g.n.tabs, open: g.n.open }, "right"); save(); })
+        : button("⧉", "Float as a window", () => { big = null; float(shown(g.n), g, null); }),
+      button(g.big ? "▣" : "□", g.big ? "Back to its place" : "Fill the page", () => { big = g.big ? null : openTab(g.n); draw(); }));
+    strip.onpointerdown = e => startMove(e, g);
+  }
+  box.append(strip);
+  return box;
+}
+function drawEdges(g) {                               // over the view, and a little outside the window
+  const OUT = 5, THICK = 8, CORNER = 16, { x, y, w, h } = g;
+  const sides = { top: "ns", bottom: "ns", left: "ew", right: "ew", "top left": "nwse", "bottom right": "nwse", "top right": "nesw", "bottom left": "nesw" };
+  return Object.entries(sides).map(([side, cursor]) => {
+    const both = side.includes(" "), t = both ? CORNER : THICK, e = el("div", "edge", { onpointerdown: ev => startEdge(ev, g, side) });
+    e.style.cursor = cursor + "-resize";
+    return put(e, { x: side.includes("right") ? x + w + OUT - t : x - OUT, y: side.includes("bottom") ? y + h + OUT - t : y - OUT,
+      w: side === "top" || side === "bottom" ? w + 2 * OUT : t, h: side === "left" || side === "right" ? h + 2 * OUT : t }, g.z + 2);
+  });
+}
+function pick(n, name) {
+  if (small) { front = name; draw(); return; }
+  if (big) big = name;
+  if (openTab(n) === name && !raise(n)) return;
+  n.open = name; raise(n); save();
+}
+
+// ---- views in iframes, and loading them again when their files change ----
+
+function load(v) {
+  // An address of this page itself would let a view change the page.
+  const apart = v.url && new URL(v.url).origin === location.origin;
+  const f = el("iframe", "", { title: v.name });
+  f.dataset.name = v.name;
+  f.version = v.url + " " + v.changed;
+  f.addEventListener("load", () => f.contentWindow && tell(f));     // novum.js also asks, but a view may do without it
+  if (!v.own) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
+  if (v.url) whenUp(v.url, f); else f.src = v.own ? `/${v.name}/` : `${viewsAt}/${encodeURIComponent(v.name)}/`;
+  return f;
+}
+async function whenUp(url, f) {                       // the app behind an address can start later than the page
+  for (let i = 0; !i || f.isConnected; i++) {
+    if (await fetch(url, { mode: "no-cors" }).then(() => true, () => false)) break;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  f.src = url;
+}
+function frameFor(name) {
+  if (!frames.has(name)) { const f = load(ready(name)); frames.set(name, f); stage.append(f); }
+  return frames.get(name);
+}
+function reload() {
+  for (const [name, f] of frames) {
+    const v = ready(name), now = v && v.url + " " + v.changed;
+    if (!v || now === (f.next || f).version) { delete seen[name]; continue; }
+    if (seen[name] !== now) { seen[name] = now; continue; }     // wait until the agent is done writing
+    // Load the new one behind the old one, so that nothing flashes.
+    f.next?.remove();
+    const next = f.next = load(v);
+    next.style.cssText = f.style.cssText;
+    next.style.visibility = "hidden";
+    const swap = () => {
+      if (f.next !== next || frames.get(name) !== f) return;
+      f.next = null; frames.set(name, next); f.remove(); draw();
+    };
+    next.onload = swap; setTimeout(swap, 4000);
+    stage.append(next);
+  }
+}
+const tell = f => ready(f.dataset.name)?.url || f.contentWindow.postMessage({ novum: 1, open: chat }, "*");     // not to outside websites
+addEventListener("message", e => {
+  const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
+  if (!f || e.data?.novum !== 1 || ready(f.dataset.name)?.url) return;      // not from outside websites
+  if (typeof e.data.open === "string") {
+    if (!/^[\w-]*$/.test(e.data.open)) return;
+    chat = e.data.open; history.replaceState(null, "", "#" + chat);
+    stage.querySelectorAll("iframe").forEach(tell);
+    // Bring the view that shows chats to the front. That is Chat, or what the agent made in place of it.
+    const placed = everywhere().flatMap(shown).filter(name => name === "Chat" || frames.get(name)?.follows);
+    const seen = groups.map(g => openTab(g.n));
+    if (placed.length && !placed.some(name => seen.includes(name))) { front = placed[0]; show(front); }
+  } else if (e.data.follows) f.follows = true;
+  else if (typeof e.data.show === "string") { front = e.data.show; show(e.data.show); }
+  else tell(f);
 });
-async function refresh() {
-  try {
-    const want = id;
-    const [data, list, found] = await Promise.all([fetch("/api/chats/" + id), fetch("/api/chats"), fetch("/api/views")].map(async r => (await r).json()));
-    if (want !== id) return;
-    views = found.filter(v => !v.problem);
-    drawViews(data.running);
-    draw(data);
-    const s = data.stats;
-    $("#stats").textContent = s.steps ? `${s.steps} steps, ${s.tokens_in.toLocaleString()} tokens in, ${s.tokens_out.toLocaleString()} out, ${s.seconds}s of model time` : "";
-    $("#stop").hidden = !data.running;
-    const rows = JSON.stringify([id, list]);
-    if (rows === listed) return;    // redrawing would lose a click that is under way
-    listed = rows;
-    $("#chats").replaceChildren(...list.map(c => {
-      const b = el("button", c.id === id ? "on" : "", (c.running ? "● " : "") + c.title);
-      b.onclick = () => go(c.id);
-      return b;
-    }));
-  } catch { $("#stats").textContent = "novum is not answering. Trying again."; }
+addEventListener("hashchange", () => { chat = location.hash.slice(1).replace(/[^\w-].*/, ""); stage.querySelectorAll("iframe").forEach(tell); });
+
+// ---- dragging ----
+
+function start(e, move, end) {
+  if (e.button || drag) return;
+  stage.setPointerCapture(e.pointerId);     // the stage stays, while the thing that was pressed is drawn again
+  drag = { x: e.clientX, y: e.clientY, move, end, on: false };
 }
-function go(next) { id = next; if (!beside) view = ""; address(); refresh(); box.focus(); }
-$("#new").onclick = () => go(newId());
-$("#stop").onclick = () => post(id + "/stop");
-$("form").onsubmit = async e => {
-  e.preventDefault();
-  const text = box.value.trim();
-  if (!text) return;
-  address();
-  if ((await post(id, { text })).ok) box.value = "";
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!drag.on && Math.hypot(dx, dy) < 5) return;
+  if (!drag.on) { drag.on = true; document.body.classList.add("busy"); }
+  const r = stage.getBoundingClientRect();
+  drag.move(dx, dy, e.clientX - r.left, e.clientY - r.top);
+});
+function stopDrag(good) {
+  if (!drag) return;
+  const d = drag;
+  drag = null; hint.hidden = true; document.body.classList.remove("busy");
+  if (d.on) d.end(good);
+}
+stage.addEventListener("pointerup", () => stopDrag(true));
+stage.addEventListener("pointercancel", () => stopDrag(false));
+addEventListener("keydown", e => { if (e.key === "Escape") { stopDrag(false); closeMenu(); } });
+
+function startBar(e, b) {                             // the line between two docked parts
+  const a = size(b.a), both = a + size(b.b), least = Math.min(LEAST * b.each, both / 2);
+  start(e, (dx, dy) => {
+    b.a.size = Math.min(both - least, Math.max(least, a + (b.row ? dx : dy) * b.each));
+    b.b.size = both - b.a.size;
+    draw();
+  }, good => { if (good) save(); else { b.a.size = a; b.b.size = both - a; draw(); } });
+}
+const percent = (v, all) => Math.round(v / all * 1000) / 10;
+const setPlace = (n, r) => Object.assign(n, { left: percent(r.x, stage.clientWidth), top: percent(r.y, stage.clientHeight), width: percent(r.w, stage.clientWidth), height: percent(r.h, stage.clientHeight) });
+const oldPlace = ({ left, top, width, height }) => ({ left, top, width, height });
+function startEdge(e, g, side) {                      // the edges and corners of a window
+  const was = oldPlace(g.n), W = stage.clientWidth, H = stage.clientHeight;
+  raise(g.n);
+  start(e, (dx, dy) => {
+    let { x, y, w, h } = g;
+    if (side.includes("left")) { const right = x + w; x = Math.max(0, Math.min(right - 160, x + dx)); w = right - x; }
+    if (side.includes("right")) w = Math.min(W - x, Math.max(160, w + dx));
+    if (side.includes("top")) { const bottom = y + h; y = Math.max(0, Math.min(bottom - LEAST, y + dy)); h = bottom - y; }
+    if (side.includes("bottom")) h = Math.min(H - y, Math.max(LEAST, h + dy));
+    setPlace(g.n, { x, y, w, h });
+    draw();
+  }, good => { if (!good) Object.assign(g.n, was); save(); });
+}
+let pressed = {};
+function startMove(e, g) {                            // a tab, or a whole group by the empty part of its strip
+  if (e.target.closest(".small")) return;
+  const name = e.target.closest(".tab")?.dataset.name, all = shown(g.n), again = pressed.n === g.n && e.timeStamp - pressed.at < 350;
+  pressed = { n: g.n, at: e.timeStamp };
+  if (again) { big = g.big ? null : name || openTab(g.n); draw(); return; }      // a double click fills the page
+  if (name) pick(g.n, name); else if (raise(g.n)) save();
+  if (big) return;
+  const names = name ? [name] : all, whole = names.length === all.length, was = oldPlace(g.n);
+  const r = stage.getBoundingClientRect(), px = e.clientX - r.left - g.x, py = e.clientY - r.top - g.y;
+  let to = null;
+  start(e, (dx, dy, x, y) => {
+    to = target(x, y, g.n, whole);
+    const W = stage.clientWidth, H = stage.clientHeight;
+    if (!to) {
+      const w = g.window ? g.w : Math.min(g.w, W * .5), h = g.window ? g.h : Math.min(g.h, H * .6);
+      const ax = whole && g.window ? px : Math.min(px, w - 40);
+      to = { at: { w, h, x: Math.max(0, Math.min(W - w, x - ax)), y: Math.max(0, Math.min(H - h, y - py)) } };
+      if (g.window && whole) { setPlace(g.n, to.at); draw(); }
+    }
+    put(hint, to.at, 9000); hint.hidden = g.window && whole && !to.group && !to.side;
+  }, good => {
+    if (!good || !to) { if (g.window) Object.assign(g.n, was); draw(); return; }
+    if (to.group === g.n && whole) { draw(); return; }
+    if (to.group && !to.side) {
+      const before = to.group.tabs[to.group.tabs.indexOf(to.before)];
+      take(names);
+      const i = before && !names.includes(before) ? to.group.tabs.indexOf(before) : to.group.tabs.length;
+      to.group.tabs.splice(i, 0, ...names);
+      to.group.open = name || openTab(g.n) || names[0];
+      raise(to.group); tidy(); save();
+    } else if (to.side) {
+      const group = { tabs: names, open: name || openTab(g.n) };
+      take(names);
+      dock(group, to.side, to.group);
+      tidy(); save();
+    } else if (g.window && whole) save();
+    else float(names, to.at, name);
+  });
+}
+function float(names, r, open) {
+  const W = stage.clientWidth, H = stage.clientHeight, w = Math.min(r.w, W * .5), h = Math.min(r.h, H * .6);
+  const shift = r.n ? 24 : 0;       // from the button: a little aside, so that it is seen to float
+  take(names); tidy();
+  layout.windows.push(setPlace({ tabs: names, open: open || r.n?.open || names[0] }, { w, h, x: Math.min(W - w, r.x + shift), y: Math.min(H - h, r.y + shift) }));
+  save();
+}
+// What a drop here would do: a tab in a group, docked at a side of a group or of the page, or null to float.
+function target(x, y, from, whole) {
+  const W = stage.clientWidth, H = stage.clientHeight, edge = 14;
+  const half = (r, side) => ({ x: side === "right" ? r.x + r.w / 2 : r.x, y: side === "bottom" ? r.y + r.h / 2 : r.y,
+    w: side === "left" || side === "right" ? r.w / 2 : r.w, h: side === "top" || side === "bottom" ? r.h / 2 : r.h });
+  const page = x < edge ? "left" : x > W - edge ? "right" : y > H - edge ? "bottom" : y < 5 ? "top" : null;
+  const alone = whole && layout.docked === from;
+  if (page && !alone) {
+    const third = { x: page === "right" ? W * .7 : 0, y: page === "bottom" ? H * .7 : 0, w: page === "left" || page === "right" ? W * .3 : W, h: page === "top" || page === "bottom" ? H * .3 : H };
+    return { side: page, at: third };
+  }
+  const g = groups.filter(g => !(whole && g.window && g.n === from)).sort((a, b) => b.z - a.z).find(g => x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h);
+  if (!g) return null;
+  if (y < g.y + g.strip) {
+    const r = stage.getBoundingClientRect(), tabs = [...g.el.querySelectorAll(".tab")];
+    const next = tabs.find(t => { const b = t.getBoundingClientRect(); return x + r.left < b.left + b.width / 2; });
+    const line = next ? next.getBoundingClientRect().left - r.left : tabs.at(-1).getBoundingClientRect().right - r.left;
+    return { group: g.n, before: next?.dataset.name, at: { x: line - 2, y: g.y, w: whole && g.n === from ? 0 : 60, h: g.strip } };
+  }
+  if (g.window || (whole && g.n === from)) return null;
+  // A window that is only being moved has to come closer, so that it does not dock by accident.
+  const close = layout.windows.includes(from) && whole ? 36 : 90, dx = Math.min(close, g.w / 4), dy = Math.min(close, g.h / 4), ways = { left: (x - g.x) / dx, right: (g.x + g.w - x) / dx, top: (y - g.y - g.strip) / dy, bottom: (g.y + g.h - y) / dy };
+  const [side, near] = Object.entries(ways).sort((a, b) => a[1] - b[1])[0];
+  return near < 1 ? { group: g.n, side, at: half(g, side) } : null;
+}
+
+// ---- keeping in step with the layout file ----
+
+function understand(l) {                              // take what makes sense, and the first place of a view that is in it twice
+  const list = v => Array.isArray(v) ? v : [], had = new Set();
+  const names = v => list(v).filter(t => typeof t === "string" && !had.has(t) && had.add(t));
+  const numbers = (n, keys) => { for (const k of keys) if (!Number.isFinite(n[k]) || k === "size" && n[k] <= 0) delete n[k]; return n; };
+  const part = n => {
+    if (!n || typeof n !== "object") return null;
+    if (Array.isArray(n.tabs)) return numbers({ ...n, tabs: names(n.tabs) }, ["size"]);
+    const key = ["row", "column"].find(k => Array.isArray(n[k]));
+    return key ? numbers({ ...n, [key]: n[key].map(part).filter(Boolean) }, ["size"]) : null;
+  };
+  return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
+}
+let style = null, look = null;      // which version of style.css is on, and its element
+function restyle(now) {
+  if (now === style) return;
+  style = now;
+  const old = look;
+  look = now && el("link", "", { rel: "stylesheet", href: "/style.css?" + now });
+  const done = () => { old?.remove(); if (layout) draw(); };
+  if (!look) return done();
+  look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
+  document.head.append(look);
+}
+const first = () => ({ docked: { row: [{ tabs: ["History"], size: 1 }, { tabs: ["Chat"], size: 4 }] }, windows: [], closed: [] });
+function save() {
+  draw();
+  saves++;
+  const mine = JSON.stringify(layout);
+  // One at a time, because each needs the version that the one before it made.
+  saving = saving.then(async () => {
+    const r = await post("/api/layout", { layout: JSON.parse(mine), version });
+    if (r.ok) version = (await r.json()).version; else version = null;      // the agent changed the file: take that one
+  }).catch(() => { version = null; }).finally(() => { saves--; });
+}
+async function refresh() {
+  const began = version;
+  let now;
+  try { now = await (await fetch("/api/views")).json(); }
+  catch { $("#status").textContent = "novum is not answering. Trying again."; return; }
+  try {
+    if (drag || saves || began !== version) return;
+    restyle(now.style ?? null);
+    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : "";
+    const before = JSON.stringify([views.map(v => [v.name, v.problem, v.url])]);
+    views = now.views;
+    let changed = before !== JSON.stringify([views.map(v => [v.name, v.problem, v.url])]);
+    if (now.layout && now.version !== version) { layout = understand(now.layout); version = now.version; changed = true; }
+    if (!layout) { layout = first(); changed = true; }
+    if (!now.layout) version = now.version;
+    const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !layout.closed.includes(v.name));
+    if (fresh.length && now.layout) {
+      for (const v of fresh) if (v.own) layout.closed.push(v.name); else { arrive(v.name); front = v.name; }
+      save();
+    } else if (changed) draw();
+    reload();
+  } catch (e) { console.error(e); }
+}
+
+// ---- the bar on top ----
+
+function closeMenu() { menu.hidden = true; $("#views").ariaExpanded = false; }
+$("#views").onclick = () => {
+  if (!menu.hidden) return closeMenu();
+  const item = (text, act) => el("button", "", { textContent: text, onclick: () => { closeMenu(); act(); } });
+  menu.replaceChildren(...views.map(v => v.problem ? el("button", "", { textContent: `⚠ ${v.name}: ${v.problem}`, onclick: closeMenu })
+    : item((homeOf(v.name) ? "✓ " : "\u2003 ") + v.name, () => { front = v.name; show(v.name); })), el("hr"), item("Arrange in a grid", grid));
+  menu.hidden = false; $("#views").ariaExpanded = true;
+};
+addEventListener("pointerdown", e => { if (!e.target.closest("#menu, #views")) closeMenu(); });
+let undo = false, undoTimer;
+async function reset() {
+  await saving;
+  const r = await post("/api/layout/reset");
+  if (!r.ok) throw Error("reset did not work");
+  for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
+  frames.clear(); big = null; front = null; version = null; layout = null; restyle(null);
+}
+function offer(on) {
+  undo = on; $("#reset").textContent = on ? "Undo reset" : "Reset";
+  clearTimeout(undoTimer);
+  if (on) undoTimer = setTimeout(() => offer(false), 10000);
+}
+$("#reset").onclick = async () => {
+  try {
+    if (undo) { offer(false); await saving; await post("/api/layout/undo"); version = null; } else { await reset(); offer(true); }
+  } catch { $("#status").textContent = "Reset did not work. Try again."; }
   refresh();
 };
-box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
-(async function loop() { await refresh(); setTimeout(loop, 1000); })();
+
+// A click inside a view is not seen here, but the browser says which iframe has the focus.
+let last = null;
+setInterval(() => {
+  const name = document.activeElement?.tagName === "IFRAME" ? document.activeElement.dataset.name : null;
+  if (name === last) return;
+  last = name;
+  if (!name || !layout) return;
+  closeMenu();
+  const n = homeOf(name);
+  if (n && !drag && raise(n)) save();
+}, 150);
+new ResizeObserver(() => layout && draw()).observe(stage);
+
+(async () => {
+  if (location.search === "?reset") {       // for when a view hangs the page, or a style hides the button: nothing is loaded before this
+    while (!await reset().then(() => true, () => false)) await new Promise(r => setTimeout(r, 1000));
+    history.replaceState(null, "", "/" + location.hash);
+  }
+  while (true) { await refresh(); await new Promise(r => setTimeout(r, 500)); }
+})();
 </script>
 </html>

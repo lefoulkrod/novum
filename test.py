@@ -9,6 +9,7 @@ NAME, PORT, VIEWS = "novum-test", 4150, 4159
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
        "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake"}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
+# A command can be [command, wait], and {"together": [...]} is several in one step.
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,7 @@ class H(BaseHTTPRequestHandler):
                 if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.loads(m["content"]), 0
                 elif m["role"] == "tool": ran += 1
             m = {"role": "assistant", "content": "done"}
-            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": {"command": todo[ran]}}}]}
+            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
             out = {"message": m, "prompt_eval_count": 100, "eval_count": 10}
         data = json.dumps(out).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
@@ -131,12 +132,40 @@ def test_long():
     out = inside('''
 import sys, time, threading; sys.path.insert(0, "/core")
 import core
-core.WAIT = 1; core.turns["x"] = {"proc": None}
-print(core.shell("x", "echo begun; sleep 4; echo ended")["content"])
+core.turns["x"] = {"proc": None, "hurry": False}
 t = time.time(); core.shell("x", "sleep 30 & echo ok"); print("quick", time.time() - t < 1)
 ''', "python3")
-    check("a long command goes on in the background", "begun" in out and "still running, pid" in out, out)
     check("a background program does not block", "quick True" in out, out)
+
+
+def test_background():
+    say("bg", ["echo begun; sleep 3; echo ended; false | true", 1], "echo meanwhile")
+    first = outputs("bg")
+    check("a long command goes on in the background", "begun" in first[0] and "still running, pid" in first[0] and "meanwhile" in first[1], first)
+    check("the agent is woken when it ends", until(lambda: [m["role"] for m in chat("bg")["messages"]][-2:] == ["system", "assistant"]), chat("bg")["messages"])
+    note = finish("bg")["messages"][-2]["content"]
+    check("and told how it ended", "exit code 0, but parts of the pipe ended with 1 | 0" in note and "ended" in note and "begun" in note, note)
+
+    say("zero", {"together": [["sleep 3333", 0], "echo next"]}, "pkill -xf 'sleep 3333'")
+    o = outputs("zero")
+    check("wait 0 does not hold up the next command", "still running" in o[0] and "next" in o[1], o)
+    say("order", {"together": [["sleep 3; echo x > /tmp/first", 1], "touch /tmp/second"]})
+    o = outputs("order")
+    check("a command does not run while the one before it is unexpectedly still going", "not run" in o[1] and "No such file" in inside("ls /tmp/second"), o)
+
+    began = time.time()
+    say("default", "sleep 30")
+    finish("default")
+    check("the default wait is 10 seconds", 9 < time.time() - began < 14, time.time() - began)
+    web("/api/chats/default/stop", {})
+
+    say("halt", ["sleep 7", 0], ["sleep 60", 600])
+    until(lambda: inside("pgrep -xf 'sleep 60'").strip())
+    web("/api/chats/halt/stop", {})
+    until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
+    m = finish("halt")["messages"]
+    check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
+    check("no leftovers from finished commands", not [f for f in inside("cd /root/output; for j in *.job; do cat $j; done").splitlines() if "sleep 7" in f])
 
 
 def test_hooks():
@@ -205,18 +234,106 @@ def test_refused():
 
 def test_views():
     check("a new agent has made nothing", not blank, blank)
-    inside('''cd /root/views; mkdir "To do" live wrong empty; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
+    inside('''cd /root/views; mkdir "To do" live wrong empty Chat; echo x > Chat/index.html; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
 echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/views/secret.json''')
-    found = {v["name"]: v for v in json.loads(web("/api/views")[1])}
+    listed = lambda: json.loads(web("/api/views")[1])
+    found = {v["name"]: v for v in listed()["views"] if not v["own"]}
     check("views are listed", found["To do"]["url"] is None and found["live"]["url"] == "http://localhost:4151", found)
-    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"], found)
+    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"] and found["Chat"]["problem"], found)
     path = "/To%20do/"
     check("a view is served on its own port", "hello" in web(path, port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web("/views" + path)[0] == 404)
     check("a view's data can be read", json.loads(web(path + "items.json", port=VIEWS)[1]) == {"a": 1})
     check("and saved", web(path + "items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/views/To do/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/views/To do'"))
-    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] == 400 for p in (path + "index.html", path + "..%2fx.json", "/../x.json", "/nope/x.json")))
-    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/%2e%2e/steps.jsonl", "/secret.json", "/api/chats")))
+    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "index.html", path + "..%2fx.json", "/../x.json", "/nope/x.json")) and inside("cat '/root/views/To do/index.html'; ls /root/x.json /root/views/x.json").count("No such") == 2 and "hello" in inside("cat '/root/views/To do/index.html'"))
+    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/%2e%2e/steps.jsonl", "/secret.json", "/", "/api/nothing")))
+    check("a view can use the chats", web("/api/chats", port=VIEWS)[0] == 200)
+    check("the core's own views are on the page's port", "novum.chat(" in web("/Chat/")[1] and "novum.chats(" in web("/History/")[1] and web("/Chat/../../core.py")[0] == 404 and web(path)[0] == 404)
+    was = lambda: next(v["changed"] for v in listed()["views"] if v["name"] == "To do")
+    before = was()
+    inside("echo 1 > '/root/views/To do/other.json'")
+    check("new data does not load a view again", was() == before)
+    inside("mkdir '/root/views/To do/js'; echo 1 > '/root/views/To do/js/a.js'")
+    check("a changed file does", was() != before)
     check("other websites cannot post", web("/api/chats/evil", {"text": "x"}, "text/plain")[0] == 400 and web(path + "items.json", "x", "text/plain", VIEWS)[0] == 400)
+
+
+def run(path, args, kind="application/json"):
+    """Run a program the way a view does. Gives the status, and each line of the answer."""
+    status, text = web(path, args, kind, VIEWS)
+    return status, [json.loads(line) for line in text.splitlines()]
+
+
+def test_programs():
+    inside("""mkdir -p /root/views/P/bin /root/views/P/.hid; cd /root/views/P; echo hi > index.html
+printf '#!/bin/sh\\nprintf "%%s|" "$@"; pwd; echo oops >&2' > show
+printf '#!/bin/sh\\necho partly; exit 3' > bin/fail
+printf '#!/usr/bin/env python3\\nimport time\\nfor i in range(3): print(i); time.sleep(.5)' > slow
+printf '#!/bin/sh\\nsleep 1717 & echo started' > leaves
+printf '#!/bin/sh\\necho on; exec sleep 1818' > forever
+printf 'no first line' > strange; printf '#!/no/such\\n' > nothing
+printf '#!/bin/sh\\necho from a tool' > /root/tools/viewtool; echo '#!/bin/sh' > plain; echo secret > /root/outside
+chmod +x show bin/fail slow leaves forever strange nothing /root/tools/viewtool; cp show .hid/show; cp show .dot
+ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/views/L; ln -s /root/tools/viewtool toollink""")
+    code, lines = run("/P/show", ["a b", "$(id)", "; ls", "*", ""])
+    out = "".join(l.get("out", "") for l in lines)
+    check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/root/views/P\n", lines)
+    check("errors are kept apart, and the exit code comes last", {"err": "oops\n"} in lines and lines[-1] == {"code": 0}, lines)
+    check("a failure gives the output and the exit code", run("/P/bin/fail", [])[1] == [{"out": "partly\n"}, {"code": 3}])
+    check("tools can be run too, also by a link", all(run(p, [])[1][0] == {"out": "from a tool\n"} for p in ("/P/viewtool", "/P/toollink")))
+    check("a program that cannot start is a failure", all(run(p, [])[1][-1]["code"] not in (0, None) for p in ("/P/strange", "/P/nothing")), run("/P/strange", []))
+    no = ["/P/link", "/P/dirlink/id", "/L/id", "/P/..%2f..%2f..%2fusr%2fbin%2fid", "/P/%2fusr%2fbin%2fid", "/P/plain", "/P/index.html", "/P/.dot", "/P/.hid/show", "/P/bin", "/P/none", "/P/bin/../../../../usr/bin/id"]
+    check("nothing else can be run", all(run(p, [])[0] == 404 for p in no), [(p, run(p, [])) for p in no])
+    check("arguments must be a list of texts", all(run("/P/show", a)[0] == 400 for a in ("a b", {"a": 1}, [1], [["a"]], ["a\0b"])))
+    check("other websites cannot run programs", run("/P/show", [], "text/plain")[0] == 400)
+    check("and not on the page's port", web("/P/show", [])[0] == 400 and web("/api/P/show", [], port=VIEWS)[0] == 400)
+    req, began, times = urllib.request.Request(f"http://127.0.0.1:{VIEWS}/P/slow", b"[]", {"Content-Type": "application/json"}), time.time(), []
+    with urllib.request.urlopen(req, timeout=10) as r:
+        for _ in r:
+            times.append(time.time() - began)
+    check("lines come while it runs", len(times) == 4 and times[0] < 0.5 and times[2] > 0.9, times)
+    began = time.time()
+    check("something it leaves running does not hold it up", run("/P/leaves", [])[1] == [{"out": "started\n"}, {"code": 0}] and time.time() - began < 3 and inside("pgrep -xf 'sleep 1717'").strip())
+    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{VIEWS}/P/forever", b"[]", {"Content-Type": "application/json"}), timeout=10) as r:
+        r.readline()
+        going = inside("pgrep -xf 'sleep 1818'").strip()
+    check("a program stops when its view goes away", going and until(lambda: not inside("pgrep -xf 'sleep 1818'").strip(), 5), going)
+    was = lambda: next(v["changed"] for v in json.loads(web("/api/views")[1])["views"] if v["name"] == "P")
+    before = was()
+    inside("cd /root/views/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
+    check("a file that a program writes does not load the view again", was() == before)
+    inside("echo '# new' >> /root/views/P/show")
+    check("a changed program does", was() != before)
+
+
+def test_layout():
+    now = lambda: json.loads(web("/api/views")[1])
+    first = now()
+    names = [p["tabs"] for p in first["layout"]["docked"]["row"]]
+    check("the first layout has the history and the chat", names == [["History"], ["Chat"]] and "History" in inside("cat /root/layout.json"), first)
+    place = {"docked": {"tabs": ["Chat"]}, "windows": [{"tabs": ["History"], "left": 10}], "closed": []}
+    check("the page can save a layout", web("/api/layout", {"layout": place, "version": first["version"]})[0] == 200 and now()["layout"] == place, now())
+    check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
+    inside("""echo '{"docked": {"row": [5, {"tabs": "Chat"}, {"tabs": ["Chat"], "size": "big", "mine": 1}]}, "mine": 2}' > /root/layout.json""")
+    check("a strange layout is left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
+    unusable = ["[]", "{}", '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
+    check("one that cannot be used is reported", all(inside(f"cat > /root/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
+    inside("echo 'body { color: red }' > /root/style.css")
+    check("the page gets the agent's style", now()["style"] and "red" in web("/style.css")[1])
+    check("a broken layout file is reported", now()["layout"] is None and "cannot be read" in now()["problem"], now())
+    say("layout", "true")
+    finish("layout")
+    check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
+    check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and [p["tabs"] for p in now()["layout"]["docked"]["row"]] == names and not now()["problem"], now())
+    check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
+    check("both are kept", "docked" in inside("cat /root/layout.old.json") and "red" in inside("cat /root/style.old.css"))
+    say("layout", "true")
+    finish("layout")
+    told = inside("grep -c 'pressed Reset' /tmp/requests.jsonl").strip()      # in whichever chat had the next step
+    check("the agent is told about the reset, once", told == "1", told)
+    inside("echo 'body { color: blue }' > /root/style.css")
+    web("/api/layout/reset", {})
+    check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
+    check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
 
 
 def test_status():
@@ -230,21 +347,25 @@ def test_status():
 
 
 def test_waiting():
-    say("wait", "sleep 4; echo slept")
+    say("wait", ["sleep 6; echo slept", 600])
     until(lambda: chat("wait")["messages"])
     web("/api/chats/wait", {"text": "one more thing"})
     check("a message sent during work is shown as waiting", [m["content"] for m in chat("wait")["waiting"]] == ["one more thing"])
+    began = time.time()
     data = finish("wait")
-    check("and is read after the command", [m["role"] for m in data["messages"]] == ["user", "assistant", "tool", "user", "assistant"] and not data["waiting"], data["messages"])
+    check("and is read at once, while the command goes on", time.time() - began < 3 and "the user sent a message" in data["messages"][2]["content"] and [m["role"] for m in data["messages"]] == ["user", "assistant", "tool", "user", "assistant"] and not data["waiting"], data["messages"])
+    check("and the command still finishes", until(lambda: any(m["role"] == "system" and "slept" in m["content"].split("The end of it:")[-1] for m in chat("wait")["messages"])), chat("wait")["messages"])
 
 
 def test_restart():
-    say("stopped", "sleep 60")
-    say("cut", "sleep 61", "echo after restart")
-    until(lambda: inside("pgrep -xf 'sleep 60'").strip() and inside("pgrep -xf 'sleep 61'").strip())
+    say("stopped", ["sleep 63", 600])
+    say("cut", ["sleep 61", 600], "echo after restart")
+    say("behind", ["sleep 62", 0])
+    finish("behind")
+    until(lambda: inside("pgrep -xf 'sleep 63'").strip() and inside("pgrep -xf 'sleep 61'").strip())
     web("/api/chats/stopped/stop", {})
-    check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 60'").strip())
-    web("/api/chats/cut", {"text": "sent before the restart"})
+    check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 63'").strip())
+    inside("""echo '{"role": "user", "content": "sent before the restart"}' > /root/chats/cut.waiting""")
     inside("pkill -f core/core.py")
     time.sleep(1)
     until(lambda: web("/api/chats")[0] == 200)
@@ -252,6 +373,7 @@ def test_restart():
     said = [m.get("content") for m in data["messages"]]
     check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("core restarted" in s for s in said), said)
     check("a waiting message survives a restart", "sent before the restart" in said, said)
+    check("the agent is told that a restart ended a background command", any("computer restarted" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
     check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
     check("one copy of each startup program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
 
@@ -266,7 +388,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_status, test_waiting)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
         for t, r in [*runs, (test_restart, None)]:
             try:
                 r.result() if r else t()

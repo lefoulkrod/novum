@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>History</title>
+<link rel="stylesheet" href="/novum.css">
+<style>
+  body { padding: 8px; }
+  button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button.on, button:hover { background: var(--soft); }
+</style>
+<button id="new">+ New chat</button>
+<div id="chats"></div>
+<script src="/novum.js"></script>
+<script>
+const button = document.querySelector("#new"), list = document.querySelector("#chats");
+button.onclick = () => novum.open("");
+novum.chats(chats => list.replaceChildren(...chats.map(c => {
+  const b = document.createElement("button");
+  b.textContent = b.title = (c.running ? "● " : "") + c.title;
+  b.className = c.open ? "on" : "";
+  b.onclick = () => novum.open(c.id);
+  return b;
+})));
+</script>
+</html>
