@@ -1,6 +1,14 @@
 # novum
 
-An AI agent with its own Linux computer and one tool: a shell. It builds everything else itself.
+A bare minimum harness for an AI agent. The agent gets its own Linux computer and one tool: a shell. It builds the rest of its harness itself.
+
+## The idea
+
+- The agent decides. The core has only the guardrails it needs, and leaves every other choice to the agent.
+- The agent builds its own harness. It starts with no browser, no memory system and no sub agents. When it needs something, it makes it, and has it from then on.
+- Everything is a program or a file. A tool is a program. A window on the page is a folder with a page and programs. A conversation is a text file. The agent can use any language, and everything Linux already has.
+
+The main guardrails are these. The agent cannot change the core. When something it made breaks, the agent is told, and it can still work and repair it. You can always bring the first page back with Reset.
 
 ## Start it
 
@@ -21,7 +29,7 @@ Open http://localhost:4100 and ask for something. Try "make me a shopping list I
 | `/root/startup` | Programs that keep running |
 | `/root/plugins` | Changes to how it works at each step |
 
-It cannot edit the harness, which is in `core/`.
+The core itself is in `core/`.
 
 ## The page
 
