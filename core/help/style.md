@@ -1,13 +1,26 @@
-# /root/style.css: how the page looks
+# /root/style.css: how everything looks
 
-This is added to the page around the views: its tabs, borders, colors and spacing. It works as soon as you save it. /core/index.html has the names to use. Views have their own styles, so change those in the view.
+The look is a list of tokens: named colors, sizes, corners, shadows and fonts. /core/novum.css has the whole list, with a note on each. The page, Chat and History use only those. To restyle, set tokens in a `:root` rule in this file. It works as soon as you save it, in the page and in every view that uses novum.js.
 
 ```bash
 cat > /root/style.css <<'EOF_STYLE'
-:root { --gap: 10px; --accent: #d08000; --line: #7a6a50; --soft: #f3ead8; --bg: #fffaf0; }
-body { background: #e4d8c0; }
-.group { border-radius: 0; }
+:root {
+  --color-accent: light-dark(#b45309, #fdba74);
+  --color-on-accent: light-dark(#ffffff, #431407);
+  --color-page: light-dark(#efe6d8, #1c1917);
+  --radius-lg: 4px;
+  --shadow-sm: none;
+  --font-sans: Georgia, serif;
+  --gap: 10px;
+}
 EOF_STYLE
 ```
 
-If you delete the file, the first look is back. So it is when the user presses Reset.
+- Write the selector as `:root` and nothing else. Only the tokens in such a rule reach the views.
+- light-dark(a, b) is a on a light screen and b on a dark one. Put `color-scheme: dark` in the rule to make everything dark on every screen.
+- When you change --color-accent, set --color-on-accent too. It is the text on the accent, and it must be easy to read there. The same goes for --color-text on --color-surface.
+- Use tokens for everything they cover. Any other rule in this file reaches only the page around the views, and it can break when the page changes. If you need one, /core/index.html has the names, such as .group, .strip and .tab.
+- In a view of your own, link /novum.css and use the tokens, such as `color: var(--color-muted)` and `padding: var(--space-3)`. Then the view follows the look, and any restyle. `<button class="primary">` is the main action. `<button class="quiet">` has no border.
+- A style in the view itself wins over the tokens' defaults, so a view can still look different on purpose.
+
+If you delete the file, the first look is back. So it is when the user picks Reset in the search box on top. If a style hides that, the user can open http://localhost:4100/?reset.

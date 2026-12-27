@@ -1,9 +1,11 @@
 // For views: <script src="/novum.js"></script>. The core's own views, Chat and History, use only this too. You can do without it:
-// it only calls the addresses below, and gets a message {novum: 1, open: "<chat id>"} from the page when the user opens a chat.
+// it only calls the addresses below, and gets a message {novum: 1, open: "<chat id>", tokens: "<the tokens that /root/style.css sets>"}
+// from the page when the user opens a chat or the style changes.
 const novum = (() => {
   const alone = parent === window;                    // opened by itself, not inside the page
   let open = alone ? location.hash.slice(1) || null : null;   // the chat the user has open: "" is a new one, null is not known yet
   const looks = [];
+  const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /root/style.css sets, as in the page
   const at = file => location.pathname.split("/").slice(0, 2).join("/") + "/" + encodeURIComponent(file);
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
@@ -26,9 +28,21 @@ const novum = (() => {
     look();
   }
   addEventListener("message", e => {
-    if (alone || e.source !== parent || e.data?.novum !== 1 || e.data.open === open) return;
+    if (alone || e.source !== parent || e.data?.novum !== 1) return;
+    if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
+    if (e.data.open === open) return;
     open = e.data.open;
     looks.forEach(look => look());
+  });
+  // The page's keys work inside a view too: Control and K for its launcher, or Command and K on a Mac. And for its windows Alt and Shift,
+  // or Control and Option on a Mac, with an arrow, W, F or T. A view that uses one of these itself keeps it, if it calls preventDefault.
+  const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
+  addEventListener("keydown", e => {
+    const find = (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyK";
+    const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT])$/.test(e.code);
+    if (alone || e.defaultPrevented || !find && !move) return;
+    e.preventDefault();
+    tell({ key: e.code });
   });
   tell({ hello: 1 });
 
