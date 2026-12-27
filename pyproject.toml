@@ -1,0 +1,54 @@
+[project]
+name = "novum"
+version = "0"
+requires-python = ">=3.13"
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.18",
+    "mypy>=2.5.0",
+    "ruff>=0.17.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "N", "B", "SLF", "TID", "PLC2701", "PLW0603"]
+preview = true
+explicit-preview-rules = true
+
+[tool.ruff.lint.per-file-ignores]
+"core/core.py" = ["E402"]       # it has to say where the packages are before it imports them
+
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = ["do_GET", "do_POST"]        # Python's web server calls them by these names
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"unittest.mock".msg = "No mocks of internals. Pass a fake in through the public API."
+"mock".msg = "No mocks of internals. Pass a fake in through the public API."
+"pytest_mock".msg = "No mocks of internals. Pass a fake in through the public API."
+
+[tool.mypy]
+strict = true
+files = ["."]
+mypy_path = "core"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]         # tests and scripts are checked too, but need no types of their own
+module = ["test", "tests.*", "compare", "check"]
+disallow_untyped_defs = false
+disallow_untyped_calls = false
+disallow_incomplete_defs = false
+
+[tool.importlinter]
+root_package = "novum"
+
+[[tool.importlinter.contracts]]
+name = "Other code imports from a package, not from its files"
+type = "private_modules"
+
+[[tool.importlinter.contracts]]
+name = "Packages do not import each other in a circle"
+type = "acyclic_siblings"
+ancestors = ["novum"]

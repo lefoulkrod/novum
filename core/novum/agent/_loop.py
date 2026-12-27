@@ -1,0 +1,107 @@
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from novum.chats import Chats
+from novum.extensions import Plugins
+from novum.model import Model
+from novum.programs import Programs
+
+from ._briefing import Briefing
+from ._shell import Shell
+from ._step import Step
+from ._turn import Turn
+
+STOPPED = "[stopped by the user]"
+
+
+class Agent:
+    def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins, programs: Programs,
+                 make_folders: Callable[[], None]) -> None:
+        """make_folders() is called before each step, because the agent may have deleted some."""
+        self._chats, self._shell, self._briefing, self._programs, self._make_folders = chats, shell, briefing, programs, make_folders
+        self._step = Step(chats, model, shell, briefing, plugins, self._notify)
+        self._lock = threading.Lock()
+        self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
+        self._errors: dict[str, str] = {}       # chat id -> text of the last failure
+
+    def running(self, cid: str) -> bool:
+        return cid in self._turns
+
+    def error(self, cid: str) -> str | None:
+        return self._errors.get(cid)
+
+    def problems(self) -> dict[str, str]:
+        """What is wrong with the things the agent made."""
+        return self._briefing.problems()
+
+    def say(self, cid: str, text: str) -> None:
+        """A message from the user."""
+        self._start(cid, {"role": "user", "content": text})
+
+    def stop(self, cid: str) -> None:
+        turn = self._turns.get(cid)
+        if turn:
+            turn.stop = True
+            if proc := turn.proc:
+                self._programs.kill(proc)
+
+    def resume(self) -> None:
+        """Carry on with chats that a restart cut off. Commands are not run twice."""
+        for cid in self._chats.ids():
+            history, answered = self._chats.read(cid), 0
+            while answered < len(history) and history[-1 - answered]["role"] == "tool":
+                answered += 1
+            last = history[-1 - answered] if answered < len(history) else {}
+            for _ in (last.get("tool_calls") or [])[answered:]:
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+                                         "content": "[the core restarted while this command was running, its result is unknown]"})
+            if last.get("tool_calls") or last.get("role") in ("user", "system") or self._chats.waiting(cid):
+                self._start(cid)
+        self._shell.report_lost(self._notify)
+
+    def _notify(self, cid: str, text: str) -> None:
+        """A message from the core. It wakes the agent, unless the user stopped the chat."""
+        message = {"role": "system", "content": text}
+        with self._lock:
+            history = self._chats.read(cid)
+            if not history:     # the chat was deleted
+                return
+            if cid not in self._turns and history[-1].get("content") == STOPPED:
+                self._chats.append(cid, message)
+                self._chats.append(cid, {"role": "assistant", "content": STOPPED})
+                return
+        self._start(cid, message)
+
+    def _start(self, cid: str, message: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self._errors.pop(cid, None)
+            if message:
+                self._chats.add_waiting(cid, message)
+            if cid in self._turns:
+                self._turns[cid].hurry |= message is not None and message["role"] == "user"
+                return
+            self._turns[cid] = Turn()
+        threading.Thread(target=self._run, args=(cid,), daemon=True).start()
+
+    def _run(self, cid: str) -> None:
+        """Keep going until the model answers without using the shell."""
+        turn = self._turns[cid]
+        try:
+            while True:
+                with self._lock:
+                    self._chats.take_waiting(cid)
+                    turn.hurry = False
+                    history = self._chats.read(cid)
+                    unanswered = history and history[-1]["role"] != "assistant"
+                    if turn.stop or not unanswered:
+                        if unanswered:      # mark the end, so a restart does not carry on with it
+                            self._chats.append(cid, {"role": "assistant", "content": STOPPED})
+                        del self._turns[cid]
+                        return
+                self._make_folders()
+                self._step.take(cid, turn)
+        except Exception as e:
+            with self._lock:
+                self._errors[cid] = f"{type(e).__name__}: {e}"
+                self._turns.pop(cid, None)

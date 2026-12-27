@@ -88,6 +88,8 @@ const novum = (() => {
       await post("/api/chats/" + id, { text });
       if (id !== chat) api.open(id); else looks.forEach(look => look());
     },
+    picture: (message, number, chat = open) =>        // the address of a picture: which message in the chat, and which of its images
+      `/api/chats/${chat}/pictures/${message}/${number}`,
     stop: async (chat = open) => void await post(`/api/chats/${chat}/stop`, {}),   // stops the agent in that chat
     open: chat => {                                   // shows a chat, in the view that uses novum.chat. "" is a new, empty one
       open = chat;

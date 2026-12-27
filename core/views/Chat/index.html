@@ -43,7 +43,7 @@ novum.chat(chat => {
     return d;
   };
   const pictures = (m, i) => [m.images || []].flat().map((p, n) =>
-    Object.assign(el("img"), { src: `/api/chats/${chat.id}/pictures/${i}/${n}`, alt: "Picture shown to the agent: " + p, title: p }));
+    Object.assign(el("img"), { src: novum.picture(i, n, chat.id), alt: "Picture shown to the agent: " + p, title: p }));
   const out = []; let calls = [];
   chat.messages.forEach((m, i) => {
     if (m.role === "tool") {

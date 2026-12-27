@@ -37,5 +37,6 @@ The agent can move views, restyle the page in `/root/style.css`, and even replac
 | Look inside | `docker exec -it novum bash` |
 | Start over, delete everything it made | `docker compose down -v` |
 | Run the tests | `python3 test.py` |
+| Check the rules in AGENTS.md | `uv run check.py` |
 
 The agent can reach the internet, your local network and your Ollama. Keep that in mind.

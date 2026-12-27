@@ -3,7 +3,13 @@
   python3 compare.py        run it
   python3 compare.py clean  delete the test containers and their data
 """
-import json, os, subprocess, sys, threading, time, urllib.request
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
 
 HOW = " Use a real browser running on your computer, type and click like a person would, and read the page through the accessibility tree. If the site refuses to let you in, stop and tell me."
 JOBS = {
@@ -59,5 +65,7 @@ if __name__ == "__main__":
     else:
         compose("novum-a", 4120, "build")
         threads = [threading.Thread(target=run, args=r) for r in RUNS]
-        [t.start() for t in threads]
-        [t.join() for t in threads]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()

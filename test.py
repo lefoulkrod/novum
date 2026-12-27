@@ -2,8 +2,16 @@
 
   python3 test.py
 """
-import json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 NAME, PORT, VIEWS = "novum-test", 4150, 4159
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
@@ -34,7 +42,7 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", 9999), H).serve_forever()
 '''
-failed = []
+failed: list[str] = []
 
 
 def check(what, ok, detail=""):
@@ -114,7 +122,7 @@ def test_pictures():
         "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"user\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
     n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
-    sent = next((m for m in requests("pics")[-1] if m["content"].startswith("picture")), {})
+    sent: dict[str, Any] = next((m for m in requests("pics")[-1] if m["content"].startswith("picture")), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
     check("a missing picture is explained", "picture not shown: /tmp/gone.png" in sent.get("content", ""), sent)
     check("the page can show the picture", web(f"/api/chats/pics/pictures/{n}/0")[0] == 200)
@@ -124,18 +132,14 @@ def test_pictures():
 def test_append():
     say("append", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; echo '{\"role\":\"user\",\"content\":\"mine\",\"images\":[\"/tmp/q.png\"]}' >> /root/chats/append.jsonl")
     data = finish("append")
-    sent = next((m for m in requests("append")[-1] if m["content"] == "mine"), {})
+    sent: dict[str, Any] = next((m for m in requests("append")[-1] if m["content"] == "mine"), {})
     check("a command can show the model a picture", sent.get("images") and data["messages"][-1]["content"] == "done", data)
 
 
 def test_long():
-    out = inside('''
-import sys, time, threading; sys.path.insert(0, "/core")
-import core
-core.turns["x"] = {"proc": None, "hurry": False}
-t = time.time(); core.shell("x", "sleep 30 & echo ok"); print("quick", time.time() - t < 1)
-''', "python3")
-    check("a background program does not block", "quick True" in out, out)
+    say("long", "sleep 30 & echo ok")
+    said = outputs("long")
+    check("a background program does not block", said == ["ok\n\n[exit code 0]"], said)
 
 
 def test_background():
@@ -236,7 +240,8 @@ def test_views():
     check("a new agent has made nothing", not blank, blank)
     inside('''cd /root/views; mkdir "To do" live wrong empty Chat; echo x > Chat/index.html; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
 echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/views/secret.json''')
-    listed = lambda: json.loads(web("/api/views")[1])
+    def listed():
+        return json.loads(web("/api/views")[1])
     found = {v["name"]: v for v in listed()["views"] if not v["own"]}
     check("views are listed", found["To do"]["url"] is None and found["live"]["url"] == "http://localhost:4151", found)
     check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"] and found["Chat"]["problem"], found)
@@ -248,7 +253,8 @@ echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; e
     check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/%2e%2e/steps.jsonl", "/secret.json", "/", "/api/nothing")))
     check("a view can use the chats", web("/api/chats", port=VIEWS)[0] == 200)
     check("the core's own views are on the page's port", "novum.chat(" in web("/Chat/")[1] and "novum.chats(" in web("/History/")[1] and web("/Chat/../../core.py")[0] == 404 and web(path)[0] == 404)
-    was = lambda: next(v["changed"] for v in listed()["views"] if v["name"] == "To do")
+    def was():
+        return next(v["changed"] for v in listed()["views"] if v["name"] == "To do")
     before = was()
     inside("echo 1 > '/root/views/To do/other.json'")
     check("new data does not load a view again", was() == before)
@@ -275,7 +281,7 @@ printf '#!/bin/sh\\necho from a tool' > /root/tools/viewtool; echo '#!/bin/sh' >
 chmod +x show bin/fail slow leaves forever strange nothing /root/tools/viewtool; cp show .hid/show; cp show .dot
 ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/views/L; ln -s /root/tools/viewtool toollink""")
     code, lines = run("/P/show", ["a b", "$(id)", "; ls", "*", ""])
-    out = "".join(l.get("out", "") for l in lines)
+    out = "".join(line.get("out", "") for line in lines)
     check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/root/views/P\n", lines)
     check("errors are kept apart, and the exit code comes last", {"err": "oops\n"} in lines and lines[-1] == {"code": 0}, lines)
     check("a failure gives the output and the exit code", run("/P/bin/fail", [])[1] == [{"out": "partly\n"}, {"code": 3}])
@@ -297,7 +303,8 @@ ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/views/L; ln
         r.readline()
         going = inside("pgrep -xf 'sleep 1818'").strip()
     check("a program stops when its view goes away", going and until(lambda: not inside("pgrep -xf 'sleep 1818'").strip(), 5), going)
-    was = lambda: next(v["changed"] for v in json.loads(web("/api/views")[1])["views"] if v["name"] == "P")
+    def was():
+        return next(v["changed"] for v in json.loads(web("/api/views")[1])["views"] if v["name"] == "P")
     before = was()
     inside("cd /root/views/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
     check("a file that a program writes does not load the view again", was() == before)
@@ -306,7 +313,8 @@ ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/views/L; ln
 
 
 def test_layout():
-    now = lambda: json.loads(web("/api/views")[1])
+    def now():
+        return json.loads(web("/api/views")[1])
     first = now()
     names = [p["tabs"] for p in first["layout"]["docked"]["row"]]
     check("the first layout has the history and the chat", names == [["History"], ["Chat"]] and "History" in inside("cat /root/layout.json"), first)
@@ -402,6 +410,8 @@ def test_restart():
 
 
 if __name__ == "__main__":
+    rules = subprocess.run(["uv", "run", "-q", "check.py"], capture_output=True, text=True)
+    check("the code keeps the rules in AGENTS.md", rules.returncode == 0, rules.stdout + rules.stderr)
     try:
         compose("up", "-d", "--build")
         subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "cat > /tmp/fake.py"], input=FAKE, text=True, check=True)
