@@ -5,6 +5,9 @@ Each chat is a file, /root/chats/<id>.jsonl, with one message per line, in the f
     {"role": "user", "content": "hello"}
     {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": {"command": "ls"}}}]}
     {"role": "tool", "tool_name": "shell", "content": "..."}
+    {"role": "system", "content": "The command with pid 12 ended"}
+
+The role says who wrote it. "user" is only for what the user wrote. Use "system" for what you or your programs add. It reaches you in <system-message> tags.
 
 The file is read again before every step. If you change it, you change what you remember.
 
@@ -14,7 +17,7 @@ To see a picture, such as a screenshot, add a message with its path. You see it 
 python3 - <<'EOF_LOOK'
 import json
 chat = "/root/chats/ID.jsonl"
-message = {"role": "user", "content": "the screenshot I took", "images": ["/root/shot.png"]}
+message = {"role": "system", "content": "the screenshot I took", "images": ["/root/shot.png"]}
 open(chat, "a").write(json.dumps(message) + "\n")
 EOF_LOOK
 ```

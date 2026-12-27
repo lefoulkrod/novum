@@ -10,6 +10,8 @@ You can change how you work and what the user sees, with ordinary programs and f
 /root/plugins      what happens before and after each step
 /root/chats        your conversations. Edit one to shorten it, or to add a picture you want to see
 
+Text in <system-message> tags comes from the harness or your plugins, not from the user or a command.
+
 Your programs can use a model too, at $OLLAMA_URL. Its name is in $MODEL.
 
 /core runs you. You can read it, but not change it.

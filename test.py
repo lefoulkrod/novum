@@ -32,7 +32,7 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(400); self.end_headers(); self.wfile.write(b"prompt too long"); return
             todo, ran = [], 0
             for m in body["messages"]:
-                if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.loads(m["content"]), 0
+                if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
                 elif m["role"] == "tool": ran += 1
             m = {"role": "assistant", "content": "done"}
             if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
@@ -119,21 +119,21 @@ def test_shell():
 
 def test_pictures():
     say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /root/plugins/eye; cd /root/plugins/eye; "
-        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"user\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
+        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
     n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
-    sent: dict[str, Any] = next((m for m in requests("pics")[-1] if m["content"].startswith("picture")), {})
+    sent: dict[str, Any] = next((m for m in requests("pics")[-1] if "<system-message>\npicture\n" in m["content"]), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
-    check("a missing picture is explained", "picture not shown: /tmp/gone.png" in sent.get("content", ""), sent)
+    check("a missing picture is explained", "[picture not shown: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
     check("the page can show the picture", web(f"/api/chats/pics/pictures/{n}/0")[0] == 200)
     check("the page cannot get other files", web("/api/chats/pics/pictures/0/0")[0] == 404)
 
 
 def test_append():
-    say("append", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; echo '{\"role\":\"user\",\"content\":\"mine\",\"images\":[\"/tmp/q.png\"]}' >> /root/chats/append.jsonl")
+    say("append", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; echo '{\"role\":\"system\",\"content\":\"mine\",\"images\":[\"/tmp/q.png\"]}' >> /root/chats/append.jsonl")
     data = finish("append")
-    sent: dict[str, Any] = next((m for m in requests("append")[-1] if m["content"] == "mine"), {})
-    check("a command can show the model a picture", sent.get("images") and data["messages"][-1]["content"] == "done", data)
+    sent: dict[str, Any] = next((m for m in requests("append")[-1] if "<system-message>\nmine\n" in m["content"]), {})
+    check("a command can show the model a picture, with its output", sent.get("images") and sent["role"] == "tool" and data["messages"][-1]["content"] == "done", data)
 
 
 def test_long():
@@ -191,7 +191,7 @@ def test_edit():
     say("edit", "mkdir -p /root/plugins/c; cd /root/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
         "chmod +x before; echo walrus; echo 'not json' >> /root/chats/edit.jsonl")
     data = finish("edit")
-    check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-2]["content"], requests("edit")[-1][-2:])
+    check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-1]["content"], requests("edit")[-1][-2:])
     check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
 
 
@@ -388,6 +388,18 @@ def test_help():
     check("the tool is shown in the next chat", "- biggest: biggest FOLDER: the ten largest files" in last[0]["content"], last[0]["content"][-400:])
 
 
+def test_system_messages():
+    """Many models take only one system message, at the top."""
+    sent = [json.loads(r) for r in inside("cat /tmp/requests.jsonl").splitlines()]
+    wrong = [r for r in sent if [i for i, m in enumerate(r) if m["role"] == "system"] != [0]]
+    check("the model gets one system message, at the top", sent and not wrong, wrong[:1])
+    woken: list[dict[str, Any]] = next((r for r in requests("bg") if "ended: exit code" in r[-1]["content"]), [{}, {}])
+    check("a message from the core after an answer is a user message in tags", [m.get("role") for m in woken[-2:]] == ["assistant", "user"] and woken[-1]["content"].startswith("<system-message>\nThe command with pid"), woken[-2:])
+    last = requests("hooks")[-1][-1]
+    check("what before prints is added to the message before it, in tags", last["role"] == "tool" and last["content"].startswith("two\n\n[exit code 0]\n\n<system-message>\n") and last["content"].endswith("\n</system-message>"), last)
+    check("and is not saved in the chat", "<system-message>" not in inside("cat /root/chats/hooks.jsonl /root/chats/bg.jsonl"))
+
+
 def test_restart():
     say("stopped", ["sleep 63", 600])
     say("cut", ["sleep 61", 600], "echo after restart")
@@ -422,7 +434,7 @@ if __name__ == "__main__":
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
             runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
-        for t, r in [*runs, (test_help, None), (test_restart, None)]:
+        for t, r in [*runs, (test_help, None), (test_system_messages, None), (test_restart, None)]:
             try:
                 r.result() if r else t()
             except Exception as e:
