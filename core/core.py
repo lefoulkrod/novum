@@ -36,7 +36,7 @@ def main() -> None:
     views = Views(VIEWS, CORE / "views", TOOLS)
     layout = Layout(HOME / "layout.json", HOME / "style.css", views)
     briefing = Briefing(CORE / "prompt.md", Tools(TOOLS), plugins, startup, views, layout)
-    agent = Agent(chats, Model(os.environ["OLLAMA_URL"], os.environ["MODEL"]), Shell(HOME, OUTPUT, TOOLS, programs),
+    agent = Agent(chats, Model(os.environ["OLLAMA_URL"], os.environ["MODEL"]), Shell(HOME, OUTPUT, [TOOLS, CORE / "bin"], programs),
                   briefing, plugins, programs, make_folders)
     site = Site(CORE, chats, agent, views, layout, programs)
 

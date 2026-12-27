@@ -3,7 +3,7 @@
 Each chat is a file, /root/chats/<id>.jsonl, with one message per line, in the format of Ollama's /api/chat:
 
     {"role": "user", "content": "hello"}
-    {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": {"command": "ls"}}}]}
+    {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": {"command": "ls", "why": "See what is here"}}}]}
     {"role": "tool", "tool_name": "shell", "content": "..."}
     {"role": "system", "content": "The command with pid 12 ended"}
 
@@ -11,17 +11,23 @@ The role says who wrote it. "user" is only for what the user wrote. Use "system"
 
 The file is read again before every step. If you change it, you change what you remember.
 
-To see a picture, such as a screenshot, add a message with its path. You see it on your next step. Your instructions say which file is this chat.
+To shorten a chat, copy the file first. Then replace the old messages with one that sums them up, and keep the latest ones as they are. Keep each tool message after the assistant message that asked for it. Your instructions say which file is this chat.
 
 ```bash
-python3 - <<'EOF_LOOK'
-import json
+python3 - <<'EOF_SHORTEN'
+import json, shutil
 chat = "/root/chats/ID.jsonl"
-message = {"role": "system", "content": "the screenshot I took", "images": ["/root/shot.png"]}
-open(chat, "a").write(json.dumps(message) + "\n")
-EOF_LOOK
+shutil.copy(chat, chat + ".full")
+messages = [json.loads(line) for line in open(chat)]
+start = max(0, len(messages) - 10)      # the first one to keep
+while start and messages[start]["role"] == "tool":
+    start -= 1
+summary = {"role": "system", "content": "What happened before, in short: ..."}
+with open(chat, "w") as f:
+    f.writelines(json.dumps(m) + "\n" for m in [summary, *messages[start:]])
+EOF_SHORTEN
 ```
 
-To shorten a chat, copy the file first. Then replace the old messages with one that sums them up, and keep the latest ones as they are. Keep each tool message after the assistant message that asked for it.
+Pictures are in "images", a list of paths. A tool message has it after you ran `look FILE`. The file is read again at every step, so keep it as it is for as long as you want to see it.
 
 When your own programs send a picture to $OLLAMA_URL/api/chat, "images" holds base64 instead of a path.

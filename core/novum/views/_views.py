@@ -20,7 +20,7 @@ class Views:
                     continue
                 url, wrong = None, None
                 if d.name in taken:
-                    wrong = "the core uses this name, pick another"
+                    wrong = "this name is taken, pick another"
                 elif (d / "url").is_file():
                     url = (d / "url").read_text(errors="replace").strip()
                     if not re.match(r"https?://\S+$", url):

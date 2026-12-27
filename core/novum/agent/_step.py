@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from typing import Any
 
 from novum.chats import Chats
@@ -6,7 +5,7 @@ from novum.extensions import Plugins
 from novum.model import Model, RefusedError
 
 from ._briefing import Briefing
-from ._shell import Shell
+from ._shell import Notify, Shell
 from ._turn import Turn
 
 
@@ -14,7 +13,7 @@ class Step:
     """Asks the model for its next message, and does what it says."""
 
     def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
-                 notify: Callable[[str, str], None]) -> None:
+                 notify: Notify) -> None:
         self._chats, self._model, self._shell, self._briefing, self._plugins, self._notify = chats, model, shell, briefing, plugins, notify
 
     def take(self, cid: str, turn: Turn) -> None:

@@ -8,9 +8,9 @@ You can change how you work and what the user sees, with ordinary programs and f
 /root/style.css    how the page looks
 /root/startup      programs that keep running
 /root/plugins      what happens before and after each step
-/root/chats        your conversations. Edit one to shorten it, or to add a picture you want to see
+/root/chats        your conversations. Edit one to shorten it
 
-Text in <system-message> tags comes from the harness or your plugins, not from the user or a command.
+Text in <system-message> tags is added automatically, by your plugins or by the system you run on. The user did not write it and does not expect a reply to it.
 
 Your programs can use a model too, at $OLLAMA_URL. Its name is in $MODEL.
 

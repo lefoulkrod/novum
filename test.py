@@ -17,7 +17,7 @@ NAME, PORT, VIEWS = "novum-test", 4150, 4159
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
        "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake"}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
-# A command can be [command, wait], and {"together": [...]} is several in one step.
+# A command can be [command, wait, why], and {"together": [...]} is several in one step.
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,7 +25,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
-            out = {"model_info": {"fake.context_length": 1000}, "capabilities": ["vision"]}
+            out = {"model_info": {"fake.context_length": 1000}, "capabilities": [] if body["model"] == "blind" else ["vision"]}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
             if "TOO-BIG" in json.dumps(body["messages"]):
@@ -35,7 +35,7 @@ class H(BaseHTTPRequestHandler):
                 if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
                 elif m["role"] == "tool": ran += 1
             m = {"role": "assistant", "content": "done"}
-            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
+            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
             out = {"message": m, "prompt_eval_count": 100, "eval_count": 10}
         data = json.dumps(out).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
@@ -129,11 +129,32 @@ def test_pictures():
     check("the page cannot get other files", web("/api/chats/pics/pictures/0/0")[0] == 404)
 
 
-def test_append():
-    say("append", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; echo '{\"role\":\"system\",\"content\":\"mine\",\"images\":[\"/tmp/q.png\"]}' >> /root/chats/append.jsonl")
-    data = finish("append")
-    sent: dict[str, Any] = next((m for m in requests("append")[-1] if "<system-message>\nmine\n" in m["content"]), {})
-    check("a command can show the model a picture, with its output", sent.get("images") and sent["role"] == "tool" and data["messages"][-1]["content"] == "done", data)
+def test_look():
+    say("look", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; cd /tmp; look q.png; echo after", ["sleep 2; look /tmp/q.png", 0],
+        "look /tmp/none.png", "echo text > /tmp/t.png; look /tmp/t.png", "MODEL=blind look /tmp/q.png", "look")
+    data, picture = finish("look"), "iVBORw0KGgpyZXN0"
+    tools = [m for m in data["messages"] if m["role"] == "tool"]
+    check("look puts the picture with the command that ran it", tools[0].get("images") == ["/tmp/q.png"] and tools[0]["content"].startswith("after"), tools[0])
+    sent = requests("look")
+    text = "<system-message>\nWhat you looked at: /tmp/q.png\n</system-message>"
+    check("the model gets it in a user message after the result", [m["role"] for m in sent[1][-2:]] == ["tool", "user"] and "images" not in sent[1][-2] and sent[1][-1]["content"].startswith(text) and sent[1][-1].get("images") == [picture], sent[1][-2:])
+    say("look3", {"together": ["look /tmp/q.png", "echo between"]})
+    finish("look3")
+    both = requests("look3")[1]
+    check("and after all the results of that step", [m["role"] for m in both[-4:]] == ["assistant", "tool", "tool", "user"] and both[-1].get("images") == [picture], both[-4:])
+    said = [m["content"] for m in tools[2:]]
+    check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "blind, cannot see", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
+    check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == ["/tmp/q.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
+    say("look2", "printf '#!/bin/sh\\necho mine\\n' > /root/tools/look; chmod +x /root/tools/look; look x; rm /root/tools/look")
+    check("the agent can replace look", outputs("look2")[0].startswith("mine"), outputs("look2"))
+
+
+def test_why():
+    say("why", ["echo one", None, "Say one"], ["echo two", 5, 7], "echo three")
+    data = finish("why")
+    said = [m["tool_calls"][0]["function"]["arguments"].get("why") for m in data["messages"] if m.get("tool_calls")]
+    check("the reason for a command is kept in the chat", said == ["Say one", 7, None], said)
+    check("and changes nothing about how it runs", outputs("why") == [f"{n}\n\n[exit code 0]" for n in ("one", "two", "three")], outputs("why"))
 
 
 def test_long():
@@ -373,7 +394,6 @@ def test_help():
     check("each thing in the system message has a help page with one example", len(names) == 7 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
     say("help", "true")
     finish("help")
-    inside("echo picture > /root/shot.png")
     said = {n: inside("PATH=/root/tools:$PATH\n" + e[0].replace("/root/chats/ID.jsonl", "/root/chats/help.jsonl")) for n, e in examples.items()}
     check("the tool example works", "/root/" in said["tools"], said["tools"])
     now = json.loads(web("/api/views")[1])
@@ -384,7 +404,7 @@ def test_help():
     finish("help")
     last = requests("help")[-1]
     check("the plugin example works", "This chat uses 110 of 1000 tokens." in last[-1]["content"], last[-1])
-    check("the picture example works", any(m.get("images") for m in last), last)
+    check("the example that shortens a chat works", "What happened before, in short" in last[1]["content"] and "done" in inside("cat /root/chats/help.jsonl.full"), last)
     check("the tool is shown in the next chat", "- biggest: biggest FOLDER: the ten largest files" in last[0]["content"], last[0]["content"][-400:])
 
 
@@ -414,9 +434,9 @@ def test_restart():
     until(lambda: web("/api/chats")[0] == 200)
     data = finish("cut")
     said = [m.get("content") for m in data["messages"]]
-    check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("core restarted" in s for s in said), said)
+    check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("this command was interrupted" in s for s in said), said)
     check("a waiting message survives a restart", "sent before the restart" in said, said)
-    check("the agent is told that a restart ended a background command", any("computer restarted" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
+    check("the agent is told that a restart interrupted a background command", any("was interrupted. It may still be running. It was: sleep 62" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
     check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
     check("one copy of each startup program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
 
@@ -433,7 +453,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
         for t, r in [*runs, (test_help, None), (test_system_messages, None), (test_restart, None)]:
             try:
                 r.result() if r else t()

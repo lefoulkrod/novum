@@ -56,7 +56,7 @@
   .step summary:focus-visible { outline-offset: -2px; }
   .step .kind { flex: none; color: var(--color-text); font-weight: var(--weight-medium); }
   .step .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .step.command .title { font-family: var(--font-mono); font-size: 0.92em; }
+  .step.command:not(.why) .title { font-family: var(--font-mono); font-size: 0.92em; }
   .step .arrow { transition: rotate var(--motion-fast); }
   .step[open] .arrow { rotate: 90deg; }
   .step.running .arrow { display: none; }
@@ -247,19 +247,27 @@ novum.chat(chat => {
   const out = []; let calls = [];
   chat.messages.forEach((m, i) => {
     if (m.role === "tool") {
-      const d = calls.shift();
-      if (d) d.append(part("Result", m.content)); else out.push(fold("output", "", m.content, i));
-      out.push(...pictures(m, i));
+      let d = calls.shift();
+      if (d) d.append(part("Result", m.content)); else out.push(d = fold("output", "", m.content, i));
+      d.append(...pictures(m, i));
       return;
     }
     if (m.thinking) out.push(fold("thinking", "", m.thinking, i + "t"));
-    if (m.role === "system") { out.push(fold("note", String(m.content).split("\n")[0], m.content, i + "s"), ...pictures(m, i)); return; }
+    if (m.role === "system") {
+      const d = fold("note", String(m.content).split("\n")[0], m.content, i + "s");
+      d.append(...pictures(m, i));
+      out.push(d);
+      return;
+    }
     if (m.content) out.push(m.role === "assistant" ? markdown(m.content) : el("div", m.role, m.content));
     out.push(...pictures(m, i));
     if (m.role !== "assistant") return;   // a message can land between a command and its result
     calls = (m.tool_calls || []).map((c, n) => {
       const cmd = c.function?.arguments?.command ?? JSON.stringify(c.function);
-      return fold("command", cmd.split("\n")[0], cmd, i + "c" + n, "Command");
+      const why = c.function?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
+      const d = fold("command", said || cmd.split("\n")[0], cmd, i + "c" + n, "Command");
+      d.classList.toggle("why", !!said);
+      return d;
     });
     out.push(...calls);
   });

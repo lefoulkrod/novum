@@ -55,14 +55,14 @@ class Agent:
             last = history[-1 - answered] if answered < len(history) else {}
             for _ in (last.get("tool_calls") or [])[answered:]:
                 self._chats.append(cid, {"role": "tool", "tool_name": "shell",
-                                         "content": "[the core restarted while this command was running, its result is unknown]"})
+                                         "content": "[this command was interrupted, its result is unknown]"})
             if last.get("tool_calls") or last.get("role") in ("user", "system") or self._chats.waiting(cid):
                 self._start(cid)
         self._shell.report_lost(self._notify)
 
-    def _notify(self, cid: str, text: str) -> None:
+    def _notify(self, cid: str, text: str, pictures: list[str]) -> None:
         """A message from the core. It wakes the agent, unless the user stopped the chat."""
-        message = {"role": "system", "content": text}
+        message: dict[str, Any] = {"role": "system", "content": text, **({"images": pictures} if pictures else {})}
         with self._lock:
             history = self._chats.read(cid)
             if not history:     # the chat was deleted
