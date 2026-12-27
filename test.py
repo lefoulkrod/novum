@@ -2,7 +2,7 @@
 
   python3 test.py
 """
-import json, os, subprocess, sys, time, urllib.error, urllib.request
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 NAME, PORT, VIEWS = "novum-test", 4150, 4159
@@ -357,6 +357,29 @@ def test_waiting():
     check("and the command still finishes", until(lambda: any(m["role"] == "system" and "slept" in m["content"].split("The end of it:")[-1] for m in chat("wait")["messages"])), chat("wait")["messages"])
 
 
+def test_help():
+    """Every page the system message sends the agent to exists, and its example works as it is."""
+    names = re.findall(r"^/root/(\w+)", open("core/prompt.md").read(), re.M)
+    pages = {n: inside(f"cat /core/help/{n}.md") for n in names}
+    examples = {n: re.findall(r"```bash\n(.*?)```", text, re.S) for n, text in pages.items()}
+    check("each thing in the system message has a help page with one example", len(names) == 7 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
+    say("help", "true")
+    finish("help")
+    inside("echo picture > /root/shot.png")
+    said = {n: inside("PATH=/root/tools:$PATH\n" + e[0].replace("/root/chats/ID.jsonl", "/root/chats/help.jsonl")) for n, e in examples.items()}
+    check("the tool example works", "/root/" in said["tools"], said["tools"])
+    now = json.loads(web("/api/views")[1])
+    check("the view example works", any(v["name"] == "Disk" and not v["problem"] for v in now["views"]) and "out" in run("/Disk/space", [])[1][0] and "novum.run" in web("/Disk/", port=VIEWS)[1], now)
+    check("the layout and style examples work", now["layout"] and now["layout"]["windows"][0]["tabs"] == ["Clock"] and now["style"] and not now["problem"], now)
+    check("the startup example works", until(lambda: "free" in inside("cat /root/disk.jsonl"), 60), inside("cat /root/startup/disk-log.log"))
+    say("help", "true")
+    finish("help")
+    last = requests("help")[-1]
+    check("the plugin example works", "This chat uses 110 of 1000 tokens." in last[-1]["content"], last[-1])
+    check("the picture example works", any(m.get("images") for m in last), last)
+    check("the tool is shown in the next chat", "- biggest: biggest FOLDER: the ten largest files" in last[0]["content"], last[0]["content"][-400:])
+
+
 def test_restart():
     say("stopped", ["sleep 63", 600])
     say("cut", ["sleep 61", 600], "echo after restart")
@@ -389,7 +412,7 @@ if __name__ == "__main__":
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
             runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
-        for t, r in [*runs, (test_restart, None)]:
+        for t, r in [*runs, (test_help, None), (test_restart, None)]:
             try:
                 r.result() if r else t()
             except Exception as e:
