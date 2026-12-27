@@ -89,7 +89,7 @@
 <div id="log"></div>
 <form>
   <div class="field">
-    <textarea id="message" rows="1" placeholder="Ask for something" aria-label="Message" autofocus></textarea>
+    <textarea id="message" rows="1" placeholder="Ask for something" aria-label="Message"></textarea>
     <button type="button" id="stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
     <button id="send" class="primary" title="Send" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
   </div>
@@ -123,6 +123,7 @@ box.oninput = fit;
 novum.chat(chat => {
   const other = shown !== chat.id, bottom = other || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const open = new Set(other ? [] : [...log.querySelectorAll("details[open]")].map(d => d.dataset.key));
+  const picked = other && shown !== undefined;      // not when this view has just loaded, the user may be typing somewhere else
   shown = chat.id;
   const part = (label, body) => { const p = el("pre", "", body); if (label) p.dataset.label = label; return p; };
   const fold = (kind, title, body, key, label) => {
@@ -145,7 +146,7 @@ novum.chat(chat => {
       return;
     }
     if (m.thinking) out.push(fold("thinking", "", m.thinking, i + "t"));
-    if (m.role === "system") { out.push(fold("note", String(m.content).split("\n")[0], m.content, i + "s")); return; }
+    if (m.role === "system") { out.push(fold("note", String(m.content).split("\n")[0], m.content, i + "s"), ...pictures(m, i)); return; }
     if (m.content) out.push(el("div", m.role, m.content));
     out.push(...pictures(m, i));
     if (m.role !== "assistant") return;   // a message can land between a command and its result
@@ -171,7 +172,7 @@ novum.chat(chat => {
   const s = chat.stats;
   stats.textContent = s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
   $("#stop").hidden = !chat.running;
-  if (other) box.focus();
+  if (picked) box.focus();
 });
 $("#stop").onclick = () => novum.stop();
 $("form").onsubmit = async e => {
