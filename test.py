@@ -1,0 +1,279 @@
+"""Tests the core in a throwaway container, with a fake model that runs the commands it is sent.
+
+  python3 test.py
+"""
+import json, os, subprocess, sys, time, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+NAME, PORT, VIEWS = "novum-test", 4150, 4159
+ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
+       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake"}
+# A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
+FAKE = r'''
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            out = {"model_info": {"fake.context_length": 1000}, "capabilities": ["vision"]}
+        else:
+            open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
+            if "TOO-BIG" in json.dumps(body["messages"]):
+                self.send_response(400); self.end_headers(); self.wfile.write(b"prompt too long"); return
+            todo, ran = [], 0
+            for m in body["messages"]:
+                if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.loads(m["content"]), 0
+                elif m["role"] == "tool": ran += 1
+            m = {"role": "assistant", "content": "done"}
+            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": {"command": todo[ran]}}}]}
+            out = {"message": m, "prompt_eval_count": 100, "eval_count": 10}
+        data = json.dumps(out).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+    def log_message(self, *a): pass
+ThreadingHTTPServer(("127.0.0.1", 9999), H).serve_forever()
+'''
+failed = []
+
+
+def check(what, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + what + ("" if ok else f"\n      {detail}"), flush=True)
+    if not ok:
+        failed.append(what)
+
+
+def compose(*args):
+    subprocess.run(["docker", "compose", "-f", "compose.yaml", "-p", NAME, *args], env=ENV, check=True, capture_output=True)
+
+
+def inside(script, code="bash"):
+    r = subprocess.run(["docker", "exec", "-i", NAME, code, "-"] if code != "bash" else ["docker", "exec", "-i", NAME, "bash"],
+                       input=script, capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def web(path, body=None, kind="application/json", port=PORT):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, {"Content-Type": kind})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def until(test, wait=20):
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            if value := test():
+                return value
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.2)
+    return None
+
+
+def chat(cid):
+    return json.loads(web(f"/api/chats/{cid}")[1])
+
+
+def say(cid, *commands):
+    web(f"/api/chats/{cid}", {"text": json.dumps(commands)})
+
+
+def finish(cid, wait=40):
+    until(lambda: not chat(cid)["running"], wait)
+    return chat(cid)
+
+
+def outputs(cid):
+    return [m["content"] for m in finish(cid)["messages"] if m["role"] == "tool"]
+
+
+def requests(cid):
+    """What the model was sent in this chat."""
+    return [r for r in map(json.loads, inside("cat /tmp/requests.jsonl").splitlines()) if f"/root/chats/{cid}.jsonl" in r[0]["content"]]
+
+
+def test_shell():
+    say("shell", "pkill -f some_name_nobody_has; echo survived", "false | tail -1", "yes | head -1", "exit 3",
+        "touch /core/x || mount -o remount,rw /core || umount /core", "head -c 50000 /dev/zero | tr '\\0' a", "cat; echo not blocked")
+    o = outputs("shell")
+    check("pkill -f does not kill its own shell", "survived" in o[0], o[0])
+    check("a failure inside a pipe is shown", "1 | 0" in o[1], o[1])
+    check("a pipe cut by head is not called a failure", o[2].endswith("[exit code 0]"), o[2])
+    check("exit codes are passed on", "[exit code 3]" in o[3], o[3])
+    check("the core cannot be changed", "[exit code 0]" not in o[4], o[4])
+    check("long output is cut", len(o[5]) < 21_000 and "middle cut" in o[5], len(o[5]))
+    check("a command that reads input does not hang", "not blocked" in o[6], o[6])
+
+
+def test_pictures():
+    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /root/plugins/eye; cd /root/plugins/eye; "
+        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"user\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
+    data = finish("pics")
+    n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
+    sent = next((m for m in requests("pics")[-1] if m["content"].startswith("picture")), {})
+    check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
+    check("a missing picture is explained", "picture not shown: /tmp/gone.png" in sent.get("content", ""), sent)
+    check("the page can show the picture", web(f"/api/chats/pics/pictures/{n}/0")[0] == 200)
+    check("the page cannot get other files", web("/api/chats/pics/pictures/0/0")[0] == 404)
+
+
+def test_append():
+    say("append", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; echo '{\"role\":\"user\",\"content\":\"mine\",\"images\":[\"/tmp/q.png\"]}' >> /root/chats/append.jsonl")
+    data = finish("append")
+    sent = next((m for m in requests("append")[-1] if m["content"] == "mine"), {})
+    check("a command can show the model a picture", sent.get("images") and data["messages"][-1]["content"] == "done", data)
+
+
+def test_long():
+    out = inside('''
+import sys, time, threading; sys.path.insert(0, "/core")
+import core
+core.WAIT = 1; core.turns["x"] = {"proc": None}
+print(core.shell("x", "echo begun; sleep 4; echo ended")["content"])
+t = time.time(); core.shell("x", "sleep 30 & echo ok"); print("quick", time.time() - t < 1)
+''', "python3")
+    check("a long command goes on in the background", "begun" in out and "still running, pid" in out, out)
+    check("a background program does not block", "quick True" in out, out)
+
+
+def test_hooks():
+    say("hooks", "mkdir -p /root/plugins/a /root/plugins/b; cd /root/plugins; echo 'Always say moo.' > a/prompt.md; "
+        "printf '#!/bin/sh\\necho used $TOKENS_USED of $TOKENS_LIMIT\\n' > a/before; printf '#!/bin/sh\\necho $CHAT_ID >> /tmp/after\\n' > a/after; "
+        "printf '#!/bin/sh\\necho oh no >&2; exit 4\\n' > b/before; chmod +x */before */after", "echo two")
+    data = finish("hooks")
+    last = requests("hooks")[-1]
+    check("prompt.md is added to the instructions", "Always say moo." in last[0]["content"])
+    check("what before prints comes last", "used 110 of 1000" in last[-1]["content"], last[-1])
+    check("a broken plugin is reported to the agent", "plugins/b/before: exit code 4: oh no" in last[-1]["content"], last[-1])
+    check("a broken plugin is reported on the page", "plugins/b/before" in data["problems"], data["problems"])
+    check("a broken plugin does not stop the chat", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
+    check("after runs", "hooks" in inside("cat /tmp/after"))
+    inside("rm -r /root/plugins/b")
+
+
+def test_edit():
+    say("edit", "mkdir -p /root/plugins/c; cd /root/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
+        "chmod +x before; echo walrus; echo 'not json' >> /root/chats/edit.jsonl")
+    data = finish("edit")
+    check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-2]["content"], requests("edit")[-1][-2:])
+    check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
+
+
+def test_services():
+    inside('''cd /root/startup
+printf '#!/bin/sh\\nexec sleep 1111\\n' > s; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once; printf '#!/bin/sh\\necho why; exit 5\\n' > bad
+chmod +x s once bad; echo x > forgot''')
+    pid = until(lambda: inside("pgrep -xf 'sleep 1111'").strip())
+    check("a startup program runs", pid)
+    check("a failing one is tried again and reported", until(lambda: "ended 2 times, last with exit code 5: why" in chat("none")["problems"].get("startup/bad", "")), chat("none")["problems"])
+    check("one that is not executable is reported", until(lambda: "Permission denied" in chat("none")["problems"].get("startup/forgot", "")), chat("none")["problems"])
+    inside(f"kill {pid}")
+    new = until(lambda: (p := inside("pgrep -xf 'sleep 1111'").strip()) and p != pid and p)
+    check("it is run again when it dies", new)
+    inside("sed -i s/1111/2222/ /root/startup/s")
+    check("it is run again when it changes", until(lambda: inside("pgrep -xf 'sleep 2222'").strip() and not inside("pgrep -xf 'sleep 1111'").strip()))
+    check("one that ends well is not repeated", inside("cat /tmp/once").split() == ["x"], inside("cat /tmp/once"))
+    inside("rm /root/startup/bad /root/startup/forgot")
+
+
+def test_tools():
+    say("tools", "cd /root/tools; printf '#!/bin/sh\\n# Says hi. Use: greet NAME\\necho hi $1\\n' > greet; chmod +x greet; "
+        "printf '#!/usr/bin/python3\\n\"\"\"\\nAdds. Use: add 1 2\\n\"\"\"\\nimport os\\n' > add; printf 'import os\\n' > bare; chmod +x bare; head -c 5000 /dev/urandom > junk; "
+        "(printf '# '; head -c 9000 /dev/zero | tr '\\0' z) > long", "greet Larry")
+    o, system = outputs("tools"), requests("tools")[-1][0]["content"]
+    check("a tool runs by its name", o[1].startswith("hi Larry"), o[1])
+    check("tools are described in every chat", "- greet: Says hi. Use: greet NAME\n" in system and "- add: Adds. Use: add 1 2 (cannot run" in system, system[-1500:])
+    check("a tool without a comment is pointed out", "- bare: (no description" in system and "- junk: " in system)
+    check("a long description is cut", "z" * 290 in system and "z" * 310 not in system)
+    inside("cd /root/tools; rm add bare junk long")
+
+
+def test_refused():
+    say("refused", "mkdir -p /root/plugins/big; cd /root/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
+        "rm -r /root/plugins/big", "true")
+    data = finish("refused")
+    last = [r[-1]["content"] for r in requests("refused")]
+    check("the loop survives a plugin the model refuses", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
+    check("the agent is told why", any("left out of this step" in t and "prompt too long" in t for t in last), last)
+    check("the problem goes away once repaired", "the last step" not in data["problems"], data["problems"])
+    say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-BIG")
+    check("a chat that is itself too big shows the error", "prompt too long" in (finish("refused2")["error"] or ""))
+
+
+def test_views():
+    check("a new agent has made nothing", not blank, blank)
+    inside('''cd /root/views; mkdir "To do" live wrong empty; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
+echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/views/secret.json''')
+    found = {v["name"]: v for v in json.loads(web("/api/views")[1])}
+    check("views are listed", found["To do"]["url"] is None and found["live"]["url"] == "http://localhost:4151", found)
+    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"], found)
+    path = "/To%20do/"
+    check("a view is served on its own port", "hello" in web(path, port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web("/views" + path)[0] == 404)
+    check("a view's data can be read", json.loads(web(path + "items.json", port=VIEWS)[1]) == {"a": 1})
+    check("and saved", web(path + "items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/views/To do/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/views/To do'"))
+    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] == 400 for p in (path + "index.html", path + "..%2fx.json", "/../x.json", "/nope/x.json")))
+    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/%2e%2e/steps.jsonl", "/secret.json", "/api/chats")))
+    check("other websites cannot post", web("/api/chats/evil", {"text": "x"}, "text/plain")[0] == 400 and web(path + "items.json", "x", "text/plain", VIEWS)[0] == 400)
+
+
+def test_status():
+    say("status", "sleep 1234 & true", "sleep 6")
+    finish("status")
+    say("status", "true")
+    finish("status")
+    last = requests("status")[-1][-1]["content"]
+    check("status shows programs left running", "sleep 1234" in last, last)
+    check("status shows how full the chat is", "110 of 1,000 tokens" in last, last)
+
+
+def test_waiting():
+    say("wait", "sleep 4; echo slept")
+    until(lambda: chat("wait")["messages"])
+    web("/api/chats/wait", {"text": "one more thing"})
+    check("a message sent during work is shown as waiting", [m["content"] for m in chat("wait")["waiting"]] == ["one more thing"])
+    data = finish("wait")
+    check("and is read after the command", [m["role"] for m in data["messages"]] == ["user", "assistant", "tool", "user", "assistant"] and not data["waiting"], data["messages"])
+
+
+def test_restart():
+    say("stopped", "sleep 60")
+    say("cut", "sleep 61", "echo after restart")
+    until(lambda: inside("pgrep -xf 'sleep 60'").strip() and inside("pgrep -xf 'sleep 61'").strip())
+    web("/api/chats/stopped/stop", {})
+    check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 60'").strip())
+    web("/api/chats/cut", {"text": "sent before the restart"})
+    inside("pkill -f core/core.py")
+    time.sleep(1)
+    until(lambda: web("/api/chats")[0] == 200)
+    data = finish("cut")
+    said = [m.get("content") for m in data["messages"]]
+    check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("core restarted" in s for s in said), said)
+    check("a waiting message survives a restart", "sent before the restart" in said, said)
+    check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
+    check("one copy of each startup program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
+
+
+if __name__ == "__main__":
+    try:
+        compose("up", "-d", "--build")
+        subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "cat > /tmp/fake.py"], input=FAKE, text=True, check=True)
+        subprocess.run(["docker", "exec", "-d", NAME, "python3", "/tmp/fake.py"], check=True)
+        assert until(lambda: web("/api/chats")[0] == 200), "the core did not start"
+        until(lambda: "fake" in inside("curl -s -d '{}' http://127.0.0.1:9999/api/show"))
+        blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
+        subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
+        with ThreadPoolExecutor() as pool:
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_append, test_long, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_status, test_waiting)]
+        for t, r in [*runs, (test_restart, None)]:
+            try:
+                r.result() if r else t()
+            except Exception as e:
+                check(t.__name__, False, repr(e))
+    finally:
+        if "keep" not in sys.argv:
+            compose("down", "-v")
+    print(f"\n{len(failed)} failed" if failed else "\nall passed")
+    sys.exit(bool(failed))

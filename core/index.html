@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>novum</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#ddd, #333); --soft: light-dark(#f4f4f4, #1e1e1e); --bg: light-dark(#fff, #141414); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); }
+  nav { width: 230px; border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; flex: none; }
+  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; border-radius: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  nav button.on, nav button:hover { background: var(--soft); }
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #tabs { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+  #tabs[hidden], iframe[hidden] { display: none; }
+  #tabs button { border: 0; background: none; padding: 5px 12px; border-radius: 6px; white-space: nowrap; }
+  #tabs button.on, #tabs button:hover { background: var(--soft); }
+  #tabs #beside { margin-left: auto; border: 1px solid var(--line); }
+  #panes { flex: 1; min-height: 0; display: flex; }
+  #chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #views { flex: 1.5; min-width: 0; min-height: 0; display: none; }
+  .view #views, .beside #views { display: block; }
+  .view #chat { display: none; }
+  .beside #views { border-left: 1px solid var(--line); }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+  #log { flex: 1; overflow-y: auto; padding: 20px; }
+  #log > *, form { max-width: 800px; margin: 0 auto 12px; }
+  .user { background: var(--soft); padding: 10px 14px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .assistant { white-space: pre-wrap; overflow-wrap: anywhere; }
+  details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+  summary { cursor: pointer; font: 13px/1.5 ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  pre { font: 13px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow-y: auto; margin: 8px 0; }
+  .waiting { opacity: .55; }
+  #log img { display: block; max-width: 100%; max-height: 400px; border: 1px solid var(--line); border-radius: 8px; }
+  .error { color: light-dark(#b00020, #ff8a8a); white-space: pre-wrap; }
+  #stats { font-size: 13px; opacity: .7; min-height: 20px; }
+  form { width: 100%; padding: 0 20px 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+  textarea { flex: 1; min-width: 0; resize: none; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  button, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  form button { border: 1px solid var(--line); border-radius: 8px; background: var(--soft); padding: 0 16px; }
+  #stats { flex-basis: 100%; }
+  @media (max-width: 640px) { nav { display: none; } #panes { flex-direction: column; } .beside #views { border-left: 0; border-top: 1px solid var(--line); } }
+</style>
+<nav><button id="new">+ New chat</button><div id="chats"></div></nav>
+<main>
+  <div id="tabs" hidden></div>
+  <div id="panes"><div id="chat">
+  <div id="log"></div>
+  <form>
+    <div id="stats"></div>
+    <textarea rows="3" placeholder="Ask for something" aria-label="Message" autofocus></textarea>
+    <button>Send</button>
+    <button type="button" id="stop" hidden>Stop</button>
+  </form>
+  </div><div id="views"></div></div>
+</main>
+<script>
+const $ = s => document.querySelector(s), log = $("#log"), box = $("textarea");
+const newId = () => new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
+// The address is #<chat>, or #<chat>/<view> when a view is open.
+let [id, view = ""] = location.hash.slice(1).split("/").map(decodeURIComponent), drawn = "", listed = "", tabbed = "";
+id ||= newId();
+let views = [], beside = false;
+const viewsAt = `${location.protocol}//${location.hostname}:${+location.port + 9}`;   // 4109, if this is 4100
+const opened = new Map();   // view name -> its iframe, kept so that switching tabs loses nothing
+const address = () => { location.hash = id + (view && "/" + encodeURIComponent(view)); };
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || "", textContent: text ?? "" });
+const post = (path, body) => fetch("/api/chats/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+
+function fold(title, body, key, open) {
+  const d = el("details"); d.dataset.key = key; d.open = open.has(key);
+  d.append(el("summary", "", title), el("pre", "", body));
+  return d;
+}
+const pictures = (m, i) => [m.images || []].flat().map((p, n) =>
+  Object.assign(el("img"), { src: `/api/chats/${id}/pictures/${i}/${n}`, alt: "Picture shown to the agent: " + p, title: p }));
+function draw(data) {
+  const now = JSON.stringify([id, data.messages, data.waiting, data.error, data.running, data.problems]);
+  if (now === drawn) return;
+  drawn = now;
+  const bottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const open = new Set([...log.querySelectorAll("details[open]")].map(d => d.dataset.key));
+  const out = []; let calls = [];
+  data.messages.forEach((m, i) => {
+    if (m.role === "tool") {
+      const d = calls.shift();
+      if (d) d.append(el("pre", "", m.content)); else out.push(fold("output", m.content, i, open));
+      out.push(...pictures(m, i));
+      return;
+    }
+    if (m.thinking) out.push(fold("thinking", m.thinking, i + "t", open));
+    if (m.content) out.push(el("div", m.role, m.content));
+    out.push(...pictures(m, i));
+    if (m.role !== "assistant") return;   // a message can land between a command and its result
+    calls = (m.tool_calls || []).map((c, n) => {
+      const cmd = c.function?.arguments?.command ?? JSON.stringify(c.function);
+      return fold("$ " + cmd.split("\n")[0], cmd, i + "c" + n, open);
+    });
+    out.push(...calls);
+  });
+  for (const m of data.waiting) out.push(el("div", "user waiting", m.content));
+  if (data.error) out.push(el("div", "error", data.error));
+  for (const [k, v] of Object.entries(data.problems)) out.push(el("div", "error", `Problem in ${k}: ${v}`));
+  if (data.running) out.push(el("div", "", "Working…"));
+  log.replaceChildren(...out);
+  if (bottom) log.scrollTop = log.scrollHeight;
+}
+function openView(v) {
+  let f = opened.get(v.name);
+  if (!f) { f = el("iframe"); f.title = v.name; opened.set(v.name, f); $("#views").append(f); }
+  const version = v.url + " " + v.changed;
+  if (f.dataset.version === version) return;
+  f.dataset.version = version;
+  // A view may not use this page's own address, where it could change the chat.
+  const apart = v.url && new URL(v.url).origin === location.origin;
+  f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
+  f.src = v.url || `${viewsAt}/${encodeURIComponent(v.name)}/`;
+}
+function drawViews(running) {
+  for (const [name, f] of opened) if (!views.some(v => v.name === name)) { f.remove(); opened.delete(name); }
+  const now = views.find(v => v.name === view);
+  if (view && !now) { view = ""; address(); }
+  if (now) openView(now);
+  for (const [name, f] of opened) f.hidden = name !== view;
+  document.body.className = !view ? "" : beside ? "beside" : "view";
+  const key = JSON.stringify([views.map(v => v.name), view, beside, running]);
+  if (key === tabbed) return;
+  tabbed = key;
+  const tab = (name, text) => {
+    const b = el("button", name === view ? "on" : "", text);
+    b.onclick = () => {
+      if (name && name === view) delete opened.get(name).dataset.version;   // a second click loads it again
+      view = name; address(); drawViews(running);
+    };
+    return b;
+  };
+  const side = el("button", beside ? "on" : "", beside ? "Hide chat" : "Show chat beside");
+  side.id = "beside";
+  side.onclick = () => { beside = !beside; drawViews(running); };
+  $("#tabs").replaceChildren(tab("", (running ? "● " : "") + "Chat"), ...views.map(v => tab(v.name, v.name)), ...(view ? [side] : []));
+  $("#tabs").hidden = !views.length;
+}
+// A view can send a message to the agent, through novum.js.
+addEventListener("message", async e => {
+  const v = views.find(v => !v.url && opened.get(v.name)?.contentWindow === e.source);
+  if (!v || e.origin !== viewsAt || !e.data?.novum) return;
+  if (e.data.chat === "new") { id = newId(); address(); }
+  const ok = await post(id, { text: String(e.data.text) }).then(r => r.ok, () => false);
+  e.source.postMessage({ novum: e.data.novum, ok }, viewsAt);
+  refresh();
+});
+async function refresh() {
+  try {
+    const want = id;
+    const [data, list, found] = await Promise.all([fetch("/api/chats/" + id), fetch("/api/chats"), fetch("/api/views")].map(async r => (await r).json()));
+    if (want !== id) return;
+    views = found.filter(v => !v.problem);
+    drawViews(data.running);
+    draw(data);
+    const s = data.stats;
+    $("#stats").textContent = s.steps ? `${s.steps} steps, ${s.tokens_in.toLocaleString()} tokens in, ${s.tokens_out.toLocaleString()} out, ${s.seconds}s of model time` : "";
+    $("#stop").hidden = !data.running;
+    const rows = JSON.stringify([id, list]);
+    if (rows === listed) return;    // redrawing would lose a click that is under way
+    listed = rows;
+    $("#chats").replaceChildren(...list.map(c => {
+      const b = el("button", c.id === id ? "on" : "", (c.running ? "● " : "") + c.title);
+      b.onclick = () => go(c.id);
+      return b;
+    }));
+  } catch { $("#stats").textContent = "novum is not answering. Trying again."; }
+}
+function go(next) { id = next; if (!beside) view = ""; address(); refresh(); box.focus(); }
+$("#new").onclick = () => go(newId());
+$("#stop").onclick = () => post(id + "/stop");
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  const text = box.value.trim();
+  if (!text) return;
+  address();
+  if ((await post(id, { text })).ok) box.value = "";
+  refresh();
+};
+box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
+(async function loop() { await refresh(); setTimeout(loop, 1000); })();
+</script>
+</html>

@@ -1,0 +1,7 @@
+#!/bin/bash
+# List the titles of the notes.
+echo "Your notes:"
+for f in /root/howto/*.md; do
+  [ -f "$f" ] && echo "- $f: $(grep -m1 . "$f" | sed 's/^#* *//')"
+done
+exit 0
