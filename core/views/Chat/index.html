@@ -21,6 +21,29 @@
   .user.waiting { background: none; border: 1px dashed var(--color-line-strong); color: var(--color-muted); }
   .user.waiting::before { content: "Waiting for its turn"; display: block; font-size: var(--text-xs); }
   .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); }
+  /* What the agent says is markdown */
+  .assistant > :first-child { margin-top: 0; }
+  .assistant > :last-child, .assistant li > :last-child { margin-bottom: 0; }
+  .assistant :is(p, ul, ol, pre, blockquote, hr, div) { margin: 0 0 var(--space-3); }
+  .assistant :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); line-height: 1.25; font-weight: var(--weight-bold); }
+  .assistant h1 { font-size: var(--text-xl); }
+  .assistant h2 { font-size: var(--text-lg); }
+  .assistant :is(ul, ol) { padding-left: var(--space-5); }
+  .assistant li + li, .assistant li > :is(p, ul, ol, pre) + * { margin-top: var(--space-1); }
+  .assistant li > :is(p, ul, ol) { margin-bottom: 0; }
+  .assistant .task { list-style: none; }
+  .assistant .task > input { margin: 0 var(--space-2) 0 calc(0px - var(--space-5)); vertical-align: -0.1em; }
+  .assistant .task > p:first-of-type { display: inline; }
+  .assistant blockquote { padding-left: var(--space-3); border-left: 3px solid var(--color-line-strong); color: var(--color-muted); }
+  .assistant code { padding: 0.1em 0.35em; border-radius: var(--radius-sm); background: var(--color-soft-strong); }
+  .assistant pre { padding: var(--space-3); overflow-x: auto; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft);
+    line-height: 1.6; white-space: pre; }
+  .assistant pre code { padding: 0; background: none; font-size: inherit; }
+  .assistant .wide { overflow-x: auto; }         /* a table wider than the chat moves sideways */
+  .assistant table { border-collapse: collapse; font-size: var(--text-sm); overflow-wrap: break-word; }
+  .assistant :is(th, td) { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-line); text-align: left; vertical-align: top; }
+  .assistant th { border-bottom-color: var(--color-line-strong); font-weight: var(--weight-medium); white-space: nowrap; }
+  .assistant tbody tr:last-child td { border-bottom: 0; }
   #log img { justify-self: start; width: auto; max-width: 100%; max-height: 24rem; border: 1px solid var(--color-line); border-radius: var(--radius-md); }
 
   /* What the agent did: a row that opens */
@@ -41,7 +64,7 @@
     border-radius: var(--radius-full); animation: turn 0.8s linear infinite; }
   .step pre { margin: 0; padding: var(--space-3); max-height: 24rem; overflow-y: auto; border-top: 1px solid var(--color-line); background: var(--color-soft);
     font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .step pre[data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--space-1); font-family: var(--font-sans); font-weight: var(--weight-medium); color: var(--color-muted); }
+  pre[data-label]::before { content: attr(data-label); display: block; margin-bottom: var(--space-1); font-family: var(--font-sans); font-weight: var(--weight-medium); color: var(--color-muted); }
 
   .working { display: flex; align-items: center; gap: var(--space-2); color: var(--color-muted); }
   .dots { display: flex; gap: 3px; }
@@ -120,6 +143,90 @@ function welcome() {
 const fit = () => { if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };
 box.oninput = fit;
 
+// Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
+// A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
+const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/, HEAD = /^ {0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/, RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/,
+  QUOTE = /^ {0,3}> ?/, ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)/, TASK = /^\[([ xX])\] +/;
+const INLINE = new RegExp([
+  /\\(?<sign>[!-\/:-@\[-`{-~])/,                                    // \* is a star and nothing more
+  /(?<ticks>`+)(?!`)(?<code>[\s\S]*?[^`])\k<ticks>(?!`)/,
+  /!?\[(?<label>(?:\\.|[^\[\]\\])*)\]\(\s*<?(?<to>[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+"[^"]*")?\s*\)/,
+  /<(?<angle>(?:https?:\/\/|mailto:)[^\s<>]+)>/,
+  /(?<bare>\bhttps?:\/\/[^\s<>]*[^\s<>.,;:!?"'()\[\]*_~`])/,
+  /\*\*(?!\s)(?<bold>[\s\S]+?)(?<!\s)\*\*(?!\*)/,
+  /(?<![\w_])__(?!\s)(?<bold2>[\s\S]+?)(?<!\s)__(?![\w_])/,         // not in the middle of a word: a_b_c stays as it is
+  /\*(?![\s*])(?<slant>[^*]+?)(?<!\s)\*(?!\*)/,
+  /(?<![\w_])_(?![\s_])(?<slant2>[^_]+?)(?<!\s)_(?![\w_])/,
+  /~~(?!\s)(?<struck>[\s\S]+?)(?<!\s)~~/,
+  /(?<br><br\s*\/?>)/,
+].map(r => r.source).join("|"), "gi");
+
+function link(to, label, linked) {      // without a label the address is the text. Nothing links inside a link.
+  const ok = !linked && /^(https?:\/\/|mailto:)/i.test(to), a = el(ok ? "a" : "span", "", label === undefined ? to.replace(/^mailto:/i, "") : "");
+  if (ok) Object.assign(a, { href: to, target: "_blank", rel: "noopener noreferrer" });
+  return label === undefined ? a : inline(label || to, a, true);
+}
+function inline(text, into, linked) {
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    const g = m.groups, to = g.to ?? g.angle ?? g.bare, strong = g.bold ?? g.bold2, inner = strong ?? g.struck ?? g.slant ?? g.slant2;
+    into.append(text.slice(at, m.index), g.sign ?? (g.br ? "\n"
+      : g.code !== undefined ? el("code", "", g.code.replace(/^ ([\s\S]*\S[\s\S]*) $/, "$1"))
+      : to !== undefined ? link(to, g.label, linked)
+      : inline(inner, el(strong !== undefined ? "strong" : g.struck !== undefined ? "s" : "em"), linked)));
+    at = m.index + m[0].length;
+  }
+  into.append(text.slice(at));
+  return into;
+}
+function blocks(lines, into) {
+  const deep = l => l.search(/\S/);
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, "|"));
+  const table = i => lines[i].includes("|") && i + 1 < lines.length && cells(lines[i + 1]).length === cells(lines[i]).length && cells(lines[i + 1]).every(c => /^:?-+:?$/.test(c));
+  const starts = i => [FENCE, HEAD, RULE, QUOTE, ITEM].some(r => r.test(lines[i])) || table(i);
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i]; let m;
+    if (!line.trim()) i++;
+    else if (m = line.match(FENCE)) {       // code, to the line that closes it, or to the end while the model is still writing
+      const body = [], shut = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`), pre = into.appendChild(el("pre"));
+      for (i++; i < lines.length && !shut.test(lines[i]); i++) body.push(lines[i]);
+      i++;
+      if (m[2]) pre.dataset.label = m[2];
+      pre.append(el("code", "", body.join("\n")));
+    } else if (m = line.match(HEAD)) { inline(m[2], into.appendChild(el("h" + m[1].length))); i++; }
+    else if (RULE.test(line)) { into.append(el("hr")); i++; }
+    else if (QUOTE.test(line)) {
+      const inner = [];
+      for (; i < lines.length && QUOTE.test(lines[i]); i++) inner.push(lines[i].replace(QUOTE, ""));
+      blocks(inner, into.appendChild(el("blockquote")));
+    } else if (table(i)) {
+      const t = el("table"), sides = cells(lines[i + 1]).map(c => c.endsWith(":") ? c.startsWith(":") ? "center" : "right" : "");
+      const row = (l, tag, to) => { const r = to.insertRow(); cells(l).slice(0, sides.length).forEach((c, n) => inline(c, r.appendChild(el(tag))).style.textAlign = sides[n]); };
+      row(line, "th", t.createTHead());
+      for (i += 2, t.createTBody(); i < lines.length && lines[i].includes("|"); i++) row(lines[i], "td", t.tBodies[0]);
+      into.appendChild(el("div", "wide")).append(t);
+    } else if (m = line.match(ITEM)) {
+      const numbered = /\d/.test(m[2]), list = into.appendChild(el(numbered ? "ol" : "ul"));
+      if (numbered) list.start = parseInt(m[2]);
+      for (let n; i < lines.length && (n = lines[i].match(ITEM)) && n[1].length === m[1].length && /\d/.test(n[2]) === numbered && !RULE.test(lines[i]);) {
+        const own = [n[4]], under = new RegExp(`^ {0,${n[1].length + n[2].length + 1}}`), li = list.appendChild(el("li")), task = n[4].match(TASK);
+        for (i++; i < lines.length && (!lines[i].trim() || deep(lines[i]) > n[1].length); i++) own.push(lines[i].replace(under, ""));     // what is under the item is in it
+        if (task) {
+          own[0] = n[4].slice(task[0].length); li.className = "task";
+          li.append(Object.assign(el("input"), { type: "checkbox", checked: task[1] !== " ", disabled: true }));
+        }
+        blocks(own, li);
+      }
+    } else {
+      const text = [line.trim()];
+      for (i++; i < lines.length && lines[i].trim() && !starts(i); i++) text.push(lines[i].trim());
+      inline(text.join("\n"), into.appendChild(el("p")));
+    }
+  }
+  return into;
+}
+const markdown = text => blocks(String(text).replace(/\r\n?/g, "\n").split("\n"), el("div", "assistant"));
+
 novum.chat(chat => {
   const other = shown !== chat.id, bottom = other || log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   const open = new Set(other ? [] : [...log.querySelectorAll("details[open]")].map(d => d.dataset.key));
@@ -147,7 +254,7 @@ novum.chat(chat => {
     }
     if (m.thinking) out.push(fold("thinking", "", m.thinking, i + "t"));
     if (m.role === "system") { out.push(fold("note", String(m.content).split("\n")[0], m.content, i + "s"), ...pictures(m, i)); return; }
-    if (m.content) out.push(el("div", m.role, m.content));
+    if (m.content) out.push(m.role === "assistant" ? markdown(m.content) : el("div", m.role, m.content));
     out.push(...pictures(m, i));
     if (m.role !== "assistant") return;   // a message can land between a command and its result
     calls = (m.tool_calls || []).map((c, n) => {
