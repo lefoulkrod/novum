@@ -57,3 +57,5 @@ The agent can move views, restyle the page in `/root/style.css`, and even replac
 | Check the rules in AGENTS.md | `uv run check.py` |
 
 The agent can reach the internet, your local network and your Ollama. Keep that in mind.
+
+This line was added on the `proxy-test` branch to try opening a draft pull request.
