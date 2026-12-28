@@ -99,7 +99,7 @@ const novum = (() => {
     // The API of an app: what its program called start answers. You can also use fetch, at /apps/<app>/api/<path>.
     // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer.
     api: (path, value, other = app) => fetch(api.address(path, other), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
-    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, or to use fetch
+    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
     // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.

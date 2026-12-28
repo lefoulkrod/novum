@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -372,6 +373,10 @@ class H(http.server.BaseHTTPRequestHandler):
             try:
                 while True: self.wfile.write(b"x\n"); self.wfile.flush(); time.sleep(.1)
             finally: open("/tmp/gone", "w").write("gone")
+        if self.headers["Upgrade"] and self.path == "/socket":
+            self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nX-Key: " + self.headers["Sec-WebSocket-Key"].encode() + b"\r\n\r\nhello ")
+            while (got := self.connection.recv(100)) not in (b"", b"bye"): self.wfile.write(got.upper())
+            open("/tmp/ended", "a").write(repr(got)); return
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
         self.send_response(201); self.send_header("X-Mine", "yes"); self.end_headers()
         self.wfile.write(json.dumps([self.command, self.path, body]).encode())
@@ -390,6 +395,43 @@ def call(path, method="GET", body=None, port=PORT, **headers):
             return r.status, r.read().decode(), r.headers
     except urllib.error.HTTPError as e:
         return e.code, "", e.headers
+
+
+def upgrade(path, port, origin):
+    """Ask for a WebSocket. Gives the connection, and the headers of the answer with what came right behind them."""
+    s = socket.create_connection(("127.0.0.1", port), 10)
+    s.sendall(f"GET /apps/{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: abc\r\nOrigin: {origin}\r\n\r\n".encode())
+    return s, receive(s, b"hello ")
+
+
+def receive(s, end):
+    got = b""
+    while not got.endswith(end) and (part := s.recv(1000)):
+        got += part
+    return got
+
+
+def test_sockets():
+    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir /root/apps/Live; cat > /root/apps/Live/start; chmod +x /root/apps/Live/start"], input=APP, text=True, check=True)
+    until(lambda: "Live.sock" in inside("ls /run/novum"))
+    for port in (PORT, VIEWS):
+        s, answer = upgrade("Live/api/socket", port, f"http://127.0.0.1:{port}")
+        check(f"a WebSocket is passed on, on port {port}", answer.startswith(b"HTTP/1.1 101 ") and b"\r\nUpgrade: websocket\r\n" in answer and b"\r\nConnection: Upgrade\r\n" in answer and b"\r\nX-Key: abc\r\n" in answer, answer)
+        s.sendall(b"a\0b")
+        first, big = receive(s, b"A\0B"), b"x" * 3_000_000
+        with ThreadPoolExecutor() as pool:
+            sent = pool.submit(s.sendall, big + b"!")
+            back = receive(s, b"!")
+            sent.result()
+        check("bytes go both ways as they are, also many", first == b"A\0B" and back == big.upper() + b"!", (first, len(back)))
+        s.close()
+        check("the app notices when the view is gone", until(lambda: inside("cat /tmp/ended; rm /tmp/ended").startswith("b''"), 5))
+    s, _ = upgrade("Live/api/socket", VIEWS, f"http://127.0.0.1:{VIEWS}")
+    s.sendall(b"bye")
+    check("and the view when the app ends it", s.recv(10) == b"")
+    for origin in ("http://evil.test", "null", f"http://127.0.0.1:{PORT}"):
+        check(f"a page from {origin} cannot open one", upgrade("Live/api/socket", VIEWS, origin)[1].split()[1] == b"403")
+    check("an app that wants none answers as always", b" 201 " in upgrade("Live/api/x", VIEWS, f"http://127.0.0.1:{VIEWS}")[1])
 
 
 def test_api():
@@ -1020,7 +1062,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A . apps tools apps/Chat/plugins").split()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/apps/Chat/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_sockets, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
         for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_models, None), (test_own_programs, None), (test_update, None), (test_damaged, None), (test_recovery, None)]:
             try:
                 r.result() if r else t()
