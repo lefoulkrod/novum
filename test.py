@@ -386,6 +386,27 @@ def test_waiting():
     check("and the command still finishes", until(lambda: any(m["role"] == "system" and "slept" in m["content"].split("The end of it:")[-1] for m in chat("wait")["messages"])), chat("wait")["messages"])
 
 
+def test_side():
+    say("trunk", "echo one", ["sleep 6; echo slow", 600])
+    until(lambda: len(chat("trunk")["messages"]) == 4)      # the second command runs now
+    before = chat("trunk")["messages"]
+    web("/api/chats/trunk_side_1", {"text": '["echo aside"]', "from": "trunk"})
+    side = finish("trunk_side_1")["messages"]
+    check("a side chat starts as a copy of the other chat", side[:4] == before, side)
+    check("a command that still runs there is closed here", side[4]["role"] == "tool" and "runs in the other chat" in side[4]["content"], side[4])
+    check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/root/chats/trunk.jsonl" in side[5]["content"], side[5])
+    check("and it answers what was asked there", [m["role"] for m in side[6:]] == ["user", "assistant", "tool", "assistant"] and side[8]["content"].startswith("aside") and side[9]["content"] == "done", side[6:])
+    web("/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
+    more = finish("trunk_side_1")["messages"]
+    check("the next message does not copy again", len(more) == len(side) + 2 and sum("side" in m for m in more) == 1, more)
+    trunk = finish("trunk")["messages"]
+    check("the other chat goes on by itself", trunk[:4] == before and [m["role"] for m in trunk[4:]] == ["tool", "assistant"] and "aside" not in json.dumps(trunk), trunk)
+    for source in ("nothing", "../trunk", 7):
+        web("/api/chats/alone_side_1", {"text": "hello", "from": source})
+    alone = finish("alone_side_1")["messages"]
+    check("a chat that is not there is not copied", [m["content"] for m in alone if m["role"] != "assistant"] == ["hello"] * 3, alone)
+
+
 def test_help():
     """Every page the system message sends the agent to exists, and its example works as it is."""
     names = re.findall(r"^/root/(\w+)", open("core/prompt.md").read(), re.M)
@@ -453,7 +474,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side)]
         for t, r in [*runs, (test_help, None), (test_system_messages, None), (test_restart, None)]:
             try:
                 r.result() if r else t()

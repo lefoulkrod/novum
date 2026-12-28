@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,10 @@ class Chats:
 
     def append(self, cid: str, message: dict[str, Any]) -> None:
         append_line(self.file(cid), message)
+
+    def copy(self, source: str, cid: str) -> None:
+        """Start a chat with all that another one holds."""
+        shutil.copyfile(self.file(source), self.file(cid))
 
     def waiting(self, cid: str) -> list[dict[str, Any]]:
         """Messages the agent has not read yet."""

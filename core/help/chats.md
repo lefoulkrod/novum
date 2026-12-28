@@ -28,6 +28,8 @@ with open(chat, "w") as f:
 EOF_SHORTEN
 ```
 
+A side chat is a question the user asks apart from a chat, without stopping it. Its file is /root/chats/<id of the other chat>_side_<letters>.jsonl. It starts as a copy of the other chat, then a system message with "side": "<id of the other chat>". The user sees only what comes after that message, so keep it when you shorten the file. The two files go their own ways from there.
+
 Pictures are in "images", a list of paths. A tool message has it after you ran `look FILE`. The file is read again at every step, so keep it as it is for as long as you want to see it.
 
 When your own programs send a picture to $OLLAMA_URL/api/chat, "images" holds base64 instead of a path.

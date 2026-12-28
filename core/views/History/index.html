@@ -24,7 +24,7 @@
 const button = document.querySelector("#new"), list = document.querySelector("#chats");
 const el = (tag, props) => Object.assign(document.createElement(tag), props);
 button.onclick = () => novum.open("");
-novum.chats(chats => list.replaceChildren(...chats.map(c => {
+novum.chats(chats => list.replaceChildren(...chats.filter(c => !c.side).map(c => {      // a side chat is shown in the chat it belongs to
   const b = el("button", { title: c.title, onclick: () => novum.open(c.id) });
   if (c.open) b.ariaCurrent = "true";
   b.append(el("span", { textContent: c.title }));

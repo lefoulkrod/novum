@@ -42,6 +42,8 @@ Everything on the page is a view, including the chat. Views load again by themse
 - Menus: right click a tab, a strip, a line or the empty page. Double click a strip to fill the page, and Escape to go back. A middle click on a tab closes it. A closed view opens again where it was.
 - Keys, with Alt and Shift held, or Control and Option on a Mac: the arrows move the view to a side, a half or a corner, up fills the page, down goes back or minimizes. W closes, F floats or docks, T tiles.
 
+The chat shows one turn at a time: what you asked, what the agent did, and what it answered. The turns before are under Earlier. Select words in the chat to ask about them in a side question. It is answered beside the chat, and the chat goes on as it was.
+
 The agent can move views, restyle the page in `/root/style.css`, and even replace the chat with its own. The look is a list of named values at the top of `core/novum.css`, such as `--color-accent` and `--radius-md`. The page, the chat and the history use only those, so changing one changes it everywhere. Tokens set in a `:root` rule in `/root/style.css` also reach every view. Reset, in the search box, brings the first layout and look back, and deletes nothing. For ten seconds after it, the bar on top has a button that undoes it. If a view hangs the page or you cannot find Reset, open http://localhost:4100/?reset.
 
 ## Commands

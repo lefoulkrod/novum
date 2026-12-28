@@ -13,6 +13,17 @@ from ._step import Step
 from ._turn import Turn
 
 STOPPED = "[stopped by the user]"
+SIDE = ("This is a side chat. It began as a copy of {file}. The user asks one thing here, in the next message. "
+        "Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here.")
+
+
+def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    """The last message that is not a result, and how many of its commands have no result yet."""
+    answered = 0
+    while answered < len(history) and history[-1 - answered]["role"] == "tool":
+        answered += 1
+    last = history[-1 - answered] if answered < len(history) else {}
+    return last, len((last.get("tool_calls") or [])[answered:])
 
 
 class Agent:
@@ -35,9 +46,21 @@ class Agent:
         """What is wrong with the things the agent made."""
         return self._briefing.problems()
 
-    def say(self, cid: str, text: str) -> None:
-        """A message from the user."""
+    def say(self, cid: str, text: str, side_of: str | None = None) -> None:
+        """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one."""
+        if side_of:
+            self._branch(side_of, cid)
         self._start(cid, {"role": "user", "content": text})
+
+    def _branch(self, source: str, cid: str) -> None:
+        with self._lock:
+            if self._chats.read(cid) or not self._chats.read(source):
+                return
+            self._chats.copy(source, cid)
+            for _ in range(_cut_off(self._chats.read(cid))[1]):     # the other chat is in the middle of a step
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+                                         "content": "[this command runs in the other chat, its result is not known here]"})
+            self._chats.append(cid, {"role": "system", "content": SIDE.format(file=self._chats.file(source)), "side": source})
 
     def stop(self, cid: str) -> None:
         turn = self._turns.get(cid)
@@ -49,11 +72,8 @@ class Agent:
     def resume(self) -> None:
         """Carry on with chats that a restart cut off. Commands are not run twice."""
         for cid in self._chats.ids():
-            history, answered = self._chats.read(cid), 0
-            while answered < len(history) and history[-1 - answered]["role"] == "tool":
-                answered += 1
-            last = history[-1 - answered] if answered < len(history) else {}
-            for _ in (last.get("tool_calls") or [])[answered:]:
+            last, open_commands = _cut_off(self._chats.read(cid))
+            for _ in range(open_commands):
                 self._chats.append(cid, {"role": "tool", "tool_name": "shell",
                                          "content": "[this command was interrupted, its result is unknown]"})
             if last.get("tool_calls") or last.get("role") in ("user", "system") or self._chats.waiting(cid):

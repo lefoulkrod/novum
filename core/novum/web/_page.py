@@ -120,7 +120,8 @@ class Page(BaseHTTPRequestHandler):
         if chat and chat[2]:
             self.site.agent.stop(chat[1])
         elif chat:
-            self.site.agent.say(chat[1], str(body["text"]))
+            source = body.get("from")       # the chat that a side chat starts as a copy of
+            self.site.agent.say(chat[1], str(body["text"]), source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)
         self.send({"ok": True})
 
     def change_layout(self, how: str | None, body: dict[str, Any]) -> None:

@@ -11,6 +11,7 @@ const novum = (() => {
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
   const get = path => fetch(path).then(check).then(r => r.json());
   const post = (path, value) => fetch(path, json(value)).then(check);
+  const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
   const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
 
   function follow(read, use) {                        // use(value) now, and each time it changes
@@ -26,6 +27,7 @@ const novum = (() => {
     };
     looks.push(look);
     look();
+    return look;                                      // reads again now, without waiting for the next second
   }
   addEventListener("message", e => {
     if (alone || e.source !== parent || e.data?.novum !== 1) return;
@@ -89,11 +91,11 @@ const novum = (() => {
     },
 
     // Chats
-    chats: use => follow(async () =>                  // calls use([{id, title, running, open}, ...]) now, and at each change
-      (await get("/api/chats")).map(c => ({ ...c, open: c.id === open })), use),
-    chat: use => tell({ follows: 1 }) && follow(async () => {     // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
-      if (alone) open ??= (await get("/api/chats"))[0]?.id ?? "";
-      const id = open;
+    chats: use => follow(async () =>                  // calls use([{id, title, running, open, side}, ...]) now, and at each change
+      (await get("/api/chats")).map(c => ({ ...c, open: c.id === open, side: sideOf(c.id) })), use),     // side: the chat that a side chat belongs to
+    chat: (use, other) => (other || tell({ follows: 1 })) && follow(async () => {     // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
+      if (alone) open ??= (await get("/api/chats")).find(c => !sideOf(c.id))?.id ?? "";
+      const id = other ? other() : open;              // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
       return id ? { id, ...await get("/api/chats/" + id) } : id === "" ? none : undefined;
     }, use),
     send: async (text, chat = open) => {              // sends the agent a message from the user, in the open chat, in "new" or in a chat's id
@@ -101,6 +103,12 @@ const novum = (() => {
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
       await post("/api/chats/" + id, { text });
       if (id !== chat) api.open(id); else looks.forEach(look => look());
+    },
+    side: async (text, chat = open) => {              // asks something apart from a chat: starts a side chat, a copy of it that goes its own way, and gives its id.
+      const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the one with "side" are its own. The chat it came from does not change.
+      await post("/api/chats/" + id, { text, from: chat });
+      looks.forEach(look => look());
+      return id;
     },
     picture: (message, number, chat = open) =>        // the address of a picture: which message in the chat, and which of its images
       `/api/chats/${chat}/pictures/${message}/${number}`,
