@@ -9,11 +9,12 @@ from novum.files import tail
 from novum.problems import Problems
 from novum.programs import Programs
 
-from ._apps import Apps
+from ._apps import App, Apps
 
 
 class Runner:
-    """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API."""
+    """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API, and
+    the folder for what it saves in NOVUM_DATA."""
 
     def __init__(self, apps: Apps, run: Path, programs: Programs, problems: Problems) -> None:
         """run is a folder for the sockets and for what the programs print."""
@@ -27,13 +28,13 @@ class Runner:
         self._kill_leftovers()
         running: dict[str, dict[str, Any]] = {}    # app -> {"proc", "version", "fails", "next"}
         while True:
-            found = {a.name: a.folder / "start" for a in self._apps.all().values() if (a.folder / "start").is_file()}
+            found = {a.name: a for a in self._apps.all().values() if (a.folder / "start").is_file()}
             for name in [n for n in running if n not in found]:
                 self._end(running.pop(name))
                 self._problems.set(f"apps/{name}/start", None)
-            for name, script in found.items():
+            for name, app in found.items():
                 try:
-                    self._look_after(name, script, running.setdefault(name, {"proc": None, "version": None, "fails": 0, "next": 0}))
+                    self._look_after(app, running.setdefault(name, {"proc": None, "version": None, "fails": 0, "next": 0}))
                 except OSError as e:
                     self._problems.set(f"apps/{name}/start", str(e))
             also()
@@ -54,17 +55,17 @@ class Runner:
             self._programs.kill(s["proc"])
             s["proc"].wait()
 
-    def _look_after(self, name: str, script: Path, s: dict[str, Any]) -> None:
+    def _look_after(self, app: App, s: dict[str, Any]) -> None:
+        name, script = app.name, app.folder / "start"
         key, log, now = f"apps/{name}/start", self._run / f"{name}.log", time.time()
         changed = script.stat().st_ctime
-        version = (script, changed)         # the agent's own app can take the place of a shipped one
-        if version != s["version"]:         # new or changed
+        if changed != s["version"]:         # new or changed
             if 0 <= now - changed < 2:      # it may still be being written
                 return
             self._end(s)
             log.unlink(missing_ok=True)
             self._problems.set(key, None)
-            s.update(proc=None, version=version, fails=0, next=0)
+            s.update(proc=None, version=changed, fails=0, next=0)
         elif s["proc"]:
             code = s["proc"].poll()
             if code is None:
@@ -83,7 +84,8 @@ class Runner:
         if now >= s["next"]:
             s["next"] = now + 60            # if it cannot even be started, try again in a minute
             self.socket(name).unlink(missing_ok=True)
+            app.data.mkdir(parents=True, exist_ok=True)
             with log.open("ab") as f:
-                s["proc"] = self._programs.start([script], script.parent, f, f, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)))
+                s["proc"] = self._programs.start([script], script.parent, f, f, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)), NOVUM_DATA=str(app.data))
             s["began"] = now
             (self._run / f"{name}.pid").write_text(str(s["proc"].pid))

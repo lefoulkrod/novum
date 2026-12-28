@@ -1,5 +1,5 @@
 #!/novum/bin/python3
-"""Recovery mode runs novum with only what shipped. Use: recovery on [WHY], or recovery off"""
+"""Recovery mode runs novum with only its originals. Use: recovery on [WHY], or recovery off"""
 import json
 import sys
 import time
@@ -11,7 +11,10 @@ body = {"on": sys.argv[1] == "on", "why": " ".join(sys.argv[2:]) or "The agent t
 ask = urllib.request.Request("http://127.0.0.1:4100/api/recovery", json.dumps(body).encode(), {"Content-Type": "application/json"})
 with urllib.request.urlopen(ask, timeout=10) as r:
     if json.load(r)["restarts"]:
-        print("Novum starts again now. A chat that is working goes on after that.", flush=True)
-        time.sleep(5)       # so that nothing else is done before that
+        if body["on"]:      # this chat goes on when recovery mode is over, and reads this then
+            print("Novum started in recovery mode. A chat there was told why, and could repair it. If you read this, it is over.", flush=True)
+        else:
+            print("Novum starts again now, with everything.", flush=True)
+            time.sleep(5)       # so that nothing else is done before that
     else:
         print(f"Recovery mode is already {sys.argv[1]}.")

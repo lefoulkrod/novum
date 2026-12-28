@@ -35,14 +35,18 @@ def api(port, path, body=None):
     return json.load(urllib.request.urlopen(req, timeout=10))
 
 
-def run(name, port, jobs, wipe):
-    compose(name, port, "up", "-d")
+def wait(port):
     while True:
         try:
             api(port, "")
             break
         except OSError:
             time.sleep(0.5)
+
+
+def run(name, port, jobs, wipe):
+    compose(name, port, "up", "-d")
+    wait(port)
     for n, job in enumerate(jobs, 1):
         start = time.time()
         api(port, f"/{n}-{job}", {"text": JOBS[job]})
@@ -50,11 +54,13 @@ def run(name, port, jobs, wipe):
             time.sleep(1)
         s, last = data["stats"], data["messages"][-1]
         end = "TIMED OUT" if data["running"] else data["error"] or last.get("content", "")
-        kept = subprocess.run(["docker", "exec", name, "ls", "/root", "/root/tools", "/root/plugins"], capture_output=True, text=True).stdout.split()
+        kept = subprocess.run(["docker", "exec", name, "ls", "/root", "/root/tools", "/root/apps/Chat/plugins"], capture_output=True, text=True).stdout.split()
         print(f"{name} job {n} {job}: {s['steps']} steps, {s['tokens_in']} in, {s['tokens_out']} out, "
               f"{time.time() - start:.0f}s, kept {kept}\n    {end[:500]!r}", flush=True)
         if wipe and n == 1:
-            subprocess.run(["docker", "exec", name, "sh", "-c", "cd /root && ls | xargs rm -rf; rm -rf /tmp/*"], check=True)
+            subprocess.run(["docker", "exec", name, "sh", "-c", "rm -rf /root/* /root/.originals.json /tmp/*"], check=True)
+            subprocess.run(["docker", "restart", name], check=True, capture_output=True)      # novum copies its originals again
+            wait(port)
             print(f"{name}: notes, scripts and chats deleted", flush=True)
 
 

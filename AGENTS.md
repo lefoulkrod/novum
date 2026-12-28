@@ -4,11 +4,11 @@
 
 ## Packages
 
-Each folder in `core/novum` is a package of the core. Each folder in `core/apps/Chat/chat` is a package of Chat. The two share no code, so that the agent can copy Chat.
+Each folder in `core/novum` is a package of the core. Each folder in `core/originals/apps/Chat/chat` is a package of Chat. The two share no code, because the agent runs and edits a copy of Chat.
 
 - ✓ `__init__.py` lists what a package exports. It exports only what other code uses.
 - ✓ Other code imports only that, never a package's files or its private names. Both start with `_`.
-- ✓ A package is given what it depends on: other packages' objects, folders, addresses and settings. Only `core.py` creates and connects those of the core, and `main.py` those of Chat.
+- ✓ A package is given what it depends on: other packages' objects, folders, addresses and settings. Only `core.py`, and the tool `original`, creates and connects those of the core, and `main.py` those of Chat.
 - ✓ Nothing that can change is kept outside an object.
 - ✓ Packages do not import each other in a circle.
 
@@ -22,8 +22,9 @@ Each folder in `core/novum` is a package of the core. Each folder in `core/apps/
 
 - Keep the core small. If the agent can build it, leave it out.
 - Chat knows nothing about a service that has models. What is about one is in its model tool, and `core/help/models.md` is the contract between them.
+- Only what must hold when all else breaks is in the core. The rest is in `core/originals`, and the agent gets a copy to change.
 - The core knows nothing about chats. What is about them is in the Chat app.
-- ✓ The views that ship use only `novum.js`, the same functions the agent has.
+- ✓ The views of Chat use only `novum.js`, the same functions the agent has.
 - Help pages in `core/help` are only for the core. An app explains itself in its code.
 
 ## The proxy

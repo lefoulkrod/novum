@@ -19,7 +19,7 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 
 
 class Shell:
-    """The one tool the model has. It is a program that ships with novum, and it is always run by its full path."""
+    """The one tool the model has. It is a program in the core, and it is always run by its full path."""
 
     def __init__(self, program: Path, recovery: Path, home: Path, output: Path, repairing: bool, programs: Programs) -> None:
         """home is where commands run. recovery is the program that starts recovery mode. repairing says that it is already on. output gets a note of what runs in the background."""

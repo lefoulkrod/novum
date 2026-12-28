@@ -66,9 +66,9 @@ class Layout:
             return self.read()[1]
 
     def first(self) -> dict[str, Any]:
-        """What ships. The agent's views are closed, not deleted."""
-        shipped: dict[str, Any] = json.loads(self._first.read_text())
-        return {**shipped, "closed": [v["name"] for v in self._apps.views() if not v["own"]]}
+        """The layout that novum comes with. The agent's other views are closed, not deleted."""
+        first: dict[str, Any] = json.loads(self._first.read_text())
+        return {**first, "closed": [v["name"] for v in self._apps.views() if not v["own"]]}
 
 
 def _mistake(value: Any) -> str | None:

@@ -10,32 +10,33 @@ from typing import Any
 class App:
     name: str
     folder: Path
-    shipped: bool       # it came with novum, so the agent cannot have changed it
+    data: Path          # where it keeps what it saves
+    own: bool           # novum came with it. The agent can have changed it since
 
 
 class Apps:
-    """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both."""
+    """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, shipped: Path, added: Path | None, tools: Path) -> None:
-        """added has the agent's apps. One of those takes the place of a shipped one with the same name. It is None in recovery mode.
-        A view may also run the programs in tools."""
-        self._shipped, self._added, self._tools = shipped, added, tools
+    def __init__(self, folder: Path, tools: Path, originals: Path, data: Path | None = None) -> None:
+        """originals has the apps that novum came with. In recovery mode it is also the folder that is used. It cannot be changed, so data is
+        then where the apps keep theirs. A view may also run the programs in tools."""
+        self._folder, self._tools, self._originals, self._data = folder, tools, originals, data
+        self.locked = folder == originals       # the agent cannot have changed them
 
     def all(self) -> dict[str, App]:
         found = {}
-        for folder, shipped in ((self._shipped, True), (self._added, False)):
-            for d in sorted(folder.glob("[!.]*")) if folder else ():
-                try:
-                    if d.is_dir():
-                        found[d.name] = App(d.name, d, shipped)
-                except OSError:
-                    pass
+        for d in sorted(self._folder.glob("[!.]*")):
+            try:
+                if d.is_dir():
+                    found[d.name] = App(d.name, d, self._data / d.name if self._data else d / "data", (self._originals / d.name).is_dir())
+            except OSError:
+                pass
         return found
 
     def views(self) -> list[dict[str, Any]]:
-        """Every view, the shipped ones first. An app with nothing to run or show is in it too, as a problem."""
+        """Every view, those of novum's own apps first. An app with nothing to run or show is in it too, as a problem."""
         found = []
-        for app in sorted(self.all().values(), key=lambda a: not a.shipped):
+        for app in sorted(self.all().values(), key=lambda a: not a.own):
             try:
                 found += _views(app)
             except OSError as e:
@@ -69,7 +70,7 @@ def _views(app: App) -> list[dict[str, Any]]:
 
 
 def _view(app: App, name: str, page: str, title: str | None = None, url: str | None = None, problem: str | None = None, changed: str = "0") -> dict[str, Any]:
-    return {"name": name, "app": app.name, "page": page, "title": title or name, "own": app.shipped, "url": url, "problem": problem, "changed": changed}
+    return {"name": name, "app": app.name, "page": page, "title": title or name, "own": app.own, "url": url, "problem": problem, "changed": changed}
 
 
 def _title(page: Path) -> str | None:
@@ -79,11 +80,11 @@ def _title(page: Path) -> str | None:
 
 
 def _changed(folder: Path, others: list[Path]) -> str:
-    """When the pages and programs of a view last changed. Those in others are only for the app's other views. Other files do not count. They can
-    be data, which a view follows itself, or something its own program writes, and loading the view again for that could go on forever."""
+    """When the pages and programs of a view last changed. Those in others are only for the app's other views. Data and other files do not count. A
+    view follows data itself, and its own program can write files all the time, so loading the view again for that could go on forever."""
     last = 0
     for at, folders, files in os.walk(folder):
-        folders[:] = [f for f in folders if f[0] not in "._" and f != "node_modules"]
+        folders[:] = [f for f in folders if f[0] not in "._" and f != "node_modules" and not (f == "data" and Path(at) == folder)]
         for f in files:
             if f[0] != "." and Path(at, f) not in others:
                 try:

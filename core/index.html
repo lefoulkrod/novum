@@ -206,13 +206,16 @@ let GAP = 8;            // --gap in the style
 const el = (tag, cls, props) => Object.assign(document.createElement(tag), { className: cls || "" }, props);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;      // the drawings are at the top of the page
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
-// Another name for this computer, so that the browser runs the agent's views in a process of their own. One that hangs cannot hang this page.
+// The agent can change every view, so they come from another port: to a browser that is another website, which cannot touch this page. Those the agent
+// made come from another name for this computer too, so that the browser gives them a process of their own. One that hangs cannot hang this page or Chat.
 const host = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[location.hostname] || location.hostname;
-const viewsAt = `${location.protocol}//${host}:${+location.port + 9}`;     // 4109, if this is 4100
+const viewsAt = v => recovering ? "" : `${location.protocol}//${v.own ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100. In recovery mode only the originals run
 
 let views = [], layout = null, version = null, groups = [], frames = new Map(), seen = {};
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
-try { shared = JSON.parse(sessionStorage.shared); } catch { /* nothing yet */ }
+const recall = () => { try { shared = JSON.parse(sessionStorage[recovering ? "recovery" : "shared"]); } catch { shared = {}; } };      // recovery mode has chats of its own
+let recovering = false;
+recall();
 let first = null;       // the layout that novum starts with
 let big = null, drag = null, saves = 0, saving = Promise.resolve(), small = false, front = null;
 let current = null;     // the view that the user is in. The keys are for this one
@@ -515,8 +518,8 @@ function load(v) {
   f.dataset.name = v.name;
   f.version = v.url + " " + v.changed;
   f.addEventListener("load", () => f.contentWindow && tell(f));     // novum.js also asks, but a view may do without it
-  if (!v.own) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
-  if (v.url) whenUp(v.url, f); else f.src = `${v.own ? "" : viewsAt}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
+  if (!recovering) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
+  if (v.url) whenUp(v.url, f); else f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   return f;
 }
 async function whenUp(url, f) {                       // the app behind an address can start later than the page
@@ -554,7 +557,7 @@ addEventListener("message", e => {
   if (!f || e.data?.novum !== 1 || ready(f.dataset.name)?.url) return;      // not from outside websites
   if (typeof e.data.share === "string") {
     shared = { ...shared, [e.data.share]: e.data.value };
-    try { sessionStorage.shared = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
+    try { sessionStorage[recovering ? "recovery" : "shared"] = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
     stage.querySelectorAll("iframe").forEach(tell);
   }
   else if (typeof e.data.show === "string") { front = e.data.show; show(e.data.show); }
@@ -784,7 +787,7 @@ async function refresh() {
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
-    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: only what shipped is loaded" : "");
+    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: only the originals run" : "");
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
@@ -891,15 +894,14 @@ addEventListener("contextmenu", e => {                // on the page itself, whe
 });
 // Recovery mode. Its button stays where it is whatever the style or the layout says. If it cannot be used all the same, /?recovery does it too.
 const rescue = $("#rescue"), recover = on => post("/api/recovery", { on }).then(() => { $("#status").textContent = "novum starts again."; version = null; });
-let recovering = false;
 for (const [k, v] of Object.entries({ display: "flex", visibility: "visible", opacity: "1", position: "fixed", top: "8px", right: "12px", bottom: "auto", left: "auto", "z-index": "2147483647", width: "32px", height: "32px", "min-height": "0", transform: "none", translate: "none", scale: "1", "clip-path": "none", filter: "none", "pointer-events": "auto", padding: "0" })) rescue.style.setProperty(k, v, "important");
-const recoveryItems = () => [recovering ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only what shipped. Nothing is deleted"]];
+const recoveryItems = () => [recovering ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only the originals. Nothing is deleted"]];
 rescue.onclick = () => {
   const r = rescue.getBoundingClientRect();
   popup(r.right, r.bottom + 4, [...recoveryItems(), layout?.fill && ["back", "Show all windows", () => { delete layout.fill; save(true); }]].map(i => i || false), rescue);
 };
 function mode(why) {
-  if (recovering !== !!why) { recovering = !!why; for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
+  if (recovering !== !!why) { recovering = !!why; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
   document.body.classList.toggle("recovering", recovering);
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something

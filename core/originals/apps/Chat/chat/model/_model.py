@@ -1,3 +1,4 @@
+import filecmp
 import json
 import os
 import secrets
@@ -18,15 +19,16 @@ class Model:
     """What answers in every chat: one model of one model tool. A file says which, as {"tool": "model-ollama", "model": "name"}. The picker
     writes it, and the agent can too. It is read before each step."""
 
-    def __init__(self, setting: Path, first: tuple[str, str], shipped: Path, own: Path, programs: Programs) -> None:
-        """first is the tool and the model when there is no setting. shipped and own are the folders with tools. In own, a name wins."""
-        self._setting, self._first, self._shipped, self._own, self._programs = setting, first, shipped, own, programs
+    def __init__(self, setting: Path, first: tuple[str, str], tools: Path, originals: Path, programs: Programs) -> None:
+        """first is the tool and the model when there is no setting. tools is the folder with the tools. originals has those that novum came with,
+        for when the agent breaks one."""
+        self._setting, self._first, self._tools, self._originals, self._programs = setting, first, tools, originals, programs
         self._limits: dict[tuple[str, str], int] = {}
-        self.problems: dict[str, str] = {}      # what is wrong with the setting, or with the agent's own tool
+        self.problems: dict[str, str] = {}      # what is wrong with the setting, or with a tool that the agent made or changed
 
     def tools(self) -> list[str]:
         """Every model tool there is."""
-        return sorted({f.name for folder in (self._shipped, self._own) for f in folder.glob(TOOLS) if f.is_file() and os.access(f, os.X_OK)})
+        return sorted(f.name for f in self._tools.glob(TOOLS) if f.is_file() and os.access(f, os.X_OK))
 
     def now(self) -> tuple[str, str]:
         """The tool and the model in use."""
@@ -68,19 +70,23 @@ class Model:
         """Its next message, and what that cost."""
         tool, model = self.now()
         given, program = json.dumps({"messages": messages, "tools": tools}), self._find(tool)
-        if program.parent == self._own:
+        if not self._is_original(program):
             try:
                 reply = self._reply(program, model, given)
                 self.problems.pop(f"tools/{tool}", None)
                 return reply
-            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with one that ships, the agent can still work and repair its own
-                program, model = (self._shipped / tool, model) if (self._shipped / tool).is_file() else (self._shipped / self._first[0], self._first[1])
+            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with an original, the agent can still work and repair its own
+                program, model = (self._originals / tool, model) if (self._originals / tool).is_file() else (self._originals / self._first[0], self._first[1])
                 self.problems[f"tools/{tool}"] = f"it did not work, so {program} {model} was used. {e}"
         return self._reply(program, model, given)
 
     def _find(self, tool: str) -> Path:
-        own = self._own / tool
-        return own if own.is_file() and os.access(own, os.X_OK) else self._shipped / tool
+        own = self._tools / tool
+        return own if own.is_file() and os.access(own, os.X_OK) else self._originals / tool
+
+    def _is_original(self, program: Path) -> bool:
+        original = self._originals / program.name
+        return original.is_file() and filecmp.cmp(program, original, shallow=False)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
         reply = json.loads(self._run(program, model, given=given))

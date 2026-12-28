@@ -3,9 +3,9 @@
 An AI agent with its own Linux computer. It has the barest minimum of a core, and a chat that is ready to use. The agent can change everything around the core, so it builds the harness you want from there.
 
 - **Everything is a program.** Tools, plugins and the agent loop are programs, in any language.
-- **Everything can be changed.** The agent can replace anything outside a small core.
+- **Everything can be changed.** The agent can change anything outside a small core, also the chat and its own loop.
 - **It corrects itself.** When the agent breaks something, it is told, and repairs it.
-- **There is always a way back.** Recovery mode starts novum as it shipped.
+- **There is always a way back.** Recovery mode runs the originals, which the agent cannot touch.
 
 ## Start it
 
@@ -23,14 +23,15 @@ The agent can reach the internet, your local network and your Ollama. Keep that 
 
 Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls to, so apps need no ports.
 
-| | Ships | The agent's own |
-|---|---|---|
-| Tools | `/core/tools` | `/root/tools` |
-| Apps | `/core/apps` | `/root/apps` |
+| | |
+|---|---|
+| `/root/tools` | Tools. Novum comes with `look`, which shows the agent a picture, and one for each service that has models |
+| `/root/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
+| `/core` | The core: the launcher, the part that runs apps, the web server, the window system, the shell and recovery mode. The agent can read it but not change it |
 
-The agent can read `/core` but not change it. To replace something, it puts its own version in `/root` under the same name. Novum ships one app, Chat. It holds the chat, its history and the agent loop, so the agent can replace those too.
+Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 
-The core cannot be replaced: the launcher, the part that runs apps, the web server, the window system and the shell.
+What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
 
 Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
 
@@ -48,7 +49,7 @@ Each service is one program, such as `model-ollama` and `model-anthropic`. They 
 
 ## When something breaks
 
-Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs only what shipped, and keeps the agent's files so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
+Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs the original Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there, so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
 
 ## Keys
 

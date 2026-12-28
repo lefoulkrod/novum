@@ -8,9 +8,9 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 | `views/<name>.html` | More views. In the layout each is called `<app>/<name>`, and on its tab is its `<title>` |
 | `start` | An executable program that keeps running, also when the views are closed |
 | Other programs | A view runs one with `await novum.run("play", "jazz")` and gets what it prints. It ends when the view closes |
-| `.json` files | Data. The views and you can both read and change them |
+| `data` | What the app saves. A view reads and changes the `.json` files in it with `novum.load` and `novum.save`, and you can too |
 
-A view opens by itself, and loads again by itself when you change its pages or the app's programs.
+A view opens by itself, and loads again by itself when you change its pages or the app's programs. A change in `data` does not do that.
 
 ```bash
 mkdir -p /root/apps/Disk && cd /root/apps/Disk
@@ -18,7 +18,7 @@ cat > start <<'EOF_START'
 #!/novum/bin/python3
 # Notes the free space every minute, and answers GET /space with all it noted.
 import http.server, json, os, shutil, socketserver, threading, time
-noted = []
+noted = []       # to keep something, write it in the folder data. It is there already
 class Answer(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         data = json.dumps(noted).encode()
@@ -65,13 +65,16 @@ EOF_PAGE
 - To check a view, open http://localhost:4109/apps/Disk/ in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
 - A program that insists on a port of its own can listen on 0.0.0.0, on a port from 4101 to 4108. Its view is a file called url in the app's folder, which holds http://localhost:<port>. Touch the file to load it again.
 
-## Replacing Chat
+## Chat
 
-Chat is an app like yours, in /core/apps/Chat: the chat, the list of chats, and the loop that runs you. An app of yours called Chat takes its place. Work on a copy that is off, and turn it on when it is done:
+Chat came with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. Change it where it is, in /root/apps/Chat. Its views load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
 
-    cp -r /core/apps/Chat /root/apps/.Chat      # change this one, and try it: NOVUM_SOCKET=/tmp/try.sock /root/apps/.Chat/start
-    mv /root/apps/.Chat /root/apps/Chat
+    NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /root/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
 
-When you turn it on, you start again, and your work goes on after that. If it does not answer, the user can start recovery mode. To go back to the shipped one, rename yours.
+Then run `touch /root/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
+
+`original restore Chat` puts the original back. Your version goes to /root/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
 
 A program can wake you with a message: `curl -H 'Content-Type: application/json' -d '{"text": "It is 8 AM"}' http://localhost:4100/apps/Chat/api/chats/<id>`. A new id starts a new chat.
+
+If you build another agent, put /core/help/start-here.md at the start of its instructions. It says what novum is.

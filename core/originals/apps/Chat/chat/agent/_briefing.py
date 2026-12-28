@@ -9,17 +9,17 @@ from chat.plugins import Plugins, Tools
 class Briefing:
     """What the model is told besides the conversation."""
 
-    def __init__(self, prompt: Path, problems: Path, tools: Tools, plugins: Plugins, chats: Chats, model: Model) -> None:
-        """prompt is the file with the shipped instructions, and problems is the one in which novum writes what is wrong."""
-        self._prompt, self._problems, self._tools, self._plugins, self._chats, self._model = prompt, problems, tools, plugins, chats, model
+    def __init__(self, prompts: list[Path], problems: Path, tools: Tools, plugins: Plugins, chats: Chats, model: Model) -> None:
+        """prompts are the files with the instructions, and problems is the one in which novum writes what is wrong."""
+        self._prompts, self._problems, self._tools, self._plugins, self._chats, self._model = prompts, problems, tools, plugins, chats, model
         self.last_step: str | None = None       # what was wrong with it
 
     def core(self, chat: Path) -> str:
-        """Only the shipped instructions. chat is the file of the conversation."""
-        return f"{self._prompt.read_text().strip()}\n\nThis chat is {chat}."
+        """Only the instructions. chat is the file of the conversation."""
+        return "\n\n".join([*(p.read_text().strip() for p in self._prompts), f"This chat is {chat}."])
 
     def full(self, chat: Path) -> str:
-        """With what the agent added."""
+        """With the tools and the plugins."""
         return "\n\n".join(t for t in [self.core(chat), self._tools.describe(), *self._plugins.prompts()] if t)
 
     def problems(self) -> dict[str, str]:

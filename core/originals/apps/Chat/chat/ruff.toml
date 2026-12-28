@@ -1,5 +1,5 @@
 # Packages are given their settings. Only main.py looks them up.
-extend = "../../../../pyproject.toml"
+extend = "../../../../../pyproject.toml"
 
 [lint]
 extend-select = ["INP001"]

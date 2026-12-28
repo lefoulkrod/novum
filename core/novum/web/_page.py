@@ -23,7 +23,7 @@ def page_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 
 class Page(BaseHTTPRequestHandler):
-    """The page, the views that ship, /api for the page itself, and /apps/<app>/api for the apps."""
+    """The page, the original views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
     # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
     call_headers = {"Content-Security-Policy": "sandbox"}
@@ -32,9 +32,9 @@ class Page(BaseHTTPRequestHandler):
     def site(self) -> Site:
         return self.server.site
 
-    def may_show(self, app: App) -> bool:
-        """Only what ships. A page of the agent's on this address could change the page around it."""
-        return app.shipped
+    def may_show(self) -> bool:
+        """Only what the agent cannot have changed. A page of the agent's on this address could change the page around it."""
+        return self.site.apps.locked
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -100,8 +100,9 @@ class Page(BaseHTTPRequestHandler):
                        "recovery": site.recovery.why, "problems": site.problems.all()})
         else:
             app, name = self.app()
-            if app and self.may_show(app):
-                self.send_file(app.folder, name or "index.html")
+            if app and self.may_show():
+                in_data = name.startswith("data/")
+                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name or "index.html")
             else:
                 self.send({"error": "not found"}, code=404)
 

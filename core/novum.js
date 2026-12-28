@@ -6,7 +6,7 @@ const novum = (() => {
   let shared = null;                                  // not known yet
   const looks = [];
   const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /root/style.css sets, as in the page
-  const at = file => `/apps/${encodeURIComponent(app)}/${encodeURIComponent(file)}`;
+  const at = (file, folder = "") => `/apps/${encodeURIComponent(app)}/${folder}${encodeURIComponent(file)}`;
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
   const post = (path, value) => fetch(path, json(value)).then(check);
@@ -56,12 +56,12 @@ const novum = (() => {
   tell({ hello: 1 });
 
   const api = {
-    // Data. These are JSON files in the app's own folder, which the agent can read and change too.
+    // Data. These are JSON files in the folder data of the app, which the agent can read and change too.
     load: async file => {                             // the value in items.json, or null if there is no such file
-      const r = await fetch(at(file));
+      const r = await fetch(at(file, "data/"));
       return r.status === 404 ? null : check(r).json();
     },
-    save: async (file, value) => void await post(at(file), value ?? null),
+    save: async (file, value) => void await post(at(file, "data/"), value ?? null),
     watch: (file, use) => follow(() => api.load(file), use),      // calls use(value) now, and each time the file changes
 
     // Programs. They are executable files in the app's own folder, or tools in /root/tools, in any language. They run in the app's folder.

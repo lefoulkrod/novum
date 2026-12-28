@@ -8,7 +8,7 @@ if cp /proxy/proxy.pem /usr/local/share/ca-certificates/novum-proxy.crt; then
   echo "{\"CACertificates\": [\"$(grep -v -- ----- /proxy/proxy.pem | tr -d '\n')\"]}" > /etc/chromium/policies/managed/novum.json
 fi
 
-# Keep the core running. If it stops soon after it started, three times in a row, start with only what shipped.
+# Keep the core running. If it stops soon after it started, three times in a row, start with only the originals.
 fails=0
 while true; do
   began=$SECONDS

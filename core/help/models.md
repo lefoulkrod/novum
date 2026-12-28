@@ -1,13 +1,13 @@
-# /core/tools/model-…: programs that ask a model
+# /root/tools/model-…: programs that ask a model
 
-A model tool is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These ship:
+A model tool is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These came with novum:
 
 | | |
 |---|---|
 | `model-ollama` | Models of Ollama, at $OLLAMA_URL |
 | `model-anthropic` | Claude. It needs a key in /root/keys/anthropic, which can be a fake token |
 
-To add a service, make an executable program in /root/tools whose name starts with `model-`. It is in the picker of Chat at once. To change one that ships, copy it to /root/tools under the same name. If yours fails, one that ships is used and you are told.
+To add a service, make an executable program in /root/tools whose name starts with `model-`. It is in the picker of Chat at once. If one that you made or changed fails, an original is used and you are told.
 
 ## What it does
 
@@ -40,7 +40,7 @@ It is an object with `messages`, and `tools` if the model may use any. This form
 ```
 
 - `images` is a list of paths, in any message. The model tool loads the pictures. If the model cannot see one, the tool writes that in the text.
-- A system message can be anywhere. Not every service takes one after the start, so the shipped tools put those in `<system-message>` tags in the user's turn.
+- A system message can be anywhere. Not every service takes one after the start, so these tools put those in `<system-message>` tags in the user's turn.
 - The messages can be from other models, and somebody can have changed them. So a result can be missing, or have no `tool_call_id`.
 
 ## The answer

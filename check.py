@@ -10,9 +10,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CORE, CHAT = ROOT / "core", ROOT / "core" / "apps" / "Chat"
+CORE, CHAT = ROOT / "core", ROOT / "core" / "originals" / "apps" / "Chat"
 PLACES = {"novum": CORE / "novum", "chat": CHAT / "chat"}        # where packages are. Each place has one file that connects them
-CONNECTS = (CORE / "core.py", CHAT / "main.py")
+CONNECTS = (CORE / "core.py", CORE / "tools" / "original", CHAT / "main.py")
 TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
 GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
@@ -94,7 +94,7 @@ def main():
         if r.returncode or (tool == "gofmt" and r.stdout):
             wrong.append(f"{tool}:\n{(r.stdout + r.stderr).strip()}\n")
 
-    files = [f for f in sorted(ROOT.rglob("*.py")) if not any(p[0] == "." for p in f.relative_to(ROOT).parts)]
+    files = [f for f in sorted({*ROOT.rglob("*.py"), *CONNECTS}) if not any(p[0] == "." for p in f.relative_to(ROOT).parts)]
     trees = {f: ast.parse(f.read_text(), str(f)) for f in files}
     for file, tree in trees.items():
         if package(file):
@@ -105,7 +105,7 @@ def main():
             check_test(file, tree)
     for name in sorted({package(f) for f in files} - {None}):
         check_used(name, trees)
-    for file in sorted(f for f in (CORE / "apps").rglob("*") if f.suffix in (".html", ".js")):
+    for file in sorted(f for f in (CORE / "originals" / "apps").rglob("*") if f.suffix in (".html", ".js")):
         for number, line in enumerate(file.read_text().splitlines(), 1):
             if re.search(PAGE_ONLY, line):
                 say(file, number, "the views that ship use only novum.js")

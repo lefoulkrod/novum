@@ -14,7 +14,7 @@ dev = [
 package = false
 
 [tool.ruff]
-extend-include = ["core/tools/*"]
+extend-include = ["core/tools/*", "core/originals/tools/*"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "N", "B", "SLF", "TID", "PLC2701", "PLW0603"]
@@ -22,8 +22,9 @@ preview = true
 explicit-preview-rules = true
 
 [tool.ruff.lint.per-file-ignores]
+"core/tools/original" = ["E402"]
 "core/core.py" = ["E402"]       # they have to say where the packages are before they import them
-"core/apps/Chat/main.py" = ["E402"]
+"core/originals/apps/Chat/main.py" = ["E402"]
 
 [tool.ruff.lint.pep8-naming]
 extend-ignore-names = ["do_*"]        # Python's web server calls them by these names
@@ -36,7 +37,7 @@ extend-ignore-names = ["do_*"]        # Python's web server calls them by these 
 [tool.mypy]
 strict = true
 files = ["."]
-mypy_path = "core:core/apps/Chat"
+mypy_path = "core:core/originals/apps/Chat"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]         # tests and scripts are checked too, but need no types of their own
