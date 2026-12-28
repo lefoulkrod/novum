@@ -306,9 +306,9 @@ function turnsOf(chat, from) {
     if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t" });
     if (m.content === STOPPED) t.stopped = true;
     else if (m.content) t.steps.push({ kind: "said", title: plain(m.content), text: String(m.content), parts: [], pictures, key: i + "a" });
-    calls = (m.tool_calls || []).map((c, n) => {
-      const cmd = c.function?.arguments?.command ?? JSON.stringify(c.function);
-      const why = c.function?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
+    calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
+      const cmd = String(c?.function?.arguments?.command ?? JSON.stringify(c?.function ?? c));
+      const why = c?.function?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
       return { kind: "command", title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], pictures: [], key: i + "c" + n };
     });
     t.steps.push(...calls);
