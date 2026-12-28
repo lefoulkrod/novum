@@ -105,7 +105,7 @@ class Page(BaseHTTPRequestHandler):
             app, name = self.app()
             if app and self.may_show():
                 in_data = name.startswith("data/")
-                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name or "index.html")
+                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
             else:
                 self.send({"error": "not found"}, code=404)
 

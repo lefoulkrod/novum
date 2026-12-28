@@ -62,10 +62,8 @@ class Apps:
 def _views(app: App) -> list[dict[str, Any]]:
     pages = [p for p in sorted((app.folder / "views").glob("[!.]*.html")) if p.is_file()]
     found = [_view(app, f"{app.name}/{p.stem}", f"views/{p.name}", title=_title(p), changed=_changed(app.folder, [o for o in pages if o != p])) for p in pages]
-    if (app.folder / "index.html").is_file():
-        found.append(_view(app, app.name, "", changed=_changed(app.folder, pages)))
-    elif not pages and not (app.folder / "start").exists():
-        found.append(_view(app, app.name, "", problem="it needs an index.html, a folder called views with pages in it, or a program called start"))
+    if not pages and not (app.folder / "start").exists():
+        found.append(_view(app, app.name, "", problem="it needs a folder called views with pages in it, such as views/main.html, or a program called start"))
     return found
 
 

@@ -13,7 +13,7 @@ const novum = (() => {
   const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
 
   // An error in the view is written down, so that the agent is told. It is forgotten when the view loads again, or when its files change.
-  const view = /\/views\/([^/]+)\.html$/.test(location.pathname) ? `${app}/${decodeURIComponent(RegExp.$1)}` : app;
+  const view = `${app}/${decodeURIComponent(location.pathname.split("/").pop()).replace(/\.html$/, "")}`;      // as in the layout
   let wrong = false, reports = Promise.resolve();
   const report = problem => { reports = reports.then(() => post("/api/problems", { view, problem })).catch(() => {}); };      // one after the other
   const failed = text => { if (text && !wrong && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame

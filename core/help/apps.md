@@ -4,8 +4,7 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 
 | In the folder | What it is |
 |---|---|
-| `index.html` | A view, with the name of the app |
-| `views/<name>.html` | More views. In the layout each is called `<app>/<name>`, and on its tab is its `<title>` |
+| `views/<name>.html` | A view. In the layout it is called `<app>/<name>`, and on its tab is its `<title>`. If there is only one, call it main |
 | `install` | An executable program that installs what the app needs. It runs before `start`. See tools.md |
 | `start` | An executable program that keeps running, also when the views are closed |
 | Other programs | A view runs one with `await novum.run("play", "jazz")` and gets what it prints. It ends when the view closes |
@@ -14,7 +13,7 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 A view opens by itself, and loads again by itself when you change its pages or the app's programs. A change in `data` does not do that.
 
 ```bash
-mkdir -p /root/apps/Disk && cd /root/apps/Disk
+mkdir -p /root/apps/Disk/views && cd /root/apps/Disk
 cat > start <<'EOF_START'
 #!/novum/bin/python3
 # Notes the free space every minute, and answers GET /space with all it noted.
@@ -35,9 +34,10 @@ while True:
     time.sleep(60)
 EOF_START
 chmod +x start
-cat > index.html <<'EOF_PAGE'
+cat > views/main.html <<'EOF_PAGE'
 <!doctype html>
 <meta charset="utf-8">
+<title>Disk</title>
 <link rel="stylesheet" href="/novum.css">
 <body style="padding: 16px">
 <p>Free space: <b id="space"></b></p>
@@ -64,7 +64,7 @@ EOF_PAGE
 
 - /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
 - /novum.css gives a view the look of the page.
-- To check a view, open http://localhost:4109/apps/Disk/ in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
+- To check a view, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
 - A view cannot open a port of this computer, because the user's browser is on another one. Everything goes through the app's API.
 
 ## Chat
