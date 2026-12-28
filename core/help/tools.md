@@ -48,6 +48,7 @@ These are in /core/tools, and cannot be changed:
 
 | | |
 |---|---|
+| `keys` | Lists the keys you can use, as fake tokens. `keys NAME` prints one, such as in `curl -H "Authorization: Bearer $(keys github)"` |
 | `original` | Lists what came with novum and what you changed, and puts originals back |
 | `recovery on` or `off` | Starts novum with only the originals, or with everything again |
 | `shell` | Runs a command. The loop always uses /core/tools/shell |

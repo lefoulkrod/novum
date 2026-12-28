@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,6 +29,7 @@ type Keys interface {
 
 // Proxy is the handler for the agent's proxy setting.
 type Proxy struct {
+	self  string
 	store *connections.Store
 	keys  Keys
 	log   *log.Logger
@@ -37,9 +39,9 @@ type Proxy struct {
 	inside *http.Server
 }
 
-// New gives a proxy. It writes problems to log, never a key.
-func New(store *connections.Store, keys Keys, authority *certs.Authority, log *log.Logger) *Proxy {
-	p := &Proxy{store: store, keys: keys, log: log, opened: make(chan net.Conn),
+// New gives a proxy. self is its own address, as the agent's computer knows it. It writes problems to log, never a key.
+func New(self string, store *connections.Store, keys Keys, authority *certs.Authority, log *log.Logger) *Proxy {
+	p := &Proxy{self: self, store: store, keys: keys, log: log, opened: make(chan net.Conn),
 		dial: &net.Dialer{Timeout: 15 * time.Second, Control: notItself}}
 	pass := &httputil.ReverseProxy{
 		Rewrite:       func(r *httputil.ProxyRequest) { r.Out.URL.RawQuery = r.In.URL.RawQuery },
@@ -71,8 +73,13 @@ func New(store *connections.Store, keys Keys, authority *certs.Authority, log *l
 	return p
 }
 
-// ServeHTTP answers a program that asks to be connected to a host.
+// ServeHTTP answers a program that asks to be connected to a host, or for the list of fake tokens.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// The right name shows that it is not a website that made its own name point here.
+	if r.Method == http.MethodGet && r.Host == p.self && r.URL.Path == "/keys" {
+		p.show(w)
+		return
+	}
 	if r.Method != http.MethodConnect {
 		http.Error(w, "This proxy is only for https. Connect to http addresses directly.", http.StatusBadRequest)
 		return
@@ -114,6 +121,22 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tunnel(in, out, first)
+}
+
+// show lists the connections with their fake tokens.
+func (p *Proxy) show(w http.ResponseWriter) {
+	list, err := p.store.List()
+	if err != nil {
+		p.log.Print(err)
+		http.Error(w, "The proxy cannot read its connections.", http.StatusInternalServerError)
+		return
+	}
+	shown := []connections.Shown{}
+	for _, c := range list {
+		shown = append(shown, c.Show())
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(shown)
 }
 
 // swap puts the real key where the agent wrote the fake one.

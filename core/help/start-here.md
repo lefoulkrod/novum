@@ -11,4 +11,6 @@ Some tools and apps came with novum. They are yours to change too, and `original
 
 /core is the part that you can read but not change. It has the originals, the launcher, the windows, the shell and recovery mode.
 
+`keys` lists the keys that the user gave you for other services. Each is a fake token, which works like the real key at the hosts next to it, because a proxy puts the real one in its place on the way. When you need another, ask the user to add it with `./dev proxy add NAME HOST` in the folder of novum.
+
 When something you made breaks, you are told. Repair it. /run/novum/problems.json has all that is wrong now. If novum does not work any more, it starts in recovery mode, where only the originals run. What was said there is in /run/novum/recovery.

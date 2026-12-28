@@ -5,7 +5,7 @@ A model tool is a program that talks to one service, such as Ollama or Anthropic
 | | |
 |---|---|
 | `model-ollama` | Models of Ollama, at $OLLAMA_URL |
-| `model-anthropic` | Claude. It needs a key in /root/keys/anthropic, which can be a fake token |
+| `model-anthropic` | Claude. It finds its key with `keys`. One in /root/keys/anthropic comes first |
 
 To add a service, make an executable program in /root/tools whose name starts with `model-`. It is in the picker of Chat at once. If one that you made or changed fails, an original is used and you are told.
 

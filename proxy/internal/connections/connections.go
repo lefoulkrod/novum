@@ -37,6 +37,26 @@ type Connection struct {
 	SignIn *SignIn  `json:"sign_in,omitempty"` // nil for a key that does not change
 }
 
+// Shown is what the agent may know of a connection. It has no field that can hold a real key.
+type Shown struct {
+	Name   string   `json:"name"`
+	Hosts  []string `json:"hosts"` // without the port if it is the usual one
+	Header string   `json:"header"`
+	Fake   string   `json:"fake"`
+}
+
+// Show gives what the agent may know of the connection.
+func (c Connection) Show() Shown {
+	shown := Shown{Name: c.Name, Hosts: slices.Clone(c.Hosts), Header: c.Header, Fake: c.Fake}
+	for i, h := range shown.Hosts {
+		shown.Hosts[i] = strings.TrimSuffix(h, ":443")
+	}
+	if shown.Header == "" {
+		shown.Header = "Authorization"
+	}
+	return shown
+}
+
 // Store is a file with the connections. Commands and the running proxy use the same file at the same time.
 type Store struct {
 	path string

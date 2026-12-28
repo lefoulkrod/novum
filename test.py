@@ -901,10 +901,16 @@ def received(path):
 
 
 def test_proxy():
+    check("without keys, the list says so", "There are no keys yet" in inside("/core/tools/keys"), inside("/core/tools/keys"))
     said = proxy("add", "one", "api.test", answers="real-key-1\n")
     fake = fake_token(said)
     check("a saved key gives a fake token", fake.startswith("novum-one-") and "real-key" not in said, said)
     other = fake_token(proxy("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
+    listed = json.loads(inside("/core/tools/keys --json"))
+    check("the agent gets a list of the fake tokens, with nothing else in it", listed == [{"name": "one", "hosts": ["api.test"], "header": "Authorization", "fake": fake}, {"name": "two", "hosts": ["api.test"], "header": "X-Api-Key", "fake": other}], listed)
+    said = inside("/core/tools/keys; /core/tools/keys one; /core/tools/keys three")
+    check("the tool shows them, and gives one by its name", f"one: {fake}\n    for api.test" in said and f"\n{fake}\n" in said and "no key called three. There is one, two." in said, said)
+    check("only programs that know the proxy by its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://proxy:8080/keys", "-X POST http://proxy:8080/keys", "http://proxy:4110/keys")))
     out = inside(f"""
         curl -sS -H 'Authorization: Bearer {fake}' https://api.test/bearer
         curl -sS -H 'Authorization: token {fake}' https://api.test/word
@@ -913,7 +919,7 @@ def test_proxy():
         curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test ANTHROPIC_API_KEY={other} /root/tools/model-anthropic --list
+        ANTHROPIC_BASE_URL=https://api.test /root/tools/model-anthropic --list
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
         python3 -c "import urllib.request as u; print(u.urlopen(u.Request('https://api.test/python', headers={{'Authorization': 'Bearer {fake}'}})).read())"
@@ -921,7 +927,7 @@ def test_proxy():
     sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python")}
     check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
                                                     "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"]}, (sent, out))
-    check("also from the tool that asks Claude", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
+    check("also from the tool that asks Claude, which finds its key by itself", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
     basic = received("/basic")
     check("also as the password of a login", basic and base64.b64decode(basic[0]["headers"]["Authorization"][6:]) == b"x-access-token:real-key-1", basic)
     rest = [r for r in received(f"/elsewhere?a={fake}&b=1;2")]
@@ -976,9 +982,15 @@ def test_sign_in():
     # The first key ends within a minute, so it is renewed. Many programs ask at once, and the old one works only once.
     out = inside(f"for i in 1 2 3 4 5 6; do curl -sS -H 'Authorization: Bearer {fake}' https://other.test/mail & done; wait")
     got = [r["headers"]["Authorization"] for r in received("/mail")]
+    listed_now = inside("/core/tools/keys; /core/tools/keys --json; curl -s http://proxy:8080/keys; curl -s http://proxy:8080/keys?all=1")
+    check("the list never has a real key, a refresh token or a secret", listed_now.count(fake) == 4 and not re.search(r"real-|app-secret|app-id|refresh|token_url", listed_now), listed_now)
     check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
     subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-proxy"], check=True, capture_output=True)
     until(lambda: "hello" in inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://other.test/again"))
+    subprocess.run(["docker", "pause", f"{NAME}-proxy"], check=True, capture_output=True)
+    silent = inside("/core/tools/keys")
+    subprocess.run(["docker", "unpause", f"{NAME}-proxy"], check=True, capture_output=True)
+    check("without the proxy, the list says that it does not answer", "does not answer" in silent, silent)
     again = received("/again")
     check("keys and certificate survive a restart of the proxy", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
 

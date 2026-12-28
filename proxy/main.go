@@ -32,10 +32,11 @@ const (
 	authority = "/data/authority.pem"
 	public    = "/public/proxy.pem" // the agent's computer can read this one
 	port      = ":8080"
-	returns   = ":4110" // open only while you sign in
+	self      = "proxy" + port // its address in compose.yaml
+	returns   = ":4110"        // open only while you sign in
 )
 
-const help = `The proxy holds keys for the agent. It gives you a fake token for each, and you give that to the agent.
+const help = `The proxy holds keys for the agent. The agent gets a list with a fake token for each.
 
   add [--header NAME] NAME HOST...
       Save a key. It works only for these hosts. Most services take it in the Authorization header.
@@ -94,7 +95,7 @@ func serve(store *connections.Store, signIns *signin.SignIns) error {
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	logger.Print("the proxy is on port ", port[1:])
-	server := &http.Server{Addr: port, Handler: forward.New(store, signIns, certificates, logger), ReadHeaderTimeout: 30 * time.Second, ErrorLog: logger}
+	server := &http.Server{Addr: port, Handler: forward.New(self, store, signIns, certificates, logger), ReadHeaderTimeout: 30 * time.Second, ErrorLog: logger}
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer done()
 	go func() { <-stop.Done(); server.Close() }()
@@ -155,7 +156,7 @@ func save(store *connections.Store, c connections.Connection) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Saved. Give the agent this token for %s. It is a fake one:\n\n%s\n", c.Name, c.Fake)
+	fmt.Printf("Saved. The agent can use %s now, with this fake token:\n\n%s\n", c.Name, c.Fake)
 	return nil
 }
 
@@ -172,7 +173,8 @@ func list(store *connections.Store) error {
 		if c.SignIn != nil {
 			kind = "sign-in"
 		}
-		fmt.Printf("%s  %s  %s\n    %s\n", c.Name, kind, strings.ReplaceAll(strings.Join(c.Hosts, " "), ":443", ""), c.Fake)
+		shown := c.Show()
+		fmt.Printf("%s  %s  %s\n    %s\n", shown.Name, kind, strings.Join(shown.Hosts, " "), shown.Fake)
 	}
 	return nil
 }

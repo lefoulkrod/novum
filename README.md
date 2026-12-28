@@ -39,7 +39,7 @@ Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command
 
 Pick the model under the box you type in. It answers in every chat from then on. The first one is Ollama's `$MODEL`.
 
-For Claude, save your key in the proxy, and give the agent the fake token it prints:
+For Claude, save your key in the proxy. It works right after that:
 
 ```bash
 ./dev proxy add --header X-Api-Key anthropic api.anthropic.com
@@ -53,13 +53,13 @@ Small problems are reported to the agent, which fixes them. If novum can't start
 
 ## Keys
 
-The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
+The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
 
 ```bash
 ./dev proxy add github api.github.com github.com uploads.github.com
 ```
 
-It asks for the key and gives you the fake token. Tell the agent about it in the chat, such as "use this token for GitHub: novum-github-…".
+It asks for the key, and the agent can use it right away. It sees what there is with the command `keys`.
 
 For a service where you sign in, make an app there first, with `http://localhost:4110/callback` as its return address. This is for Gmail:
 
@@ -71,7 +71,7 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 
 - A key goes only to the hosts you named, and only in the part of a request that logs in.
 - The proxy opens only the traffic to those hosts. It passes everything else on unopened.
-- The agent can do all that a key allows. Use keys with few rights.
+- The agent, and every program it runs, can do all that a key allows. Use keys with few rights.
 - If a service sends the key back in an answer, the agent sees it.
 
 ## Commands
