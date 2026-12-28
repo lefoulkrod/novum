@@ -1,0 +1,131 @@
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from chat.chats import Chats, DamagedError
+from chat.model import Model
+from chat.plugins import Plugins
+
+from ._briefing import Briefing
+from ._shell import Shell
+from ._step import Step
+from ._turn import Turn
+
+STOPPED = "[stopped by the user]"
+SIDE = ("This is a side chat. It began as a copy of {file}. The user asks one thing here, in the next message. "
+        "Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here.")
+
+
+def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
+    """The last message that is not a result, and how many of its commands have no result yet."""
+    answered = 0
+    while answered < len(history) and history[-1 - answered]["role"] == "tool":
+        answered += 1
+    last = history[-1 - answered] if answered < len(history) else {}
+    return last, len((last.get("tool_calls") or [])[answered:])
+
+
+class Agent:
+    def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
+                 make_folders: Callable[[], None]) -> None:
+        """make_folders() is called before each step, because the agent may have deleted some."""
+        self._chats, self._shell, self._briefing, self._make_folders = chats, shell, briefing, make_folders
+        self._step = Step(chats, model, shell, briefing, plugins, self._notify)
+        self._lock = threading.Lock()
+        self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
+        self._errors: dict[str, str] = {}       # chat id -> text of the last failure
+
+    def running(self, cid: str) -> bool:
+        return cid in self._turns
+
+    def error(self, cid: str) -> str | None:
+        return self._errors.get(cid)
+
+    def problems(self) -> dict[str, str]:
+        """What is wrong with the things the agent made."""
+        return self._briefing.problems()
+
+    def say(self, cid: str, text: str, side_of: str | None = None) -> None:
+        """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one."""
+        if side_of:
+            self._branch(side_of, cid)
+        self._start(cid, {"role": "user", "content": text})
+
+    def _branch(self, source: str, cid: str) -> None:
+        with self._lock:
+            if self._chats.read(cid) or not self._chats.read(source):
+                return
+            self._chats.copy(source, cid)
+            for _ in range(_cut_off(self._chats.read(cid))[1]):     # the other chat is in the middle of a step
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+                                         "content": "[this command runs in the other chat, its result is not known here]"})
+            self._chats.append(cid, {"role": "system", "content": SIDE.format(file=self._chats.file(source)), "side": source})
+
+    def stop(self, cid: str) -> None:
+        turn = self._turns.get(cid)
+        if turn:
+            turn.stop = True        # the shell sees it, and ends the command
+
+    def resume(self) -> None:
+        """Carry on with chats that a restart cut off. Commands are not run twice."""
+        for cid in self._chats.ids():
+            try:
+                last, open_commands = _cut_off(self._chats.read(cid))
+                waiting = self._chats.waiting(cid)
+            except (DamagedError, OSError):
+                continue        # it is left alone, and the agent is told
+            for _ in range(open_commands):
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+                                         "content": "[this command was interrupted, its result is unknown]"})
+            if last.get("tool_calls") or last.get("role") in ("user", "system") or waiting:
+                self._start(cid)
+        self._shell.report_lost(self._notify)
+
+    def _notify(self, cid: str, text: str, pictures: list[str]) -> None:
+        """A message from the core. It wakes the agent, unless the user stopped the chat."""
+        message: dict[str, Any] = {"role": "system", "content": text, **({"images": pictures} if pictures else {})}
+        with self._lock:
+            try:
+                history = self._chats.read(cid)
+            except DamagedError:
+                return
+            if not history:     # the chat was deleted
+                return
+            if cid not in self._turns and history[-1].get("content") == STOPPED:
+                self._chats.append(cid, message)
+                self._chats.append(cid, {"role": "assistant", "content": STOPPED})
+                return
+        self._start(cid, message)
+
+    def _start(self, cid: str, message: dict[str, Any] | None = None) -> None:
+        with self._lock:
+            self._errors.pop(cid, None)
+            if message:
+                self._chats.add_waiting(cid, message)
+            if cid in self._turns:
+                self._turns[cid].hurry |= message is not None and message["role"] == "user"
+                return
+            self._turns[cid] = Turn()
+        threading.Thread(target=self._run, args=(cid,), daemon=True).start()
+
+    def _run(self, cid: str) -> None:
+        """Keep going until the model answers without using the shell."""
+        turn = self._turns[cid]
+        try:
+            while True:
+                with self._lock:
+                    self._chats.take_waiting(cid)
+                    turn.hurry = False
+                    history = self._chats.read(cid)
+                    unanswered = history and history[-1]["role"] != "assistant"
+                    if turn.stop or not unanswered:
+                        if unanswered:      # mark the end, so a restart does not carry on with it
+                            self._chats.append(cid, {"role": "assistant", "content": STOPPED})
+                        del self._turns[cid]
+                        return
+                self._make_folders()
+                self._step.take(cid, turn)
+        except Exception as e:
+            with self._lock:
+                self._errors[cid] = f"{type(e).__name__}: {e}"
+                self._turns.pop(cid, None)

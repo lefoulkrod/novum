@@ -10,7 +10,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-CORE, PACKAGES = ROOT / "core", ROOT / "core" / "novum"
+CORE, CHAT = ROOT / "core", ROOT / "core" / "apps" / "Chat"
+PLACES = {"novum": CORE / "novum", "chat": CHAT / "chat"}        # where packages are. Each place has one file that connects them
+CONNECTS = (CORE / "core.py", CHAT / "main.py")
 TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
 GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
@@ -24,14 +26,16 @@ def say(file, node, text):
 
 
 def package(file):
-    """The package a file is in, if any."""
-    parts = file.relative_to(ROOT).parts
-    return parts[2] if parts[:2] == ("core", "novum") and len(parts) > 3 else None
+    """The package a file is in, if any, such as novum.web."""
+    for place, folder in PLACES.items():
+        if folder in file.parents and file.parent != folder:
+            return f"{place}.{file.relative_to(folder).parts[0]}"
+    return None
 
 
 def imported(tree):
     """What a file takes from packages: (package, name)."""
-    return {(n.module[6:], a.name) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.module.startswith("novum.") for a in n.names}
+    return {(n.module, a.name) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module and n.module.partition(".")[0] in PLACES for a in n.names}
 
 
 def check_given(file, tree):
@@ -41,12 +45,12 @@ def check_given(file, tree):
                      and n.body and isinstance(n.body[0], ast.Expr)}
     for node in ast.walk(tree):
         if getattr(node, "id", "") == "__file__":
-            say(file, node, "only core.py knows folders and addresses. Pass this in")
+            say(file, node, "only core.py and main.py know folders and addresses. Pass this in")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in documentation:
             if re.search(r"/(root|core|run/novum)\b|https?://\w", node.value):
-                say(file, node, "only core.py knows folders and addresses. Pass this in")
+                say(file, node, "only core.py and main.py know folders and addresses. Pass this in")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in taken and node.func.id[0].isupper():
-            say(file, node, f"only core.py makes a {node.func.id}. Pass it in")
+            say(file, node, f"only core.py and main.py make a {node.func.id}. Pass it in")
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value and file.name != "__init__.py":
             if any(isinstance(n, CHANGES) for n in ast.walk(node.value)):
@@ -55,7 +59,8 @@ def check_given(file, tree):
 
 def check_used(name, trees):
     """What is public is there because something else needs it."""
-    init = PACKAGES / name / "__init__.py"
+    place, _, folder = name.partition(".")
+    init = PLACES[place] / folder / "__init__.py"
     exports = {a.asname or a.name: n for n in trees[init].body if isinstance(n, ast.ImportFrom) for a in n.names} if init in trees else {}
     used = set().union(*(imported(t) for f, t in trees.items() if package(f) != name))
     for export, node in exports.items():
@@ -76,14 +81,14 @@ def check_test(file, tree):
     for node in ast.walk(tree):
         if getattr(node, "arg", None) in FIXTURES:
             say(file, node, "no mocks of internals. Pass a fake in through the public API")
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(import core|from core import|(import|from) novum)\b", node.value):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(import core|from core import|(import|from) (novum|chat))\b", node.value):
             say(file, node, "code in a text reaches into the core. Test it from outside")
 
 
 def main():
     for tool, args in [*TOOLS.items(), *GO.items()]:
         try:
-            r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "proxy", env={**os.environ, "PYTHONPATH": str(CORE)}, capture_output=True, text=True, check=False)
+            r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "proxy", env={**os.environ, "PYTHONPATH": f"{CORE}:{CHAT}"}, capture_output=True, text=True, check=False)
         except FileNotFoundError:
             sys.exit(f"{tool} is not here. Use: ./dev check")
         if r.returncode or (tool == "gofmt" and r.stdout):
@@ -94,16 +99,16 @@ def main():
     for file, tree in trees.items():
         if package(file):
             check_given(file, tree)
-        elif CORE in file.parents and file not in (CORE / "core.py", PACKAGES / "__init__.py"):
-            say(file, 1, "put this in a package in core/novum")
+        elif CORE in file.parents and file not in (*CONNECTS, *(p / "__init__.py" for p in PLACES.values())):
+            say(file, 1, "put this in a package")
         elif file.name.startswith("test") or file.parent.name == "tests":
             check_test(file, tree)
     for name in sorted({package(f) for f in files} - {None}):
         check_used(name, trees)
-    for file in sorted((CORE / "views").rglob("*.html")):
+    for file in sorted(f for f in (CORE / "apps").rglob("*") if f.suffix in (".html", ".js")):
         for number, line in enumerate(file.read_text().splitlines(), 1):
             if re.search(PAGE_ONLY, line):
-                say(file, number, "the core's own views use only novum.js")
+                say(file, number, "the views that ship use only novum.js")
     print("\n".join(wrong) or "the rules are kept")
     sys.exit(bool(wrong))
 

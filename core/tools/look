@@ -1,0 +1,36 @@
+#!/novum/bin/python3
+"""Shows you pictures. Use: look FILE..."""
+import json
+import os
+import sys
+import urllib.request
+from pathlib import Path
+
+KINDS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8", b"RIFF")      # a model refuses the whole chat if a file is not a picture
+
+
+def sees():
+    """If the model can see. Yes, when that is not known."""
+    ask = urllib.request.Request(os.environ["OLLAMA_URL"] + "/api/show", json.dumps({"model": os.environ["MODEL"]}).encode())
+    try:
+        with urllib.request.urlopen(ask, timeout=5) as r:
+            return "vision" in json.load(r).get("capabilities", ["vision"])
+    except (OSError, ValueError):
+        return True
+
+
+files = [Path(f).resolve() for f in sys.argv[1:]]
+if not files:
+    sys.exit("Use: look FILE...")
+if "NOVUM_JOB" not in os.environ:
+    sys.exit("look works only in a command you run with your shell tool.")
+for f in files:
+    if not f.is_file():
+        sys.exit(f"{f} is not a file.")
+    with f.open("rb") as o:
+        if not o.read(8).startswith(KINDS):
+            sys.exit(f"{f} is not a PNG, JPEG, WebP or GIF. Convert it first.")
+if not sees():
+    sys.exit(f"Your model, {os.environ['MODEL']}, cannot see pictures. You can ask one that can, at $OLLAMA_URL.")
+with open(os.environ["NOVUM_JOB"] + ".look", "a") as o:       # the core shows you what is in it when the command ends
+    o.writelines(f"{f}\n" for f in files)

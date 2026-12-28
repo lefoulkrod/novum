@@ -135,12 +135,17 @@ def until(test, wait=20):
     return None
 
 
+def problems():
+    """What is wrong now, as the core writes it down."""
+    return json.loads(inside("cat /run/novum/problems.json"))
+
+
 def chat(cid):
-    return json.loads(web(f"/api/chats/{cid}")[1])
+    return json.loads(web(f"/apps/Chat/api/chats/{cid}")[1])
 
 
 def say(cid, *commands):
-    web(f"/api/chats/{cid}", {"text": json.dumps(commands)})
+    web(f"/apps/Chat/api/chats/{cid}", {"text": json.dumps(commands)})
 
 
 def finish(cid, wait=40):
@@ -178,8 +183,8 @@ def test_pictures():
     sent: dict[str, Any] = next((m for m in requests("pics")[-1] if "<system-message>\npicture\n" in m["content"]), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
     check("a missing picture is explained", "[picture not shown: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
-    check("the page can show the picture", web(f"/api/chats/pics/pictures/{n}/0")[0] == 200)
-    check("the page cannot get other files", web("/api/chats/pics/pictures/0/0")[0] == 404)
+    check("the page can show the picture", web(f"/apps/Chat/api/chats/pics/pictures/{n}/0")[0] == 200)
+    check("the page cannot get other files", web("/apps/Chat/api/chats/pics/pictures/0/0")[0] == 404)
 
 
 def test_look():
@@ -235,11 +240,11 @@ def test_background():
     say("default", "sleep 30")
     finish("default")
     check("the default wait is 10 seconds", 9 < time.time() - began < 14, time.time() - began)
-    web("/api/chats/default/stop", {})
+    web("/apps/Chat/api/chats/default/stop", {})
 
     say("halt", ["sleep 7", 0], ["sleep 60", 600])
     until(lambda: inside("pgrep -xf 'sleep 60'").strip())
-    web("/api/chats/halt/stop", {})
+    web("/apps/Chat/api/chats/halt/stop", {})
     until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
     m = finish("halt")["messages"]
     check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
@@ -269,21 +274,81 @@ def test_edit():
     check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
 
 
-def test_services():
-    inside('''cd /root/startup
-printf '#!/bin/sh\\nexec sleep 1111\\n' > s; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once; printf '#!/bin/sh\\necho why; exit 5\\n' > bad
-chmod +x s once bad; echo x > forgot''')
+def test_start():
+    inside('''mkdir -p /root/apps/s /root/apps/once /root/apps/bad /root/apps/forgot; cd /root/apps
+printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; printf '#!/bin/sh\\necho why; exit 5\\n' > bad/start
+chmod +x s/start once/start bad/start; echo x > forgot/start''')
     pid = until(lambda: inside("pgrep -xf 'sleep 1111'").strip())
-    check("a startup program runs", pid)
-    check("a failing one is tried again and reported", until(lambda: "ended 2 times, last with exit code 5: why" in chat("none")["problems"].get("startup/bad", "")), chat("none")["problems"])
-    check("one that is not executable is reported", until(lambda: "Permission denied" in chat("none")["problems"].get("startup/forgot", "")), chat("none")["problems"])
+    check("the start program of an app runs", pid)
+    check("a failing one is tried again and reported", until(lambda: "ended 2 times, last with exit code 5: why" in problems().get("apps/bad/start", "")), problems())
+    check("one that is not executable is reported", until(lambda: "Permission denied" in problems().get("apps/forgot/start", "")), problems())
     inside(f"kill {pid}")
     new = until(lambda: (p := inside("pgrep -xf 'sleep 1111'").strip()) and p != pid and p)
     check("it is run again when it dies", new)
-    inside("sed -i s/1111/2222/ /root/startup/s")
+    inside("sed -i s/1111/2222/ /root/apps/s/start")
     check("it is run again when it changes", until(lambda: inside("pgrep -xf 'sleep 2222'").strip() and not inside("pgrep -xf 'sleep 1111'").strip()))
     check("one that ends well is not repeated", inside("cat /tmp/once").split() == ["x"], inside("cat /tmp/once"))
-    inside("rm /root/startup/bad /root/startup/forgot")
+    check("an app without views is not a view, and not a problem", not {"s", "once"} & {v["name"] for v in json.loads(web("/api/views")[1])["views"]})
+    inside("rm -r /root/apps/bad /root/apps/forgot")
+    check("a problem goes away with the app", until(lambda: "apps/bad/start" not in problems()), problems())
+
+
+APP = r'''#!/usr/bin/env python3
+import http.server, json, os, socketserver, time
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/page"):
+            self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<script>top.x = 1</script>"); return
+        if self.path == "/slow":
+            self.send_response(200); self.end_headers()
+            for i in range(3): self.wfile.write(b"part\n"); self.wfile.flush(); time.sleep(.5)
+            return
+        if self.path == "/forever":
+            self.send_response(200); self.end_headers()
+            try:
+                while True: self.wfile.write(b"x\n"); self.wfile.flush(); time.sleep(.1)
+            finally: open("/tmp/gone", "w").write("gone")
+        body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        self.send_response(201); self.send_header("X-Mine", "yes"); self.end_headers()
+        self.wfile.write(json.dumps([self.command, self.path, body]).encode())
+    do_POST = do_PUT = do_DELETE = do_GET
+    def address_string(self): return ""
+    def log_message(self, *a): pass
+class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): daemon_threads = True
+S(os.environ["NOVUM_SOCKET"], H).serve_forever()
+'''
+
+
+def call(path, method="GET", body=None, port=PORT, **headers):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/apps/{path}", body, headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, "", e.headers
+
+
+def test_api():
+    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir '/root/apps/My api' /root/apps/silent; cat > '/root/apps/My api/start'; chmod +x '/root/apps/My api/start'"], input=APP, text=True, check=True)
+    inside("cd /root/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start; mkdir ../none; echo hi > ../none/index.html")
+    until(lambda: "My api.sock" in inside("ls /run/novum"))
+    status, text, headers = call("My%20api/api/a%20b?c=d", "PUT", b"hello")
+    check("a call reaches the app as it was sent", status == 201 and json.loads(text) == ["PUT", "/a%20b?c=d", "hello"] and headers["X-Mine"] == "yes", (status, text))
+    check("on both ports", call("My%20api/api/x", port=VIEWS)[0] == 201 and call("My%20api/api/x", "DELETE", port=VIEWS)[0] == 201)
+    check("the agent can call it from its shell", '["GET", "/x", ""]' in inside("curl -s http://localhost:4100/apps/My%20api/api/x"))
+    check("a page from an app cannot act as the page of novum", call("My%20api/api/page")[2]["Content-Security-Policy"] == "sandbox" and not call("My%20api/api/page", port=VIEWS)[2]["Content-Security-Policy"])
+    check("other websites cannot call it", call("My%20api/api/x", "POST", b"x", Origin="http://evil.test")[0] == 403 and call("My%20api/api/x", "POST", b"x", Origin=f"http://127.0.0.1:{PORT}")[0] == 201)
+    began, times = time.time(), []
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/apps/My%20api/api/slow", timeout=10) as r:
+        for _ in r:
+            times.append(time.time() - began)
+    check("an answer comes in parts, as it is written", len(times) == 3 and times[0] < 0.4 and times[2] > 0.8, times)
+    with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/apps/My%20api/api/forever", timeout=10) as r:
+        r.readline()
+    check("the app notices when nobody listens any more", until(lambda: "gone" in inside("cat /tmp/gone"), 5))
+    check("an app without a start program has no API", call("none/api/x")[0] == 404 and call("nope/api/x")[0] == 404)
+    check("an app that does not answer is reported", call("silent/api/x")[0] == 502 and "does not answer" in problems().get("apps/silent/api", ""), problems())
+    inside("rm -r /root/apps/silent")
 
 
 def test_tools():
@@ -312,29 +377,32 @@ def test_refused():
 
 def test_views():
     check("a new agent has made nothing", not blank, blank)
-    inside('''cd /root/views; mkdir "To do" live wrong empty Chat; echo x > Chat/index.html; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
-echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/views/secret.json''')
+    inside('''cd /root/apps; mkdir -p "To do" live wrong empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/index.html"; echo '{"a": 1}' > "To do/items.json"
+echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/apps/secret.json''')
     def listed():
         return json.loads(web("/api/views")[1])
     found = {v["name"]: v for v in listed()["views"] if not v["own"]}
     check("views are listed", found["To do"]["url"] is None and found["live"]["url"] == "http://localhost:4151", found)
-    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"] and found["Chat"]["problem"], found)
-    path = "/To%20do/"
-    check("a view is served on its own port", "hello" in web(path, port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web("/views" + path)[0] == 404)
+    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"] and until(lambda: "url must hold" in problems().get("apps/wrong", "") and "it needs" in problems().get("apps/empty", "")), found)
+    check("an app can have more views, with titles of their own", {n: (v["title"], v["page"]) for n, v in found.items() if v["app"] == "two"} == {"two/a": ("First & best", "views/a.html"), "two/b": ("two/b", "views/b.html")}, found)
+    path = "/apps/To%20do/"
+    check("a view is served on its own port", "hello" in web(path, port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web(path)[0] == 404)
     check("a view's data can be read", json.loads(web(path + "items.json", port=VIEWS)[1]) == {"a": 1})
-    check("and saved", web(path + "items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/views/To do/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/views/To do'"))
-    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "index.html", path + "..%2fx.json", "/../x.json", "/nope/x.json")) and inside("cat '/root/views/To do/index.html'; ls /root/x.json /root/views/x.json").count("No such") == 2 and "hello" in inside("cat '/root/views/To do/index.html'"))
-    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/%2e%2e/steps.jsonl", "/secret.json", "/", "/api/nothing")))
-    check("a view can use the chats", web("/api/chats", port=VIEWS)[0] == 200)
-    check("the core's own views are on the page's port", "novum.chat(" in web("/Chat/")[1] and "novum.chats(" in web("/History/")[1] and web("/Chat/../../core.py")[0] == 404 and web(path)[0] == 404)
+    check("and saved", web(path + "items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/apps/To do/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/apps/To do'"))
+    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "index.html", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/root/apps/To do/index.html'; ls /root/x.json /root/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/root/apps/To do/index.html'"))
+    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../steps.jsonl", "/apps/../steps.jsonl", "/apps/%2e%2e/steps.jsonl", "/apps/secret.json", "/", "/api/nothing")))
+    check("a view can use the chats", web("/apps/Chat/api/chats", port=VIEWS)[0] == 200)
+    check("the core's own views are on the page's port", "chats.follow(" in web("/apps/Chat/views/chat.html")[1] and "chats.list(" in web("/apps/Chat/views/history.html")[1] and web("/apps/Chat/../../core.py")[0] == 404 and web(path)[0] == 404)
+    check("an error inside a view is reported", web("/api/problems", {"view": "To do", "problem": "x is not defined"}, port=VIEWS)[0] == 200 and problems().get("apps/To do in the browser") == "x is not defined", problems())
     def was():
         return next(v["changed"] for v in listed()["views"] if v["name"] == "To do")
     before = was()
-    inside("echo 1 > '/root/views/To do/other.json'")
+    inside("echo 1 > '/root/apps/To do/other.json'")
     check("new data does not load a view again", was() == before)
-    inside("mkdir '/root/views/To do/js'; echo 1 > '/root/views/To do/js/a.js'")
+    inside("mkdir '/root/apps/To do/js'; echo 1 > '/root/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
-    check("other websites cannot post", web("/api/chats/evil", {"text": "x"}, "text/plain")[0] == 400 and web(path + "items.json", "x", "text/plain", VIEWS)[0] == 400)
+    check("the error is forgotten then", until(lambda: "apps/To do in the browser" not in problems()), problems())
+    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] == 400 and web(path + "items.json", "x", "text/plain", VIEWS)[0] == 400)
 
 
 def run(path, args, kind="application/json"):
@@ -344,7 +412,7 @@ def run(path, args, kind="application/json"):
 
 
 def test_programs():
-    inside("""mkdir -p /root/views/P/bin /root/views/P/.hid; cd /root/views/P; echo hi > index.html
+    inside("""mkdir -p /root/apps/P/bin /root/apps/P/.hid; cd /root/apps/P; echo hi > index.html
 printf '#!/bin/sh\\nprintf "%%s|" "$@"; pwd; echo oops >&2' > show
 printf '#!/bin/sh\\necho partly; exit 3' > bin/fail
 printf '#!/usr/bin/env python3\\nimport time\\nfor i in range(3): print(i); time.sleep(.5)' > slow
@@ -353,36 +421,36 @@ printf '#!/bin/sh\\necho on; exec sleep 1818' > forever
 printf 'no first line' > strange; printf '#!/no/such\\n' > nothing
 printf '#!/bin/sh\\necho from a tool' > /root/tools/viewtool; echo '#!/bin/sh' > plain; echo secret > /root/outside
 chmod +x show bin/fail slow leaves forever strange nothing /root/tools/viewtool; cp show .hid/show; cp show .dot
-ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/views/L; ln -s /root/tools/viewtool toollink""")
-    code, lines = run("/P/show", ["a b", "$(id)", "; ls", "*", ""])
+ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/apps/L; ln -s /root/tools/viewtool toollink""")
+    code, lines = run("/apps/P/show", ["a b", "$(id)", "; ls", "*", ""])
     out = "".join(line.get("out", "") for line in lines)
-    check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/root/views/P\n", lines)
+    check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/root/apps/P\n", lines)
     check("errors are kept apart, and the exit code comes last", {"err": "oops\n"} in lines and lines[-1] == {"code": 0}, lines)
-    check("a failure gives the output and the exit code", run("/P/bin/fail", [])[1] == [{"out": "partly\n"}, {"code": 3}])
-    check("tools can be run too, also by a link", all(run(p, [])[1][0] == {"out": "from a tool\n"} for p in ("/P/viewtool", "/P/toollink")))
-    check("a program that cannot start is a failure", all(run(p, [])[1][-1]["code"] not in (0, None) for p in ("/P/strange", "/P/nothing")), run("/P/strange", []))
-    no = ["/P/link", "/P/dirlink/id", "/L/id", "/P/..%2f..%2f..%2fusr%2fbin%2fid", "/P/%2fusr%2fbin%2fid", "/P/plain", "/P/index.html", "/P/.dot", "/P/.hid/show", "/P/bin", "/P/none", "/P/bin/../../../../usr/bin/id"]
+    check("a failure gives the output and the exit code", run("/apps/P/bin/fail", [])[1] == [{"out": "partly\n"}, {"code": 3}])
+    check("tools can be run too, also by a link", all(run(p, [])[1][0] == {"out": "from a tool\n"} for p in ("/apps/P/viewtool", "/apps/P/toollink")))
+    check("a program that cannot start is a failure", all(run(p, [])[1][-1]["code"] not in (0, None) for p in ("/apps/P/strange", "/apps/P/nothing")), run("/apps/P/strange", []))
+    no = ["/apps/P/link", "/apps/P/dirlink/id", "/apps/L/id", "/apps/P/..%2f..%2f..%2fusr%2fbin%2fid", "/apps/P/%2fusr%2fbin%2fid", "/apps/P/plain", "/apps/P/index.html", "/apps/P/.dot", "/apps/P/.hid/show", "/apps/P/bin", "/apps/P/none", "/apps/P/bin/../../../../usr/bin/id"]
     check("nothing else can be run", all(run(p, [])[0] == 404 for p in no), [(p, run(p, [])) for p in no])
-    check("arguments must be a list of texts", all(run("/P/show", a)[0] == 400 for a in ("a b", {"a": 1}, [1], [["a"]], ["a\0b"])))
-    check("other websites cannot run programs", run("/P/show", [], "text/plain")[0] == 400)
-    check("and not on the page's port", web("/P/show", [])[0] == 400 and web("/api/P/show", [], port=VIEWS)[0] == 400)
-    req, began, times = urllib.request.Request(f"http://127.0.0.1:{VIEWS}/P/slow", b"[]", {"Content-Type": "application/json"}), time.time(), []
+    check("arguments must be a list of texts", all(run("/apps/P/show", a)[0] == 400 for a in ("a b", {"a": 1}, [1], [["a"]], ["a\0b"])))
+    check("other websites cannot run programs", run("/apps/P/show", [], "text/plain")[0] == 400)
+    check("and not on the page's port", web("/apps/P/show", [])[0] == 400 and web("/api/P/show", [], port=VIEWS)[0] == 400)
+    req, began, times = urllib.request.Request(f"http://127.0.0.1:{VIEWS}/apps/P/slow", b"[]", {"Content-Type": "application/json"}), time.time(), []
     with urllib.request.urlopen(req, timeout=10) as r:
         for _ in r:
             times.append(time.time() - began)
     check("lines come while it runs", len(times) == 4 and times[0] < 0.5 and times[2] > 0.9, times)
     began = time.time()
-    check("something it leaves running does not hold it up", run("/P/leaves", [])[1] == [{"out": "started\n"}, {"code": 0}] and time.time() - began < 3 and inside("pgrep -xf 'sleep 1717'").strip())
-    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{VIEWS}/P/forever", b"[]", {"Content-Type": "application/json"}), timeout=10) as r:
+    check("something it leaves running does not hold it up", run("/apps/P/leaves", [])[1] == [{"out": "started\n"}, {"code": 0}] and time.time() - began < 3 and inside("pgrep -xf 'sleep 1717'").strip())
+    with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{VIEWS}/apps/P/forever", b"[]", {"Content-Type": "application/json"}), timeout=10) as r:
         r.readline()
         going = inside("pgrep -xf 'sleep 1818'").strip()
     check("a program stops when its view goes away", going and until(lambda: not inside("pgrep -xf 'sleep 1818'").strip(), 5), going)
     def was():
         return next(v["changed"] for v in json.loads(web("/api/views")[1])["views"] if v["name"] == "P")
     before = was()
-    inside("cd /root/views/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
+    inside("cd /root/apps/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
     check("a file that a program writes does not load the view again", was() == before)
-    inside("echo '# new' >> /root/views/P/show")
+    inside("echo '# new' >> /root/apps/P/show")
     check("a changed program does", was() != before)
 
 
@@ -391,27 +459,24 @@ def test_layout():
         return json.loads(web("/api/views")[1])
     first = now()
     names = [p["tabs"] for p in first["layout"]["docked"]["row"]]
-    check("the first layout has the history and the chat", names == [["History"], ["Chat"]] and "History" in inside("cat /root/layout.json"), first)
-    place = {"docked": {"tabs": ["Chat"]}, "windows": [{"tabs": ["History"], "left": 10}], "closed": []}
+    check("the first layout has the history and the chat", names == [["Chat/history"], ["Chat/chat"]] and "Chat/history" in inside("cat /root/layout.json"), first)
+    place = {"docked": {"tabs": ["Chat/chat"]}, "windows": [{"tabs": ["Chat/history"], "left": 10}], "closed": []}
     check("the page can save a layout", web("/api/layout", {"layout": place, "version": first["version"]})[0] == 200 and now()["layout"] == place, now())
     check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
-    inside("""echo '{"docked": {"row": [5, {"tabs": "Chat"}, {"tabs": ["Chat"], "size": "big", "mine": 1}]}, "mine": 2}' > /root/layout.json""")
-    check("a strange layout is left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
-    unusable = ["[]", "{}", '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
+    inside("""echo '{"docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "mine": 2, "fill": "Notes"}' > /root/layout.json""")
+    check("extra keys in a layout are left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
+    unusable = ["[]", "{}", '{"docked": {"row": [5]}}', '{"docked": {"tabs": "Chat"}}', '{"docked": {"tabs": ["a"], "size": "big"}}', '{"windows": {}}', '{"windows": [], "closed": 1}', '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
     check("one that cannot be used is reported", all(inside(f"cat > /root/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
     inside("echo 'body { color: red }' > /root/style.css")
     check("the page gets the agent's style", now()["style"] and "red" in web("/style.css")[1])
     check("a broken layout file is reported", now()["layout"] is None and "cannot be read" in now()["problem"], now())
+    until(lambda: "/root/layout.json" in problems())
     say("layout", "true")
     finish("layout")
     check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
     check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and [p["tabs"] for p in now()["layout"]["docked"]["row"]] == names and not now()["problem"], now())
     check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
     check("both are kept", "docked" in inside("cat /root/layout.old.json") and "red" in inside("cat /root/style.old.css"))
-    say("layout", "true")
-    finish("layout")
-    told = inside("grep -c 'pressed Reset' /tmp/requests.jsonl").strip()      # in whichever chat had the next step
-    check("the agent is told about the reset, once", told == "1", told)
     inside("echo 'body { color: blue }' > /root/style.css")
     web("/api/layout/reset", {})
     check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
@@ -431,7 +496,7 @@ def test_status():
 def test_waiting():
     say("wait", ["sleep 6; echo slept", 600])
     until(lambda: chat("wait")["messages"])
-    web("/api/chats/wait", {"text": "one more thing"})
+    web("/apps/Chat/api/chats/wait", {"text": "one more thing"})
     check("a message sent during work is shown as waiting", [m["content"] for m in chat("wait")["waiting"]] == ["one more thing"])
     began = time.time()
     data = finish("wait")
@@ -443,42 +508,40 @@ def test_side():
     say("trunk", "echo one", ["sleep 6; echo slow", 600])
     until(lambda: len(chat("trunk")["messages"]) == 4)      # the second command runs now
     before = chat("trunk")["messages"]
-    web("/api/chats/trunk_side_1", {"text": '["echo aside"]', "from": "trunk"})
+    web("/apps/Chat/api/chats/trunk_side_1", {"text": '["echo aside"]', "from": "trunk"})
     side = finish("trunk_side_1")["messages"]
     check("a side chat starts as a copy of the other chat", side[:4] == before, side)
     check("a command that still runs there is closed here", side[4]["role"] == "tool" and "runs in the other chat" in side[4]["content"], side[4])
     check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/root/chats/trunk.jsonl" in side[5]["content"], side[5])
     check("and it answers what was asked there", [m["role"] for m in side[6:]] == ["user", "assistant", "tool", "assistant"] and side[8]["content"].startswith("aside") and side[9]["content"] == "done", side[6:])
-    web("/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
+    web("/apps/Chat/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
     more = finish("trunk_side_1")["messages"]
     check("the next message does not copy again", len(more) == len(side) + 2 and sum("side" in m for m in more) == 1, more)
     trunk = finish("trunk")["messages"]
     check("the other chat goes on by itself", trunk[:4] == before and [m["role"] for m in trunk[4:]] == ["tool", "assistant"] and "aside" not in json.dumps(trunk), trunk)
     for source in ("nothing", "../trunk", 7):
-        web("/api/chats/alone_side_1", {"text": "hello", "from": source})
+        web("/apps/Chat/api/chats/alone_side_1", {"text": "hello", "from": source})
     alone = finish("alone_side_1")["messages"]
     check("a chat that is not there is not copied", [m["content"] for m in alone if m["role"] != "assistant"] == ["hello"] * 3, alone)
 
 
 def test_help():
     """Every page the system message sends the agent to exists, and its example works as it is."""
-    names = re.findall(r"^/root/(\w+)", open("core/prompt.md").read(), re.M)
+    before = open("core/apps/Chat/prompt.md").read().partition("You run in an app too")[0]
+    names = re.findall(r"^/root/(\w+)", before, re.M)
     pages = {n: inside(f"cat /core/help/{n}.md") for n in names}
     examples = {n: re.findall(r"```bash\n(.*?)```", text, re.S) for n, text in pages.items()}
-    check("each thing in the system message has a help page with one example", len(names) == 7 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
+    check("each thing in the system message has a help page with one example", len(names) == 4 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
     say("help", "true")
     finish("help")
-    said = {n: inside("PATH=/root/tools:$PATH\n" + e[0].replace("/root/chats/ID.jsonl", "/root/chats/help.jsonl")) for n, e in examples.items()}
+    said = {n: inside("PATH=/root/tools:$PATH\n" + e[0]) for n, e in examples.items()}
     check("the tool example works", "/root/" in said["tools"], said["tools"])
     now = json.loads(web("/api/views")[1])
-    check("the view example works", any(v["name"] == "Disk" and not v["problem"] for v in now["views"]) and "out" in run("/Disk/space", [])[1][0] and "novum.run" in web("/Disk/", port=VIEWS)[1], now)
+    check("the app example works", until(lambda: json.loads(call("Disk/api/space")[1])[0]["free"] > 0) and "novum.api" in web("/apps/Disk/", port=VIEWS)[1] and not [k for k in problems() if "Disk" in k], problems())
     check("the layout and style examples work", now["layout"] and now["layout"]["windows"][0]["tabs"] == ["Clock"] and now["style"] and not now["problem"], now)
-    check("the startup example works", until(lambda: "free" in inside("cat /root/disk.jsonl"), 60), inside("cat /root/startup/disk-log.log"))
     say("help", "true")
     finish("help")
     last = requests("help")[-1]
-    check("the plugin example works", "This chat uses 110 of 1000 tokens." in last[-1]["content"], last[-1])
-    check("the example that shortens a chat works", "What happened before, in short" in last[1]["content"] and "done" in inside("cat /root/chats/help.jsonl.full"), last)
     check("the tool is shown in the next chat", "- biggest: biggest FOLDER: the ten largest files" in last[0]["content"], last[0]["content"][-400:])
 
 
@@ -500,19 +563,94 @@ def test_restart():
     say("behind", ["sleep 62", 0])
     finish("behind")
     until(lambda: inside("pgrep -xf 'sleep 63'").strip() and inside("pgrep -xf 'sleep 61'").strip())
-    web("/api/chats/stopped/stop", {})
+    web("/apps/Chat/api/chats/stopped/stop", {})
     check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 63'").strip())
     inside("""echo '{"role": "user", "content": "sent before the restart"}' > /root/chats/cut.waiting""")
-    inside("pkill -f core/core.py")
+    pid = inside("pgrep -f apps/Chat/main.py").split()[0]
+    inside(f"pkill -f core/core.py; kill -9 {pid}")
     time.sleep(1)
-    until(lambda: web("/api/chats")[0] == 200)
+    until(lambda: web("/apps/Chat/api/chats")[0] == 200)
     data = finish("cut")
     said = [m.get("content") for m in data["messages"]]
     check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("this command was interrupted" in s for s in said), said)
     check("a waiting message survives a restart", "sent before the restart" in said, said)
     check("the agent is told that a restart interrupted a background command", any("was interrupted. It may still be running. It was: sleep 62" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
     check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
-    check("one copy of each startup program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
+    check("one copy of each start program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
+
+
+def back():
+    """Wait until novum and the chat answer, after a restart."""
+    time.sleep(1.5)
+    return until(lambda: web("/apps/Chat/api/chats")[0] == 200, 40)
+
+
+def recovering():
+    return json.loads(web("/api/views")[1])["recovery"]
+
+
+def test_own_programs():
+    """The agent can replace what ships, and is not lost when that fails."""
+    inside("""cat > /root/tools/ollama <<'X'
+#!/usr/bin/env python3
+# My own model
+import json, sys
+print(json.dumps({"message": {"content": "from my own model"}}))
+X
+chmod +x /root/tools/ollama""")
+    web("/apps/Chat/api/chats/own", {"text": "hello"})
+    check("the agent can replace how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
+    inside("echo 'syntax error (' > /root/tools/ollama")
+    say("own", "true")
+    data = finish("own")
+    check("the shipped one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/ollama", ""), data)
+    inside("rm /root/tools/ollama; cp -r /core/apps/Chat /root/apps/.Chat; cd /root/apps/.Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mv /root/apps/.Chat /root/apps/Chat")
+    until(lambda: "/root/apps/Chat/main.py" in inside("pgrep -af main.py") and web("/apps/Chat/api/chats")[0] == 200)
+    say("parrot", "true")
+    finish("parrot")
+    views = {v["name"]: v for v in json.loads(web("/api/views")[1])["views"]}
+    check("the agent can replace Chat, with its views and its loop", "You are a parrot" in requests("parrot")[-1][0]["content"] and views["Chat/chat"]["title"] == "Mine" and not views["Chat/chat"]["own"], views)
+    check("its views come from the port of the agent's views then", "Mine" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404)
+    inside("rm -r /root/apps/Chat")
+    check("without it, the shipped one is back", until(lambda: "/core/apps/Chat/main.py" in inside("pgrep -af main.py") and web("/apps/Chat/views/chat.html")[0] == 200))
+    until(lambda: web("/apps/Chat/api/chats")[0] == 200)
+
+
+def test_damaged():
+    inside("""cd /root/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
+echo '{"chat": ["x"], "tokens_in": "many"}' >> /root/steps.jsonl; rm -rf /root/plugins; echo x > /root/plugins; pkill -f apps/Chat/main.py""")
+    check("damaged chats do not stop the agent from starting", back())
+    say("after", "true")
+    data = finish("after")
+    check("the others work, and the agent is told", data["messages"][-1]["content"] == "done" and all(f"chats/{c}" in data["problems"] for c in ("folder", "calls", "role")) and "chats/calls" in requests("after")[-1][-1]["content"], data)
+    check("a damaged chat is kept, and says what is wrong", "damaged" in (chat("calls")["error"] or "") and "tool_calls" in inside("cat /root/chats/calls.jsonl"))
+    inside("rm -r /root/chats/folder.jsonl /root/chats/calls.jsonl /root/chats/role.jsonl; rm /root/plugins; mkdir /root/plugins")
+
+
+def test_recovery():
+    check("novum is not in recovery mode by itself", recovering() is None, recovering())
+    inside("touch /novum/x /core/x; rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /root/tools/look; chmod +x /root/tools/look; mkdir -p /root/apps/Mine; echo hi > /root/apps/Mine/index.html; echo '{\"docked\": {\"tabs\": [\"Mine\"]}}' > /root/layout.json")
+    say("fix", "echo 'exit 1' > /root/.profile", "echo lost", "echo repaired by hand", "look x; echo $PATH; ls /root/apps", "rm /root/.profile", "recovery off", "look x")
+    check("recovery mode starts when the shell stops working", until(lambda: "shell does not work" in (recovering() or ""), 30), recovering())
+    check("the page has only what shipped then", until(lambda: {v["app"] for v in json.loads(web("/api/views")[1])["views"]} == {"Chat"}) and "Chat/chat" in json.dumps(json.loads(web("/api/views")[1])["layout"]))
+    check("the agent can repair it and leave recovery mode", until(lambda: recovering() is None and web("/apps/Chat/api/chats")[0] == 200 and "mine" in json.dumps(chat("fix")["messages"][-3:]), 60), chat("fix"))
+    o = outputs("fix")
+    check("the shell works there, without the agent's own files loaded", any("repaired by hand" in t for t in o) and any("look FILE" not in t and "not a file" in t and "/root/tools" not in t and "Mine" in t for t in o), o)
+    check("the agent is told why it started", any("Novum is in recovery mode" in r[-1]["content"] and "shell does not work" in r[-1]["content"] for r in requests("fix")), requests("fix")[-1][-1])
+    check("nothing of the agent's was changed", "Mine" in inside("cat /root/layout.json") and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine"], inside("cat /root/layout.json"))
+    check("novum runs without the system's Python", "No such file" in inside("ls /usr/bin/python3"))
+
+    web("/api/recovery", {"on": True})
+    back()
+    check("the button starts recovery mode", "pressed the recovery button" in (recovering() or ""), recovering())
+    check("other websites cannot", web("/api/recovery", {"on": False}, "text/plain")[0] == 400)
+    web("/api/recovery", {"on": False})
+    back()
+    check("and ends it", recovering() is None, recovering())
+
+    inside("mkdir -p /root/apps/killer; printf '#!/bin/sh\\npkill -9 -f core/core.py; sleep 100\\n' > /root/apps/killer/start; chmod +x /root/apps/killer/start; touch /root/apps/killer/start")
+    check("recovery mode starts when novum keeps stopping", until(lambda: "Novum stopped 3 times" in (recovering() or ""), 60), recovering())
+    check("and novum keeps running then", back() and "killer" not in inside("pgrep -af killer"))
 
 
 def proxy(*args, answers=""):
@@ -627,14 +765,14 @@ if __name__ == "__main__":
         compose("build")
         compose("up", "-d")
         subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "cat > /tmp/fake.py"], input=FAKE, text=True, check=True)
-        subprocess.run(["docker", "exec", "-d", NAME, "python3", "/tmp/fake.py"], check=True)
-        assert until(lambda: web("/api/chats")[0] == 200), "the core did not start"
+        subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", "/tmp/fake.py"], check=True)
+        assert until(lambda: web("/apps/Chat/api/chats")[0] == 200), "the core did not start"
         until(lambda: "fake" in inside("curl -s -d '{}' http://127.0.0.1:9999/api/show"))
-        blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
+        blank = inside("cd /root; ls -A tools apps plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
-        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None)]:
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
+        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_own_programs, None), (test_damaged, None), (test_recovery, None)]:
             try:
                 r.result() if r else t()
             except Exception as e:

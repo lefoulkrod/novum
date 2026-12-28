@@ -13,16 +13,20 @@ dev = [
 [tool.uv]
 package = false
 
+[tool.ruff]
+extend-include = ["core/tools/*"]
+
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "N", "B", "SLF", "TID", "PLC2701", "PLW0603"]
 preview = true
 explicit-preview-rules = true
 
 [tool.ruff.lint.per-file-ignores]
-"core/core.py" = ["E402"]       # it has to say where the packages are before it imports them
+"core/core.py" = ["E402"]       # they have to say where the packages are before they import them
+"core/apps/Chat/main.py" = ["E402"]
 
 [tool.ruff.lint.pep8-naming]
-extend-ignore-names = ["do_GET", "do_POST"]        # Python's web server calls them by these names
+extend-ignore-names = ["do_*"]        # Python's web server calls them by these names
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "unittest.mock".msg = "No mocks of internals. Pass a fake in through the public API."
@@ -32,7 +36,7 @@ extend-ignore-names = ["do_GET", "do_POST"]        # Python's web server calls t
 [tool.mypy]
 strict = true
 files = ["."]
-mypy_path = "core"
+mypy_path = "core:core/apps/Chat"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]         # tests and scripts are checked too, but need no types of their own
@@ -42,7 +46,7 @@ disallow_untyped_calls = false
 disallow_incomplete_defs = false
 
 [tool.importlinter]
-root_package = "novum"
+root_packages = ["novum", "chat"]
 
 [[tool.importlinter.contracts]]
 name = "Other code imports from a package, not from its files"
@@ -51,4 +55,4 @@ type = "private_modules"
 [[tool.importlinter.contracts]]
 name = "Packages do not import each other in a circle"
 type = "acyclic_siblings"
-ancestors = ["novum"]
+ancestors = ["novum", "chat"]

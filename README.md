@@ -1,14 +1,11 @@
 # novum
 
-A bare minimum harness for an AI agent. The agent gets its own Linux computer and one tool: a shell. It builds the rest of its harness itself.
+The barest minimum harness for an AI agent. The agent gets its own Linux computer and a shell, and builds the harness you want from there.
 
-## The idea
-
-- The agent decides. The core has only the guardrails it needs, and leaves every other choice to the agent.
-- The agent builds its own harness. It starts with no browser, no memory system and no sub agents. When it needs something, it makes it, and has it from then on.
-- Everything is a program or a file. A tool is a program. A window on the page is a folder with a page and programs. A conversation is a text file. The agent can use any language, and everything Linux already has.
-
-The main guardrails are these. The agent cannot change the core. When something it made breaks, the agent is told, and it can still work and repair it. You can always bring the first page back with Reset.
+- **Everything is a program.** Tools, plugins and the agent loop are programs, in any language.
+- **Everything can be changed.** The agent can replace anything outside a small core.
+- **It corrects itself.** When the agent breaks something, it is told, and repairs it.
+- **There is always a way back.** Recovery mode starts novum as it shipped.
 
 ## Start it
 
@@ -20,16 +17,26 @@ You need Docker, and [Ollama](https://ollama.com) signed in and listening on all
 
 Open http://localhost:4100 and ask for something. Try "make me a shopping list I can see next to this chat".
 
-## What it can add
+The agent can reach the internet, your local network and your Ollama. Keep that in mind.
 
-| Folder | What it holds |
-|---|---|
-| `/root/tools` | Commands it wrote for itself |
-| `/root/views` | What you see on the page. Each view is a folder with its page, programs and data |
-| `/root/startup` | Programs that keep running |
-| `/root/plugins` | Changes to how it works at each step |
+## How it fits together
 
-The core itself is in `core/`.
+Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls to, so apps need no ports.
+
+| | Ships | The agent's own |
+|---|---|---|
+| Tools | `/core/tools` | `/root/tools` |
+| Apps | `/core/apps` | `/root/apps` |
+
+The agent can read `/core` but not change it. To replace something, it puts its own version in `/root` under the same name. Novum ships one app, Chat. It holds the chat, its history and the agent loop, so the agent can replace those too.
+
+The core cannot be replaced: the launcher, the part that runs apps, the web server, the window system and the shell.
+
+Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
+
+## When something breaks
+
+Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs only what shipped, and keeps the agent's files so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery.
 
 ## Keys
 
@@ -54,21 +61,6 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 - The agent can do all that a key allows. Use keys with few rights.
 - If a service sends the key back in an answer, the agent sees it.
 
-## The page
-
-Everything on the page is a view, including the chat. Views load again by themselves when the agent changes them.
-
-- Open: the search box on top finds views and actions. Type a part of a name and press Enter. Ctrl K opens it from anywhere, or Command K on a Mac.
-- Move: drag a tab, or the strip beside the tabs for all of them. Spots appear where it can dock: around the middle of a view, and at the four sides of the page. An outline shows exactly where it will land. Dropped anywhere else, it floats as a window. Dropped on other tabs, it joins them.
-- Windows: a window pushed against the left or right side of the page takes that half, or a quarter near a corner. It stops against the sides and against other windows, unless Alt is held. It can be minimized to a button in the bar on top. Tile the windows puts them side by side.
-- Resize: drag the lines between views, or the sides of a window. Double click a line to make both sides the same size.
-- Menus: right click a tab, a strip, a line or the empty page. Double click a strip to fill the page, and Escape to go back. A middle click on a tab closes it. A closed view opens again where it was.
-- Keys, with Alt and Shift held, or Control and Option on a Mac: the arrows move the view to a side, a half or a corner, up fills the page, down goes back or minimizes. W closes, F floats or docks, T tiles.
-
-The chat shows one turn at a time: what you asked, what the agent did, and what it answered. The turns before are under Earlier. Select words in the chat to ask about them in a side question. It is answered beside the chat, and the chat goes on as it was.
-
-The agent can move views, restyle the page in `/root/style.css`, and even replace the chat with its own. The look is a list of named values at the top of `core/novum.css`, such as `--color-accent` and `--radius-md`. The page, the chat and the history use only those, so changing one changes it everywhere. Tokens set in a `:root` rule in `/root/style.css` also reach every view. Reset, in the search box, brings the first layout and look back, and deletes nothing. For ten seconds after it, the bar on top has a button that undoes it. If a view hangs the page or you cannot find Reset, open http://localhost:4100/?reset.
-
 ## Commands
 
 | | |
@@ -79,5 +71,3 @@ The agent can move views, restyle the page in `/root/style.css`, and even replac
 | Run the tests | `./dev test` |
 | Check the rules in AGENTS.md | `./dev check` |
 | All other commands | `./dev help` |
-
-The agent can reach the internet, your local network and your Ollama. Keep that in mind.

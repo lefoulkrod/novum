@@ -23,6 +23,7 @@ services:
     volumes:
       - home:/root              # the agent's: chats, plugins, everything it makes
       - ./core:/core:ro         # the harness: the agent can read it, not change it
+      - python:/novum:ro        # the Python that novum runs on. Docker fills it from the image
       - certificate:/proxy:ro   # what makes this computer trust the proxy
     depends_on: [proxy]
     shm_size: 1gb
@@ -48,5 +49,6 @@ services:
 
 volumes:
   home:
+  python:
   keys:
   certificate:

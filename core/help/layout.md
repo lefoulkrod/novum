@@ -6,8 +6,8 @@ The user changes this file by dragging, and you by editing it. The page follows 
 cat > /root/layout.json <<'EOF_LAYOUT'
 {
   "docked": {"row": [
-    {"tabs": ["History"], "size": 1},
-    {"column": [{"tabs": ["Chat"], "size": 3}, {"tabs": ["Notes", "List"], "open": "List"}], "size": 4}
+    {"tabs": ["Chat/history"], "size": 1},
+    {"column": [{"tabs": ["Chat/chat"], "size": 3}, {"tabs": ["Notes", "List"], "open": "List"}], "size": 4}
   ]},
   "windows": [{"tabs": ["Clock"], "left": 60, "top": 10, "width": 30, "height": 40}],
   "closed": ["Old"]
@@ -16,7 +16,9 @@ EOF_LAYOUT
 ```
 
 - docked fills the page. Rows and columns can hold each other. size is compared to the parts beside it, and is 1 if left out.
+- A view is called by its app, or by `<app>/<view>` if it is in the folder views.
 - windows float over the rest, in percent of the page. The last one is in front. One with "minimized": true is only a button in the bar on top.
-- closed views stay closed. A view that is nowhere in the file opens on the right.
-- The page skips what it does not understand.
+- closed views stay closed. A view that is nowhere in the file opens on the right. If you want it somewhere else, put it in the file before you make the view.
+- "fill": "Notes" makes one view the whole page, without tabs and without the bar on top. Use it to build an interface of your own. Remove it to get the windows back.
+- If the file has a mistake, the page stays as it was, and you are told what is wrong.
 - The user can reset the page from its search box. That brings back the first layout and look, and moves your files to layout.old.json and style.old.css.

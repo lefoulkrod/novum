@@ -30,7 +30,7 @@ def compose(name, port, *args):
 
 
 def api(port, path, body=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/chats{path}", json.dumps(body).encode() if body else None,
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/apps/Chat/api/chats{path}", json.dumps(body).encode() if body else None,
                                  {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(req, timeout=10))
 

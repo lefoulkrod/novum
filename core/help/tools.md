@@ -13,3 +13,12 @@ EOF_TOOL
 chmod +x /root/tools/biggest
 biggest /root
 ```
+
+These ship in /core/tools. Yours come first, so a tool of yours with the same name takes the place of a shipped one.
+
+| | |
+|---|---|
+| `look FILE` | Shows you a picture |
+| `ollama` | Asks the model. The loop that runs you uses it too, so your own one changes how you think. If yours fails, the shipped one is used and you are told |
+| `recovery on` or `off` | Starts novum with only what shipped, or with everything again |
+| `shell` | Runs a command. The loop always uses /core/tools/shell, so this one cannot be replaced |

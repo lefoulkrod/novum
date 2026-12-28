@@ -7,11 +7,12 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, Any
-from urllib.parse import unquote
 
+from novum.apps import App
 from novum.files import write_json
 
-from ._page import Page, Server, Site
+from ._page import Page, Server
+from ._site import Site
 
 
 def views_server(port: int, site: Site) -> ThreadingHTTPServer:
@@ -20,10 +21,11 @@ def views_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 class AgentViews(Page):
     """The agent's views, on a port of their own. To a browser that is another website, so they cannot touch the page
-    or the core's own views. They can use the same /api."""
+    or the views that ship. They can use the same APIs."""
+    call_headers = {}
 
-    def views_folder(self) -> Path:
-        return self.site.views.folder
+    def may_show(self, app: App) -> bool:
+        return not app.shipped
 
     def do_GET(self) -> None:
         if self.path.partition("?")[0] == "/":
@@ -31,13 +33,12 @@ class AgentViews(Page):
         super().do_GET()
 
     def do_POST(self) -> None:
-        """Save a data file: /<view>/<name>.json. Or run a program: /<view>/<program>, with a list of arguments."""
-        if self.path.startswith("/api/"):
+        """Save a data file: /apps/<app>/<name>.json. Or run a program: /apps/<app>/<program>, with a list of arguments."""
+        app, name = self.app()
+        if not app or re.match(r"/apps/[^/]+/api/", self.path):
             return super().do_POST()
-        m = re.fullmatch(r"/([^./][^/]*)/(.+)", unquote(self.path), re.S)
-        if not m or not (self.views_folder() / m[1]).is_dir() or not self.is_json():
+        if not self.may_show(app) or not name or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
-        folder, name = self.views_folder() / m[1], m[2]
         try:
             value = json.loads(self.body())
         except ValueError:
@@ -45,14 +46,14 @@ class AgentViews(Page):
         if name.endswith(".json"):
             if not re.fullmatch(r"[\w-][\w.-]*", name):
                 return self.send({"error": "bad request"}, code=400)
-            write_json(folder / name, value)
+            write_json(app.folder / name, value)
             return self.send({"ok": True})
-        file = self.site.views.program(m[1], name)
+        file = self.site.apps.program(app, name)
         if not file:
-            return self.send({"error": f"there is no program {name} in the view's folder or in your tools, or it is not executable"}, code=404)
+            return self.send({"error": f"there is no program {name} in the app's folder or in your tools, or it is not executable"}, code=404)
         if not isinstance(value, list) or not all(isinstance(a, str) and "\0" not in a for a in value):
             return self.send({"error": "the arguments must be a list of texts"}, code=400)
-        self.run(file, value, folder)
+        self.run(file, value, app.folder)
 
     def run(self, file: Path, args: list[str], folder: Path) -> None:
         """Answer with a line of JSON for each line the program prints, {"out": text} or {"err": text}, and at the end {"code": number}."""

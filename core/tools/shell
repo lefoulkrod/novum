@@ -1,0 +1,95 @@
+#!/novum/bin/python3
+"""Runs a bash command. Use: shell [--wait SECONDS] [COMMAND], or give the command as input. If it takes longer than wait, it goes on in the background.
+
+With --json, for a program such as an agent loop, it prints one line of JSON when the command ends or goes to the background:
+  {"running": false, "pid": 12, "output": "/root/output/1.txt", "content": "what it printed", "status": "exit code 0", "images": []}
+If it is still running, one more line follows when it ends: {"status": "exit code 0", "end": "the last it printed", "images": []}
+Signal USR1 stops the waiting, and TERM ends the command."""
+import argparse
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RECOVERY = "NOVUM_RECOVERY" in os.environ       # then nothing of the agent's is used: not its tools, and not its profile
+HOME, OUTPUT = Path("/root"), Path("/run/novum/output" if RECOVERY else "/root/output")
+TOOLS = "/core/tools" if RECOVERY else "/root/tools:/core/tools"
+SHOW = 20_000       # characters of output that are shown
+
+
+def text(file):
+    return file.read_text(errors="replace") if file.exists() else ""
+
+
+def ended(proc, job):
+    codes, status = job.with_suffix(".codes"), f"exit code {proc.returncode}"
+    parts = text(codes).split()     # a failure earlier in a pipe is easy to miss
+    if parts and parts[-1] == str(proc.returncode) and any(p not in ("0", "141") for p in parts[:-1]):
+        status += f", but parts of the pipe ended with {' | '.join(parts)}"
+    for suffix in (".codes", ".sh"):
+        job.with_suffix(suffix).unlink(missing_ok=True)
+    return status
+
+
+def pictures(job):
+    """The pictures the command wants the model to see. The program look writes them down."""
+    file = job.with_suffix(".look")
+    paths = text(file).splitlines()
+    file.unlink(missing_ok=True)
+    return paths
+
+
+def main():
+    ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ask.add_argument("--wait", type=float, default=10)
+    ask.add_argument("--json", action="store_true")
+    ask.add_argument("command", nargs="*")
+    args = ask.parse_args()
+    asked = {"hurry": False, "stop": False}
+    signal.signal(signal.SIGUSR1, lambda *_: asked.update(hurry=True))
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *_: asked.update(stop=True))
+    command = " ".join(args.command) or sys.stdin.read()
+
+    OUTPUT.mkdir(parents=True, exist_ok=True)
+    job = OUTPUT / str(time.time_ns())
+    script, out, codes = (job.with_suffix(s) for s in (".sh", ".txt", ".codes"))
+    # The command goes in a file, so that `pkill -f` and `pgrep -f` do not match the shell that runs them.
+    script.write_text(f"PATH={TOOLS}:$PATH\ntrap 'echo \"${{PIPESTATUS[*]}}\" > {codes}' EXIT\n{command}\n")
+    bash = ["/bin/bash", "--noprofile", "--norc", script] if RECOVERY else ["/bin/bash", "-l", script]
+    with out.open("wb") as f:
+        # In a group of its own, so that ending it also ends what it started
+        proc = subprocess.Popen(bash, cwd=HOME, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                                env={**os.environ, "NOVUM_JOB": str(job)})
+    began = time.monotonic()
+    while proc.poll() is None and not asked["hurry"] and (asked["stop"] or time.monotonic() - began < args.wait):
+        if asked["stop"]:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        time.sleep(0.02)
+
+    running = proc.returncode is None
+    status = f"still running, pid {proc.pid}, output in {out}" if running else ended(proc, job)
+    shown = text(out)
+    if len(shown) > SHOW:
+        shown = f"{shown[:SHOW // 2]}\n[... middle cut, full output in {out} ...]\n{shown[-SHOW // 2:]}"
+    if not args.json:
+        print(f"{shown}\n[{status}]".strip())
+        sys.exit(0 if running else proc.returncode if proc.returncode >= 0 else 128 - proc.returncode)
+    print(json.dumps({"running": running, "pid": proc.pid, "output": str(out), "content": shown, "status": status, "images": [] if running else pictures(job)}), flush=True)
+    if running:
+        while proc.poll() is None:
+            if asked["stop"]:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
+            time.sleep(0.1)
+        print(json.dumps({"status": ended(proc, job), "end": text(out)[-2000:].strip(), "images": pictures(job)}), flush=True)
+
+
+with contextlib.suppress(BrokenPipeError):      # nobody waits for the answer any more
+    main()
+os._exit(0)
