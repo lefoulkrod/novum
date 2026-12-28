@@ -12,6 +12,9 @@ from novum.programs import Programs
 from ._apps import App, Apps
 from ._installs import Installs
 
+TRIES = 3           # how often one that fails is started, before it has to change
+SETTLED = 60        # seconds after which one that runs has not failed
+
 
 class Runner:
     """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API, and
@@ -27,7 +30,7 @@ class Runner:
     def keep_running(self, also: Callable[[], None]) -> None:
         """Look after them for ever. also() is called every second."""
         self._kill_leftovers()
-        running: dict[str, dict[str, Any]] = {}    # app -> {"proc", "version", "fails", "next"}
+        running: dict[str, dict[str, Any]] = {}    # app -> {"proc", "version", "fails", "done"}
         while True:
             found = {a.name: a for a in self._apps.all().values() if (a.folder / "start").is_file()}
             for name in [n for n in running if n not in found]:
@@ -35,7 +38,7 @@ class Runner:
                 self._problems.set(f"apps/{name}/start", None)
             for name, app in found.items():
                 try:
-                    self._look_after(app, running.setdefault(name, {"proc": None, "version": None, "fails": 0, "next": 0}))
+                    self._look_after(app, running.setdefault(name, {"proc": None, "version": None, "fails": 0, "done": False}))
                 except OSError as e:
                     self._problems.set(f"apps/{name}/start", str(e))
             also()
@@ -68,27 +71,26 @@ class Runner:
             self._end(s)
             log.unlink(missing_ok=True)
             self._problems.set(key, None)
-            s.update(proc=None, version=(changed, installed), fails=0, next=0)
+            s.update(proc=None, version=(changed, installed), fails=0, done=False)
         elif s["proc"]:
             code = s["proc"].poll()
             if code is None:
-                if now - s["began"] > 60:   # it has settled
+                if now - s["began"] > SETTLED:
                     s["fails"] = 0
                     self._problems.set(key, None)
                 return
+            if code:                        # what it started can still run, and be in the way of the next try
+                self._programs.kill(s["proc"])
             s["proc"] = None
-            if code == 0:
-                s["next"] = float("inf")
-                self._problems.set(key, None)
-            else:
-                s["fails"] += 1
-                s["next"] = now + min(60, 2 ** s["fails"])
-                self._problems.set(key, f"ended {s['fails']} times, last with exit code {code}: {tail(log)}")
-        if now >= s["next"]:
-            s["next"] = now + 60            # if it cannot even be started, try again in a minute
+            s["fails"] += code != 0
+            s["done"] = code == 0 or s["fails"] == TRIES
+            stopped = ", so it is not started again until it changes, or after `touch`" if s["done"] else ""
+            self._problems.set(key, f"failed {s['fails']} times{stopped}. The last exit code is {code}: {tail(log)}" if code else None)
+        if not s["done"]:
+            s["done"] = True                # if it cannot even be started, trying again does not help
             self.socket(name).unlink(missing_ok=True)
             app.data.mkdir(parents=True, exist_ok=True)
             with log.open("ab") as f:
                 s["proc"] = self._programs.start([script], script.parent, f, f, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)), NOVUM_DATA=str(app.data))
-            s["began"] = now
+            s.update(began=now, done=False)
             (self._run / f"{name}.pid").write_text(str(s["proc"].pid))

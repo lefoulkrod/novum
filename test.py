@@ -341,11 +341,16 @@ def test_edit():
 
 def test_start():
     inside('''mkdir -p /root/apps/s /root/apps/once /root/apps/bad /root/apps/forgot; cd /root/apps
-printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; printf '#!/bin/sh\\necho why; exit 5\\n' > bad/start
+printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; printf '#!/bin/sh\\necho x >> /tmp/bad; sleep 5432 & echo why; exit 5\\n' > bad/start
 chmod +x s/start once/start bad/start; echo x > forgot/start''')
     pid = until(lambda: inside("pgrep -xf 'sleep 1111'").strip())
     check("the start program of an app runs", pid)
-    check("a failing one is tried again and reported", until(lambda: "ended 2 times, last with exit code 5: why" in problems().get("apps/bad/start", "")), problems())
+    check("a failing one is tried again and reported", until(lambda: "failed 3 times, so it is not started again until it changes, or after `touch`. The last exit code is 5: why" in problems().get("apps/bad/start", "")), problems())
+    time.sleep(3)
+    check("but only three times", inside("wc -l < /tmp/bad").strip() == "3", inside("cat /tmp/bad"))
+    check("and nothing that it started is left", not inside("pgrep -xf 'sleep 5432'").strip())
+    inside("touch /root/apps/bad/start")
+    check("until it is touched", until(lambda: inside("wc -l < /tmp/bad").strip() == "6"), inside("cat /tmp/bad"))
     check("one that is not executable is reported", until(lambda: "Permission denied" in problems().get("apps/forgot/start", "")), problems())
     inside(f"kill {pid}")
     new = until(lambda: (p := inside("pgrep -xf 'sleep 1111'").strip()) and p != pid and p)
@@ -474,7 +479,7 @@ def test_install():
     inside("""mkdir -p /root/apps/Needs /root/apps/Fails /root/tools/heavy /root/tools/model-folder; cd /root
 printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; [ -e slow ] && sleep 8; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
 printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/Needs/start; touch apps/Needs/slow
-printf '#!/bin/sh\\necho no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
+printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
 printf '#!/bin/sh\\necho heavy >> /tmp/installs; sleep 1; echo end heavy >> /tmp/installs; echo ok > ready\\n' > tools/heavy/install
 printf '#!/bin/sh\\n# Lifts. Use: heavy THING\\ncd "$(dirname "$0")"; pwd; cat ready; echo "lifts $1"\\n' > tools/heavy/run
 printf '#!/bin/sh\\necho one\\n' > tools/model-folder/run; mkdir -p tools/hollow
@@ -494,6 +499,8 @@ chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/
     check("it is described like the others", "- heavy: Lifts. Use: heavy THING\n" in system and "- hollow: (cannot run, it is a folder" in system, system[-1500:])
     check("a view can run it", run("/apps/Needs/heavy", ["x"])[1][-2:] == [{"out": "lifts x\n"}, {"code": 0}], run("/apps/Needs/heavy", ["x"]))
     check("a model tool can be one too", json.loads(web("/apps/Chat/api/model/model-folder")[1])["models"] == ["one"])
+    inside("touch /root/apps/Fails/install")
+    check("it runs again after touch, and not by itself", until(lambda: inside("cat /tmp/fails") == "Fails\nFails\n"), inside("cat /tmp/fails"))
     inside("rm /root/apps/Needs/slow; echo '# more' >> /root/apps/Needs/install; printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
     check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
     check("a repaired one lets the app start", until(lambda: "never" in inside("ls /tmp/never") and "No such" not in inside("ls /tmp/never")) and "apps/Fails/install" not in problems(), problems())
