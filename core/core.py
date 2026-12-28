@@ -2,6 +2,7 @@
 it. Everything else is an app or a tool, also the chat and the agent itself. The originals of those are in originals/. The agent runs and edits a copy.
 
 This file reads the settings and connects the packages in novum/. They read no settings themselves."""
+import hashlib
 import os
 import sys
 import threading
@@ -11,7 +12,7 @@ from pathlib import Path
 CORE, HOME, RUN = Path(__file__).resolve().parent, Path("/root"), Path("/run/novum")
 sys.path.insert(0, str(CORE))
 
-from novum.apps import Apps, Runner
+from novum.apps import Apps, Installs, Runner, Tools
 from novum.layout import Layout
 from novum.originals import Originals
 from novum.problems import Problems
@@ -20,6 +21,7 @@ from novum.recovery import Recovery
 from novum.web import Site, page_server, views_server
 
 APPS, TOOLS, ORIGINALS = HOME / "apps", HOME / "tools", CORE / "originals"
+COMMANDS = RUN / "tools"        # the tools that are a folder. The shell knows this place too
 ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
@@ -30,6 +32,12 @@ def make_folder(folder: Path, problems: Problems) -> None:
         folder.rename(aside)
         problems.set(str(folder), f"it was a file and must be a folder, so it was moved to {aside}")
     folder.mkdir(parents=True, exist_ok=True)
+
+
+def release() -> str:
+    """Another one when the core is of another version. A page that is still open then loads again."""
+    files = [*CORE.glob("*.*"), *(CORE / "novum").rglob("*.py")]
+    return hashlib.sha256(b"".join(f.read_bytes() for f in sorted(files) if f.is_file())).hexdigest()[:16]
 
 
 def main() -> None:
@@ -44,21 +52,29 @@ def main() -> None:
             make_folder(folder, problems)
         for name, wrong in originals.update().items():
             problems.set(f"the original of {name}", wrong)
-        path, env = [TOOLS, CORE / "tools"], {}
-        apps = Apps(APPS, TOOLS, ORIGINALS / "apps")
+        path, env, tools = [TOOLS, COMMANDS, CORE / "tools"], {}, Tools(TOOLS, COMMANDS)
+        apps = Apps(APPS, tools, ORIGINALS / "apps")
     else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed
-        path, env = [CORE / "tools", ORIGINALS / "tools"], {"NOVUM_RECOVERY": "user" if recovery.by_user else "repair"}
-        apps = Apps(ORIGINALS / "apps", ORIGINALS / "tools", ORIGINALS / "apps", RUN / "recovery" / recovery.id)
+        path, env = [CORE / "tools", ORIGINALS / "tools", COMMANDS], {"NOVUM_RECOVERY": "user" if recovery.by_user else "repair"}
+        tools = Tools(ORIGINALS / "tools", COMMANDS)
+        apps = Apps(ORIGINALS / "apps", tools, ORIGINALS / "apps", RUN / "recovery" / recovery.id)
     programs = Programs({**os.environ, "PATH": ":".join([*map(str, path), os.environ["PATH"]]), **env})
-    runner = Runner(apps, RUN, programs, problems)
+    installs = Installs(apps, tools, RUN / "install", programs, problems)
+    runner = Runner(apps, installs, RUN, programs, problems)
     place = HOME if normal else RUN         # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RUN / "layout.json").unlink(missing_ok=True)
     layout = Layout(place / "layout.json", place / "style.css", CORE / "layout.json", apps)
-    site = Site(CORE, apps, runner, layout, programs, problems, recovery)
+    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, recovery)
 
     def look() -> None:
         site.look()
+        try:
+            tools.make_commands()
+            installs.look()
+            problems.set("install", None)
+        except OSError as e:
+            problems.set("install", f"tools that are a folder, and what apps and tools need, cannot be set up. {e}")
         if normal:
             for name, newer in originals.problems().items():
                 problems.set(f"new version of {name}", newer)
@@ -67,6 +83,7 @@ def main() -> None:
         layout.create()
     except OSError as e:
         problems.set(str(layout.file), str(e))
+    look()
     page = page_server(4100, site)
     threading.Thread(target=views_server(4109, site).serve_forever, daemon=True).start()
     threading.Thread(target=runner.keep_running, args=(look,), daemon=True).start()

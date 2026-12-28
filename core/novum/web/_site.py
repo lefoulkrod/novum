@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from novum.apps import Apps, Runner
+from novum.apps import Apps, Installs, Runner
 from novum.layout import Layout
 from novum.problems import Problems
 from novum.programs import Programs
@@ -12,7 +12,9 @@ from novum.recovery import Recovery
 class Site:
     """What the servers show and control."""
     folder: Path        # has index.html, novum.js and novum.css
+    release: str        # which version of novum this is
     apps: Apps
+    installs: Installs
     runner: Runner
     layout: Layout
     programs: Programs

@@ -427,6 +427,37 @@ def test_tools():
     inside("cd /root/tools; rm add bare junk long")
 
 
+def test_install():
+    """Apps and tools can install what they need. None of that holds up anything else."""
+    inside("""mkdir -p /root/apps/Needs /root/apps/Fails /root/tools/heavy /root/tools/model-folder; cd /root
+printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; [ -e slow ] && sleep 8; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
+printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/Needs/start; touch apps/Needs/slow
+printf '#!/bin/sh\\necho no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
+printf '#!/bin/sh\\necho heavy >> /tmp/installs; sleep 1; echo end heavy >> /tmp/installs; echo ok > ready\\n' > tools/heavy/install
+printf '#!/bin/sh\\n# Lifts. Use: heavy THING\\ncd "$(dirname "$0")"; pwd; cat ready; echo "lifts $1"\\n' > tools/heavy/run
+printf '#!/bin/sh\\necho one\\n' > tools/model-folder/run; mkdir -p tools/hollow
+chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/*/run""")
+    during = until(lambda: json.loads(web("/api/views")[1])["installing"] == "apps/Needs")
+    check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
+    began = time.time()
+    say("install", "echo quick")
+    check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0] and time.time() - began < 4, time.time() - began)
+    check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/install"))
+    check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
+    check("one runs at a time", until(lambda: "end heavy" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
+    say("install", "heavy box", "cd /tmp; sh -c 'heavy bag'")
+    o = outputs("install")
+    check("a tool can be a folder, and runs by its name", "/root/tools/heavy\nok\nlifts box" in o[-2] and "lifts bag" in o[-1], o)
+    system = requests("install")[-1][0]["content"]
+    check("it is described like the others", "- heavy: Lifts. Use: heavy THING\n" in system and "- hollow: (cannot run, it is a folder" in system, system[-1500:])
+    check("a view can run it", run("/apps/Needs/heavy", ["x"])[1][-2:] == [{"out": "lifts x\n"}, {"code": 0}], run("/apps/Needs/heavy", ["x"]))
+    check("a model tool can be one too", json.loads(web("/apps/Chat/api/model/model-folder")[1])["models"] == ["one"])
+    inside("rm /root/apps/Needs/slow; echo '# more' >> /root/apps/Needs/install; printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
+    check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
+    check("a repaired one lets the app start", until(lambda: "never" in inside("ls /tmp/never") and "No such" not in inside("ls /tmp/never")) and "apps/Fails/install" not in problems(), problems())
+    inside("rm -r /root/tools/model-folder /root/tools/hollow /root/apps/Fails")
+
+
 def test_refused():
     say("refused", "mkdir -p /root/apps/Chat/plugins/big; cd /root/apps/Chat/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
         "rm -r /root/apps/Chat/plugins/big", "true")
@@ -623,6 +654,7 @@ def test_system_messages():
 
 def test_restart():
     say("stopped", ["sleep 63", 600])
+    inside("cat /tmp/installs | wc -l > /tmp/before")
     say("cut", ["sleep 61", 600], "echo after restart")
     say("behind", ["sleep 62", 0])
     finish("behind")
@@ -640,6 +672,7 @@ def test_restart():
     check("a waiting message survives a restart", "sent before the restart" in said, said)
     check("the agent is told that a restart interrupted a background command", any("was interrupted. It may still be running. It was: sleep 62" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
     check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
+    check("what is installed is not installed again", until(lambda: inside("pgrep -xf 'sleep 3333'").strip()) and inside("cat /tmp/before") == inside("cat /tmp/installs | wc -l"), inside("cat /tmp/installs"))
     check("one copy of each start program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
 
 
@@ -973,7 +1006,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A . apps tools apps/Chat/plugins").split()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/apps/Chat/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
         for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_models, None), (test_own_programs, None), (test_update, None), (test_damaged, None), (test_recovery, None)]:
             try:
                 r.result() if r else t()

@@ -214,7 +214,7 @@ const viewsAt = v => recovering ? "" : `${location.protocol}//${v.own ? location
 let views = [], layout = null, version = null, groups = [], frames = new Map(), seen = {};
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
 const recall = () => { try { shared = JSON.parse(sessionStorage[recovering ? "recovery" : "shared"]); } catch { shared = {}; } };      // recovery mode has chats of its own
-let recovering = false;
+let recovering = false, release;
 recall();
 let first = null;       // the layout that novum starts with
 let big = null, drag = null, saves = 0, saving = Promise.resolve(), small = false, front = null;
@@ -784,6 +784,8 @@ async function refresh() {
   catch { $("#status").textContent = "novum is not answering. Trying again."; return; }
   try {
     if (drag || saves || began !== version) return;
+    release ??= now.release;
+    if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
@@ -905,8 +907,8 @@ function mode(why) {
   document.body.classList.toggle("recovering", recovering);
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something
-  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name).app).find(app => now.problems[`apps/${app}/start`]);
-  return open ? `${open} does not run. If you cannot chat, use recovery mode` : "";
+  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name).app).find(app => now.problems[`apps/${app}/start`] || now.problems[`apps/${app}/install`]);
+  return open ? `${open} does not run. If you cannot chat, use recovery mode` : now.installing ? `Installing what ${now.installing.replace(/^\w+\//, "")} needs` : "";
 }
 // The launcher. The user types a part of a name and presses Enter: the views first, then what can be done with the page.
 const launcher = $("#launcher"), ask = $("#ask"), results = $("#results");

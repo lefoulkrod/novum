@@ -6,6 +6,7 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 |---|---|
 | `index.html` | A view, with the name of the app |
 | `views/<name>.html` | More views. In the layout each is called `<app>/<name>`, and on its tab is its `<title>` |
+| `install` | An executable program that installs what the app needs. It runs before `start`. See tools.md |
 | `start` | An executable program that keeps running, also when the views are closed |
 | Other programs | A view runs one with `await novum.run("play", "jazz")` and gets what it prints. It ends when the view closes |
 | `data` | What the app saves. A view reads and changes the `.json` files in it with `novum.load` and `novum.save`, and you can too |
@@ -56,7 +57,7 @@ EOF_PAGE
 - It runs as soon as it is there, and again when it changes or fails. If it ends with exit code 0, it is done. What it prints is in /run/novum/<app>.log.
 - Only a change of the file `start` itself starts it again. After you change another file that it uses, run `touch start`.
 - To have an API, answer HTTP on the socket file in $NOVUM_SOCKET. You need no port. Novum passes on /apps/<app>/api/<path> as /<path>, and an answer can come in parts. In a view use `novum.api("<path>")`. From the shell, or from another app, use http://localhost:4100/apps/<app>/api/<path>. WebSockets are not passed on.
-- /root is kept if the container is rebuilt, but installed packages are lost. So let it install what it needs first.
+- If the app has an `install`, `start` waits until that is done. An app that runs already goes on meanwhile, and starts again after it.
 
 ## Views
 
@@ -74,6 +75,8 @@ Chat came with novum, and it is an app like yours: the chat, the list of chats, 
 Then run `touch /root/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
 
 `original restore Chat` puts the original back. Your version goes to /root/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
+
+Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. What a plugin needs is better in the `install` of a tool.
 
 A program can wake you with a message: `curl -H 'Content-Type: application/json' -d '{"text": "It is 8 AM"}' http://localhost:4100/apps/Chat/api/chats/<id>`. A new id starts a new chat.
 

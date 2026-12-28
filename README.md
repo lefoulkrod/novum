@@ -31,7 +31,7 @@ Everything is a tool or an app. A tool is a command that runs and finishes. An a
 
 Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 
-What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
+An app or a tool that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
 
 Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
 

@@ -10,15 +10,16 @@ from novum.problems import Problems
 from novum.programs import Programs
 
 from ._apps import App, Apps
+from ._installs import Installs
 
 
 class Runner:
     """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API, and
     the folder for what it saves in NOVUM_DATA."""
 
-    def __init__(self, apps: Apps, run: Path, programs: Programs, problems: Problems) -> None:
+    def __init__(self, apps: Apps, installs: Installs, run: Path, programs: Programs, problems: Problems) -> None:
         """run is a folder for the sockets and for what the programs print."""
-        self._apps, self._run, self._programs, self._problems = apps, run, programs, problems
+        self._apps, self._installs, self._run, self._programs, self._problems = apps, installs, run, programs, problems
 
     def socket(self, app: str) -> Path:
         return self._run / f"{app}.sock"
@@ -58,14 +59,16 @@ class Runner:
     def _look_after(self, app: App, s: dict[str, Any]) -> None:
         name, script = app.name, app.folder / "start"
         key, log, now = f"apps/{name}/start", self._run / f"{name}.log", time.time()
-        changed = script.stat().st_ctime
-        if changed != s["version"]:         # new or changed
+        changed, installed = script.stat().st_ctime, self._installs.done(app)
+        if installed is None:               # what it needs is being installed. One that runs already goes on until then
+            return
+        if (changed, installed) != s["version"]:        # new or changed
             if 0 <= now - changed < 2:      # it may still be being written
                 return
             self._end(s)
             log.unlink(missing_ok=True)
             self._problems.set(key, None)
-            s.update(proc=None, version=changed, fails=0, next=0)
+            s.update(proc=None, version=(changed, installed), fails=0, next=0)
         elif s["proc"]:
             code = s["proc"].poll()
             if code is None:

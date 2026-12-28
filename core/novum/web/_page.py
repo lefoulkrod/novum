@@ -74,6 +74,8 @@ class Page(BaseHTTPRequestHandler):
             self.send({"error": "not from here"}, code=403)
         elif not app or not (app.folder / "start").is_file():
             self.send({"error": f"there is no app {name} with a program called start"}, code=404)
+        elif self.site.installs.done(app) is None and not self.site.runner.socket(name).exists():      # one that runs already still answers
+            self.send({"error": f"what {name} needs is being installed"}, code=503)
         else:
             try:
                 call(self, self.site.runner.socket(name), m[2], self.call_headers)
@@ -97,7 +99,7 @@ class Page(BaseHTTPRequestHandler):
             place, version, wrong = site.layout.read()
             style = str(site.layout.style.stat().st_mtime_ns) if site.layout.style.is_file() else None
             self.send({"views": site.apps.views(), "layout": place, "first": site.layout.first(), "version": version, "problem": wrong, "style": style,
-                       "recovery": site.recovery.why, "problems": site.problems.all()})
+                       "release": site.release, "recovery": site.recovery.why, "problems": site.problems.all(), "installing": site.installs.running()})
         else:
             app, name = self.app()
             if app and self.may_show():

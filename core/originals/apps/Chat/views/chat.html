@@ -366,7 +366,7 @@ function pane(root, more) {
   };
   const picture = p => Object.assign(el("img"), { src: p.src, alt: "Picture shown to the agent: " + p.path, title: p.path });
   const go = n => { at = n === null || n >= all.length - 1 ? null : Math.max(0, n); menu = false; draw(); };
-  const fit = () => { if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };     // a browser without field-sizing
+  const fit = () => { if (more.keep) sessionStorage[more.keep] = box.value; if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };     // after each change of the text. Not every browser has field-sizing
 
   function bar(i) {
     const out = at === null ? [] : [press("", icon("arrow"), "Back to now", () => go(null))];
@@ -453,6 +453,7 @@ function pane(root, more) {
     part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
   }
 
+  if (more.keep) { box.value = sessionStorage[more.keep] ?? ""; fit(); }      // what was not sent yet when the page or this view loaded again
   box.oninput = fit;
   box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form", root).requestSubmit(); } };
   $("form", root).onsubmit = async e => {
@@ -551,7 +552,7 @@ function welcome() {
 let open, every = [], sides = [], sideId = null, quote = "";       // sideId: the side question in the panel, or null for one not asked yet. quote: what it is about
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
-  placeholder: "Ask for something", label: "Message", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
+  placeholder: "Ask for something", label: "Message", keep: "draft", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
   send: text => chats.send(text),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {

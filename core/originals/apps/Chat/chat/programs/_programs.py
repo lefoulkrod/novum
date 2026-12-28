@@ -6,6 +6,11 @@ from pathlib import Path
 from typing import IO
 
 
+def program_of(tool: Path) -> Path:
+    """A tool is a program, or a folder with a program called run."""
+    return tool / "run" if tool.is_dir() else tool
+
+
 class Programs:
     def __init__(self, env: Mapping[str, str]) -> None:
         """env is the environment every program gets."""

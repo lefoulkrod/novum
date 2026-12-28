@@ -5,7 +5,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-from chat.programs import Programs
+from chat.programs import Programs, program_of
 
 TOOLS = "model-*"   # what a model tool is called. /core/help/models.md says what it does
 REFUSED = 3         # the exit code that says that the model will not take these messages
@@ -28,7 +28,7 @@ class Model:
 
     def tools(self) -> list[str]:
         """Every model tool there is."""
-        return sorted(f.name for f in self._tools.glob(TOOLS) if f.is_file() and os.access(f, os.X_OK))
+        return sorted(f.name for f in self._tools.glob(TOOLS) if _runs(program_of(f)))
 
     def now(self) -> tuple[str, str]:
         """The tool and the model in use."""
@@ -69,23 +69,24 @@ class Model:
     def ask(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
         """Its next message, and what that cost."""
         tool, model = self.now()
-        given, program = json.dumps({"messages": messages, "tools": tools}), self._find(tool)
-        if not self._is_original(program):
+        given, program, key = json.dumps({"messages": messages, "tools": tools}), self._find(tool), f"tools/{tool}"
+        if not self._is_original(tool, program):
             try:
                 reply = self._reply(program, model, given)
-                self.problems.pop(f"tools/{tool}", None)
+                self.problems.pop(key, None)
                 return reply
             except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with an original, the agent can still work and repair its own
-                program, model = (self._originals / tool, model) if (self._originals / tool).is_file() else (self._originals / self._first[0], self._first[1])
-                self.problems[f"tools/{tool}"] = f"it did not work, so {program} {model} was used. {e}"
+                tool, model = (tool, model) if (self._originals / tool).exists() else self._first
+                program = program_of(self._originals / tool)
+                self.problems[key] = f"it did not work, so {program} {model} was used. {e}"
         return self._reply(program, model, given)
 
     def _find(self, tool: str) -> Path:
-        own = self._tools / tool
-        return own if own.is_file() and os.access(own, os.X_OK) else self._originals / tool
+        own = program_of(self._tools / tool)
+        return own if _runs(own) else program_of(self._originals / tool)
 
-    def _is_original(self, program: Path) -> bool:
-        original = self._originals / program.name
+    def _is_original(self, tool: str, program: Path) -> bool:
+        original = program_of(self._originals / tool)
         return original.is_file() and filecmp.cmp(program, original, shallow=False)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -107,3 +108,7 @@ class Model:
         if proc.returncode:
             raise OSError(said or f"{program} ended with exit code {proc.returncode}")
         return proc.stdout.decode(errors="replace").strip()
+
+
+def _runs(program: Path) -> bool:
+    return program.is_file() and os.access(program, os.X_OK)

@@ -21,6 +21,7 @@ Each folder in `core/novum` is a package of the core. Each folder in `core/origi
 ## The harness
 
 - Keep the core small. If the agent can build it, leave it out.
+- The agent is smart. Tell it clearly how things are before you add a rule or a protection.
 - Chat knows nothing about a service that has models. What is about one is in its model tool, and `core/help/models.md` is the contract between them.
 - Only what must hold when all else breaks is in the core. The rest is in `core/originals`, and the agent gets a copy to change.
 - The core knows nothing about chats. What is about them is in the Chat app.
