@@ -29,9 +29,9 @@ class Step:
                 text = "[not run: the only tool is shell, with a command]"
             else:
                 result, cut = self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
-                self._chats.append(cid, result)
+                self._chats.append(cid, {**result, "tool_call_id": call.get("id")})
                 continue
-            self._chats.append(cid, {"role": "tool", "tool_name": "shell", "content": text})
+            self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"), "content": text})
         self._run_plugins("after", cid)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:

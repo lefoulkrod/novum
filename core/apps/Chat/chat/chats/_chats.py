@@ -11,7 +11,7 @@ class DamagedError(Exception):
 
 class Chats:
     """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
-    the format of Ollama's /api/chat. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
+    the format in /core/help/models.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
     programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. A side chat is <id>_side_<letters>.jsonl. It
     starts as a copy of the other chat, then a system message with "side": "<id of the other chat>"."""
 

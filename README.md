@@ -1,6 +1,6 @@
 # novum
 
-The barest minimum harness for an AI agent. The agent gets its own Linux computer and a shell, and builds the harness you want from there.
+An AI agent with its own Linux computer. It has the barest minimum of a core, and a chat that is ready to use. The agent can change everything around the core, so it builds the harness you want from there.
 
 - **Everything is a program.** Tools, plugins and the agent loop are programs, in any language.
 - **Everything can be changed.** The agent can replace anything outside a small core.
@@ -9,7 +9,7 @@ The barest minimum harness for an AI agent. The agent gets its own Linux compute
 
 ## Start it
 
-You need Docker, and [Ollama](https://ollama.com) signed in and listening on all addresses (`OLLAMA_HOST=0.0.0.0`).
+You need Docker, and a model: [Ollama](https://ollama.com) signed in and listening on all addresses (`OLLAMA_HOST=0.0.0.0`), or a key for [Anthropic](#models).
 
 ```bash
 ./dev up
@@ -34,9 +34,21 @@ The core cannot be replaced: the launcher, the part that runs apps, the web serv
 
 Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
 
+## Models
+
+Pick the model under the box you type in. It answers in every chat from then on. The first one is Ollama's `$MODEL`.
+
+For Claude, save your key in the proxy, and give the agent the fake token it prints:
+
+```bash
+./dev proxy add --header X-Api-Key anthropic api.anthropic.com
+```
+
+Each service is one program, such as `model-ollama` and `model-anthropic`. They all take the same conversation and give the same answer, so the chat does not know which one it talks to. To use another service, ask the agent to write a program for it. It shows up in the picker. The format is in [core/help/models.md](core/help/models.md).
+
 ## When something breaks
 
-Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs only what shipped, and keeps the agent's files so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery.
+Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs only what shipped, and keeps the agent's files so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
 
 ## Keys
 

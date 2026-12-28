@@ -120,8 +120,8 @@ class Page(BaseHTTPRequestHandler):
             wrong = body.get("problem")
             self.site.report(str(body.get("view")), str(wrong)[:500] if wrong else None)
         elif self.path == "/api/recovery":
-            why = str(body.get("why") or "The user pressed the recovery button.")
-            return self.send({"restarts": self.site.recovery.enter(why) if body.get("on") else self.site.recovery.leave()})
+            why = body.get("why")
+            return self.send({"restarts": self.site.recovery.enter(str(why) if why else None) if body.get("on") else self.site.recovery.leave()})
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})

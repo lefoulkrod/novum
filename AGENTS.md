@@ -14,13 +14,14 @@ Each folder in `core/novum` is a package of the core. Each folder in `core/apps/
 
 ## Tests
 
-- Unit tests are not needed. `test.py` tests the real core in a container, with a fake model server.
+- Unit tests are not needed. `test.py` tests the real core in a container, with a fake Ollama and a fake Claude.
 - ✓ If there is a unit test, it uses only a package's public API.
 - ✓ No mocks of internals. Pass a fake in instead.
 
 ## The harness
 
 - Keep the core small. If the agent can build it, leave it out.
+- Chat knows nothing about a service that has models. What is about one is in its model tool, and `core/help/models.md` is the contract between them.
 - The core knows nothing about chats. What is about them is in the Chat app.
 - ✓ The views that ship use only `novum.js`, the same functions the agent has.
 - Help pages in `core/help` are only for the core. An app explains itself in its code.

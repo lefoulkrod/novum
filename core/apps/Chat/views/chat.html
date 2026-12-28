@@ -128,7 +128,29 @@
   .field button { border-radius: var(--radius-full); }
   .send { width: var(--control); padding: 0; }
   form:has(textarea:placeholder-shown) .send { opacity: 0.45; }
-  .stats { min-height: 1lh; font-size: var(--text-xs); color: var(--color-muted); text-align: center; font-variant-numeric: tabular-nums; }
+  .foot { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 1.75rem; font-size: var(--text-xs); color: var(--color-muted); }
+  .foot:not(:has(.model > *)) { min-height: 0; }
+  .stats { flex: 1; min-width: 0; min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Which model answers, and the others there are */
+  .model { min-width: 0; }
+  .model:empty { display: none; }
+  .model > button { max-width: 100%; min-height: 1.75rem; gap: var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--color-muted); }
+  .model > button span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model > button .icon { width: 0.875rem; height: 0.875rem; rotate: 90deg; }
+  .model > button.on { background: var(--color-soft-strong); color: var(--color-text); }
+  .picker { top: auto; right: auto; left: 0; bottom: calc(100% + var(--space-1)); display: flex; flex-direction: column; width: min(24rem, 100%); padding: 0; overflow: hidden; font-size: var(--text-sm); color: var(--color-text); }
+  .picker input { flex: none; width: 100%; min-height: 2.5rem; padding: 0 var(--space-4); border: 0; border-bottom: 1px solid var(--color-line); border-radius: 0; background: none; }
+  .picker input:focus-visible { outline: none; }        /* it always has the focus when the picker opens */
+  .picker .all { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1); }
+  .picker .tool { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-muted); }
+  .picker .all button { min-height: 2rem; padding: var(--space-1) var(--space-3); }
+  .picker .all button .icon { color: var(--color-accent); }
+  .picker .all button:focus-visible { outline-offset: -2px; }
+  .picker .none { margin: 0; padding: var(--space-1) var(--space-3) var(--space-2); color: var(--color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .picker .text span { font-size: inherit; color: inherit; }
+  .picker .hint { flex: none; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-muted); }
+  .picker .hint.wrong { color: var(--color-danger); }
 
   /* A side question: asked about something in the chat, and answered beside it. The chat stays where it is. */
   #side { flex: 0 1 24rem; border-left: 1px solid var(--color-line); background: var(--color-soft); font-size: var(--text-sm); }
@@ -173,7 +195,7 @@
       <button type="button" class="stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
       <button class="send primary" title="Send" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
     </div>
-    <div class="stats" role="status"></div>
+    <div class="foot"><div class="model"></div><div class="stats" role="status"></div></div>
   </form>
 </template>
 <section class="pane" id="main" aria-label="Chat"></section>
@@ -455,6 +477,68 @@ function pane(root, more) {
   };
 }
 
+// Which model answers. It is one setting for every chat, which the agent can change too. Each model tool lists its own models, so one that cannot does not hold up the others.
+function picker(root) {
+  const button = press("quiet", "", "", () => show(!shown)), list = el("div", "menu picker"), find = el("input"), all = el("div", "all"), hint = el("div", "hint");
+  let now = null, shown = false, found = {};      // found: what each tool answered, or nothing while it is still looking
+  find.placeholder = find.ariaLabel = "Find a model"; find.type = "search"; list.append(find, all, hint);
+  button.ariaHasPopup = "true";
+  const note = text => { const d = markdown(text); d.classList.add("none"); return d; };
+  const nameOf = tool => { const name = tool.replace(/^model-/, ""); return name[0].toUpperCase() + name.slice(1); };
+
+  function draw() {
+    button.innerHTML = `<span></span>${icon("arrow")}`;
+    button.firstChild.textContent = now.model || "Pick a model";
+    button.title = `${now.model} of ${nameOf(now.tool)} answers. Pick another one`;
+    button.classList.toggle("on", shown); button.ariaExpanded = shown;
+    if (!shown) return;
+    const words = find.value.toLowerCase().split(/\s+/), place = all.scrollTop, had = all.contains(document.activeElement) && document.activeElement.dataset.key;
+    all.replaceChildren(...now.tools.flatMap(tool => {
+      const got = found[tool], listed = got?.models ?? [], missing = tool === now.tool && now.model && !listed.includes(now.model), head = el("div", "tool", nameOf(tool));
+      const names = [...(missing ? [now.model] : []), ...listed].filter(n => words.every(w => `${nameOf(tool)} ${n}`.toLowerCase().includes(w)));
+      if (!got) head.append(el("i", "spin"));
+      const rows = names.map(name => {
+        const on = tool === now.tool && name === now.model, text = el("span", "text");
+        text.append(el("span", "", name));
+        const b = press(on ? "on" : "", "", text, () => pick(tool, name));
+        if (on) { b.ariaCurrent = "true"; b.insertAdjacentHTML("beforeend", icon("check")); }
+        b.dataset.key = `${tool} ${name}`; b.title = name;
+        return b;
+      });
+      const why = got && (got.problem || !got.models.length && "It has no models.");
+      return find.value && !rows.length ? [] : [head, ...rows, why ? note(why) : ""];
+    }));
+    if (!all.childElementCount) all.append(el("p", "none", "No model has that name."));
+    all.scrollTop = place;
+    if (had) [...all.querySelectorAll("button")].find(b => b.dataset.key === had)?.focus();
+  }
+  function show(yes, back = button) {
+    if (shown === yes) return;
+    shown = yes;
+    if (!yes) { list.remove(); draw(); back?.focus(); return; }
+    found = {}; find.value = "";
+    hint.textContent = "It answers in every chat, from the next step."; hint.classList.remove("wrong");
+    root.parentElement.append(list); draw(); find.focus();
+    const asked = found;
+    for (const tool of now.tools) chats.models(tool).catch(e => ({ models: [], problem: e.message })).then(got => { asked[tool] = got; if (shown && asked === found) draw(); });
+  }
+  async function pick(tool, model) {
+    try { await chats.pick(tool, model); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }
+    now = { ...now, tool, model };
+    show(false, main.box);
+  }
+  find.oninput = () => { all.scrollTop = 0; draw(); };
+  list.addEventListener("keydown", e => {
+    const rows = [...all.querySelectorAll("button")], at = rows.indexOf(document.activeElement), to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); show(false); }
+    else if (e.key === "Enter" && e.target === find) { e.preventDefault(); if (find.value) rows[0]?.click(); }      // it is in the form, and must not send the message
+    else if (to !== undefined) { e.preventDefault(); (to < 0 ? find : rows[Math.min(to, rows.length - 1)])?.focus(); }
+  });
+  addEventListener("pointerdown", e => { if (shown && !list.contains(e.target) && !button.contains(e.target)) show(false, null); });
+  addEventListener("blur", () => { if (shown) show(false, null); });      // the user went to another view
+  chats.model(value => { now = value; if (!button.isConnected) root.append(button); draw(); });
+}
+
 function welcome() {
   const all = el("div", "welcome"), ideas = el("div", "ideas");
   all.innerHTML = icon("logo", "") + "<h1>What would you like to make?</h1><p>Ask for something. novum builds it on its own computer and shows it next to this chat.</p>";
@@ -521,6 +605,7 @@ $("#another").onclick = () => showSide(null);
 $("#close").onclick = hideSide;
 $("#side").addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented) hideSide(); });
 
+picker($("#main .model"));
 chats.list(now => { every = now; list(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else

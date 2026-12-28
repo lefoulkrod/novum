@@ -25,6 +25,8 @@ FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
@@ -45,6 +47,67 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", 9999), H).serve_forever()
 '''
+# The API of Claude, as strict as the real one about what is sent. It signs its thinking, and sends an answer in parts. A script works as above.
+# What the user says can also ask for an answer that is cut off, refused or broken on the way.
+CLAUDE = r"""
+import hashlib, json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+broken = []
+def wrong(body, headers):
+    seen, waits = set(), []
+    if headers["X-Api-Key"] != "key" or headers["anthropic-version"] != "2026-10-21": return "headers"
+    if body["thinking"].get("block_binding") and "thinking-binding-controls-2026-08-01" not in headers["anthropic-beta"]: return "block_binding: Extra inputs are not permitted"
+    if len([b for m in body["messages"] for b in m["content"] if "cache_control" in b]) + 1 > 4: return "too much cache_control"
+    for n, m in enumerate(body["messages"]):
+        kinds = [b["type"] for b in m["content"]]
+        if m["role"] != ("user", "assistant")[n % 2] or not kinds: return f"messages.{n}: wrong role or empty"
+        if any(b["type"] == "text" and not b["text"].strip() for b in m["content"]): return f"messages.{n}: text content blocks must be non-empty"
+        results = [b["tool_use_id"] for b in m["content"] if b["type"] == "tool_result"]
+        if sorted(results) != sorted(waits) or kinds[:len(results)] != ["tool_result"] * len(results): return f"messages.{n}: tool_use without tool_result, or not first"
+        waits = [b["id"] for b in m["content"] if b["type"] == "tool_use"]
+        if seen & set(waits): return "tool_use ids must be unique"
+        seen |= set(waits)
+        for b in m["content"]:
+            if b["type"] == "thinking" and b["signature"] != hashlib.sha256(b["thinking"].encode()).hexdigest(): return "Invalid signature in thinking block"
+    return "the last message must be of the user" if m["role"] != "user" or waits else None
+class H(BaseHTTPRequestHandler):
+    def answer(self, status, out, kind="application/json"):
+        self.send_response(status); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(out.encode())
+    def do_GET(self):
+        def model(name, adaptive=True): return {"id": name, "lifecycle": "active", "max_input_tokens": 200000, "capabilities": {"image_input": {"supported": True}, "thinking": {"types": {"adaptive": {"supported": adaptive}}}}}
+        if self.headers["X-Api-Key"] != "key": self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
+        elif self.path.startswith("/v1/models?"): self.answer(200, json.dumps({"data": [model("claude-new"), model("claude-small"), model("claude-old", False)]}))
+        else: self.answer(200, json.dumps(model(self.path.split("/")[-1])))
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        why = wrong(body, self.headers)
+        open("/tmp/claude.jsonl", "a").write(json.dumps({"body": body, "wrong": why}) + "\n")
+        if why: return self.answer(400, json.dumps({"error": {"message": why}}))
+        todo, ran, said = [], 0, ""
+        for m in body["messages"]:
+            for b in m["content"]:
+                if m["role"] == "user" and b["type"] == "text":
+                    if b["text"].startswith("<system-message>"): continue
+                    said = b["text"]
+                    if said.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(said)[0], 0
+                elif b["type"] == "tool_result": ran += 1
+        thought, blocks, end = f"thought {len(body['messages'])}", [], "end_turn"
+        if ran < len(todo): end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps({"command": todo[ran]}))]
+        else: blocks = [("text", {"text": ""}, "text_delta", "text", "claude is done")]
+        if "CUT" in said: end = "max_tokens"; blocks.append(("tool_use", {"id": "toolu_cut", "name": "shell", "input": {}}, "input_json_delta", "partial_json", '{"command": "touch /tmp/cu'))
+        if "REFUSE" in said: end, blocks = "refusal", []
+        events = [{"type": "message_start", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 95, "output_tokens": 1}}}, {"type": "ping"},
+                  {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
+                  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": thought}},
+                  {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": hashlib.sha256(thought.encode()).hexdigest()}}]
+        for n, (kind, more, delta, field, text) in enumerate(blocks, 1):
+            events += [{"type": "content_block_start", "index": n, "content_block": {"type": kind, **more}}, *({"type": "content_block_delta", "index": n, "delta": {"type": delta, field: p}} for p in (text[:9], text[9:]))]
+        events += [{"type": "message_delta", "delta": {"stop_reason": end}, "usage": {"output_tokens": 10}}, {"type": "message_stop"}]
+        if "BREAK" in said and not broken: broken.append(1); events[4:] = [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]
+        self.answer(200, "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events), "text/event-stream")
+    def log_message(self, *a): pass
+ThreadingHTTPServer(("127.0.0.1", 9998), H).serve_forever()
+"""
 # A service on the internet, with a site that is not the agent's friend beside it. It writes down all it is sent.
 # To sign in, the code is the challenge from the link, so that only the program that made the link can use it.
 SERVICE = r'''
@@ -87,6 +150,7 @@ threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
 serve(443, "cert").serve_forever()
 '''
 MORE = {"services": {
+    "agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}},
     "service": {"image": ENV.get("NOVUM_IMAGE", "novum"), "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
                 "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
                 "healthcheck": {"test": ["CMD", "curl", "-sk", "https://127.0.0.1/"], "interval": "1s", "retries": 30}},
@@ -182,14 +246,14 @@ def test_pictures():
     n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
     sent: dict[str, Any] = next((m for m in requests("pics")[-1] if "<system-message>\npicture\n" in m["content"]), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
-    check("a missing picture is explained", "[picture not shown: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
+    check("a missing picture is explained", "[picture not shown, it is gone, or too long ago: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
     check("the page can show the picture", web(f"/apps/Chat/api/chats/pics/pictures/{n}/0")[0] == 200)
     check("the page cannot get other files", web("/apps/Chat/api/chats/pics/pictures/0/0")[0] == 404)
 
 
 def test_look():
     say("look", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; cd /tmp; look q.png; echo after", ["sleep 2; look /tmp/q.png", 0],
-        "look /tmp/none.png", "echo text > /tmp/t.png; look /tmp/t.png", "MODEL=blind look /tmp/q.png", "look")
+        "look /tmp/none.png", "echo text > /tmp/t.png; look /tmp/t.png", "look")
     data, picture = finish("look"), "iVBORw0KGgpyZXN0"
     tools = [m for m in data["messages"] if m["role"] == "tool"]
     check("look puts the picture with the command that ran it", tools[0].get("images") == ["/tmp/q.png"] and tools[0]["content"].startswith("after"), tools[0])
@@ -201,7 +265,7 @@ def test_look():
     both = requests("look3")[1]
     check("and after all the results of that step", [m["role"] for m in both[-4:]] == ["assistant", "tool", "tool", "user"] and both[-1].get("images") == [picture], both[-4:])
     said = [m["content"] for m in tools[2:]]
-    check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "blind, cannot see", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
+    check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
     check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == ["/tmp/q.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
     say("look2", "printf '#!/bin/sh\\necho mine\\n' > /root/tools/look; chmod +x /root/tools/look; look x; rm /root/tools/look")
     check("the agent can replace look", outputs("look2")[0].startswith("mine"), outputs("look2"))
@@ -589,22 +653,107 @@ def recovering():
     return json.loads(web("/api/views")[1])["recovery"]
 
 
+def pick(tool, model):
+    return web("/apps/Chat/api/model", {"tool": tool, "model": model})[0]
+
+
+def claude(cid):
+    """What Claude was sent in this chat."""
+    return [r for r in map(json.loads, inside("cat /tmp/claude.jsonl").splitlines()) if f"/root/chats/{cid}.jsonl" in r["body"]["system"][0]["text"]]
+
+
+def test_models():
+    def models(tool):
+        return json.loads(web(f"/apps/Chat/api/model/{tool}")[1])
+    now = json.loads(web("/apps/Chat/api/model")[1])
+    check("without a setting, Ollama and $MODEL answer", now == {"tool": "model-ollama", "model": "fake", "tools": ["model-anthropic", "model-ollama"]}, now)
+    check("a tool lists its models", models("model-ollama") == {"models": ["blind", "fake"], "problem": None}, models("model-ollama"))
+    check("one that cannot says why", "There is no key" in models("model-anthropic")["problem"] and not models("model-anthropic")["models"], models("model-anthropic"))
+    inside("mkdir -p /root/keys; echo key > /root/keys/anthropic; mkdir -p /root/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /root/plugins/limit/after; chmod +x /root/plugins/limit/after")
+    check("only models that work are listed", models("model-anthropic")["models"] == ["claude-new", "claude-small"], models("model-anthropic"))
+    check("a model that is not there cannot be picked", pick("model-none", "x") == 400 and pick("model-ollama", "") == 400 and pick("model-ollama", 5) == 400)
+
+    say("models", "echo from ollama")
+    finish("models")
+    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside("cat /root/chat.json")) == {"tool": "model-anthropic", "model": "claude-new"}, inside("cat /root/chat.json"))
+    say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
+    data = finish("models")
+    sent = [r["body"] for r in claude("models")]
+    check("Claude goes on with a chat that another model began", data["messages"][-1]["content"] == "claude is done" and data["messages"][-1]["thinking"] and not data["error"], data["error"] or data["messages"][-1])
+    check("it gets its own words back as they were, with the thinking", [b["type"] for b in sent[-1]["messages"][-2]["content"]] == ["thinking", "tool_use"] and json.dumps(sent[-1]).count("signature") == 3, sent[-1])
+    check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
+    check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
+    check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /root/chats/models.jsonl") and "signature" not in json.dumps(data))
+    pick("model-ollama", "fake")
+    say("models", "echo back")
+    data, back = finish("models"), requests("models")[-1]
+    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "model-anthropic" not in json.dumps(back) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
+
+    pick("model-anthropic", "claude-new")
+    inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /root/chats/models.jsonl
+printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /root/chats/edited.jsonl""")
+    say("models", "true")
+    say("edited", "true")
+    data, other = finish("models"), finish("edited")
+    check("a chat that somebody edited still works", data["messages"][-1]["content"] == other["messages"][-1]["content"] == "claude is done", data["error"] or other["error"])
+    text = json.dumps(claude("models")[-1]["body"])
+    check("and the edit counts", "shorter" in text and "echo three" not in text and "result is not known" in text, text[-3000:])
+
+    pick("model-ollama", "blind")
+    say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; look /tmp/q.png")
+    finish("blind")
+    check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /tmp/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
+    pick("model-anthropic", "claude-new")
+
+    for word in ("CUT", "REFUSE", "BREAK"):
+        web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
+    data = finish("claudeCUT")
+    check("an answer that is cut off says so, and runs no half command", "cut off here: max_tokens" in data["messages"][-1]["content"] and not data["messages"][-1].get("tool_calls"), data["messages"][-1])
+    check("a refusal is explained", "Claude refuses" in (finish("claudeREFUSE")["error"] or ""), chat("claudeREFUSE"))
+    check("an answer that breaks on the way is asked for again", finish("claudeBREAK")["messages"][-1]["content"] == "claude is done", chat("claudeBREAK"))
+    wrong = [r["wrong"] for r in map(json.loads, inside("cat /tmp/claude.jsonl").splitlines()) if r["wrong"]]
+    check("Claude is never sent what it does not take", not wrong, wrong)
+
+    inside("echo bad > /root/keys/anthropic")
+    web("/apps/Chat/api/chats/badkey", {"text": "hello"})
+    check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or "") or "headers" in (chat("badkey")["error"] or ""), chat("badkey"))
+    check("the picker says so too", "invalid x-api-key" in models("model-anthropic")["problem"], models("model-anthropic"))
+
+    inside("""cat > /root/tools/model-parrot <<'X'
+#!/bin/sh
+# A model that says one thing
+case $1 in --list) echo polly;; --about) echo '{"limit": 7}';; *) echo "{\\"message\\": {\\"content\\": \\"$1 wants a cracker\\"}}";; esac
+X
+chmod +x /root/tools/model-parrot; echo '{"tool": "model-parrot", "model": "polly"}' > /root/chat.json""")
+    web("/apps/Chat/api/chats/parrot1", {"text": "hello"})
+    check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("model-parrot")["models"] == ["polly"], chat("parrot1"))
+    inside("echo 'exit 1' > /root/tools/model-parrot")
+    say("parrot1", "true")
+    data = finish("parrot1")
+    check("if it fails, the first one answers and the agent is told", data["messages"][-1]["content"] == "done" and "model-ollama fake was used" in data["problems"].get("tools/model-parrot", ""), data)
+    inside("rm /root/tools/model-parrot")
+    say("parrot1", "true")
+    data = finish("parrot1")
+    check("so it is when the setting names no model", data["messages"][-1]["content"] == "done" and "no model 'polly'" in data["problems"].get("/root/chat.json", ""), data["problems"])
+    inside("rm -r /root/chat.json /root/keys /root/plugins/limit")
+
+
 def test_own_programs():
     """The agent can replace what ships, and is not lost when that fails."""
-    inside("""cat > /root/tools/ollama <<'X'
+    inside("""cat > /root/tools/model-ollama <<'X'
 #!/usr/bin/env python3
 # My own model
 import json, sys
 print(json.dumps({"message": {"content": "from my own model"}}))
 X
-chmod +x /root/tools/ollama""")
+chmod +x /root/tools/model-ollama""")
     web("/apps/Chat/api/chats/own", {"text": "hello"})
     check("the agent can replace how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
-    inside("echo 'syntax error (' > /root/tools/ollama")
+    inside("echo 'syntax error (' > /root/tools/model-ollama")
     say("own", "true")
     data = finish("own")
-    check("the shipped one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/ollama", ""), data)
-    inside("rm /root/tools/ollama; cp -r /core/apps/Chat /root/apps/.Chat; cd /root/apps/.Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mv /root/apps/.Chat /root/apps/Chat")
+    check("the shipped one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/model-ollama", ""), data)
+    inside("rm /root/tools/model-ollama; cp -r /core/apps/Chat /root/apps/.Chat; cd /root/apps/.Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mv /root/apps/.Chat /root/apps/Chat")
     until(lambda: "/root/apps/Chat/main.py" in inside("pgrep -af main.py") and web("/apps/Chat/api/chats")[0] == 200)
     say("parrot", "true")
     finish("parrot")
@@ -636,13 +785,17 @@ def test_recovery():
     check("the agent can repair it and leave recovery mode", until(lambda: recovering() is None and web("/apps/Chat/api/chats")[0] == 200 and "mine" in json.dumps(chat("fix")["messages"][-3:]), 60), chat("fix"))
     o = outputs("fix")
     check("the shell works there, without the agent's own files loaded", any("repaired by hand" in t for t in o) and any("look FILE" not in t and "not a file" in t and "/root/tools" not in t and "Mine" in t for t in o), o)
-    check("the agent is told why it started", any("Novum is in recovery mode" in r[-1]["content"] and "shell does not work" in r[-1]["content"] for r in requests("fix")), requests("fix")[-1][-1])
+    check("the agent is told why it started, and to leave it when it is repaired", any("Repair what is wrong, then run `recovery off`" in r[-1]["content"] and "Novum is in recovery mode" in r[-1]["content"] and "shell does not work" in r[-1]["content"] for r in requests("fix")), requests("fix")[-1][-1])
     check("nothing of the agent's was changed", "Mine" in inside("cat /root/layout.json") and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine"], inside("cat /root/layout.json"))
     check("novum runs without the system's Python", "No such file" in inside("ls /usr/bin/python3"))
 
     web("/api/recovery", {"on": True})
     back()
-    check("the button starts recovery mode", "pressed the recovery button" in (recovering() or ""), recovering())
+    check("the button starts recovery mode", "The user started it" in (recovering() or ""), recovering())
+    say("byhand", "true")
+    finish("byhand")
+    check("the agent is told to leave it on then", "Do not end it by yourself" in requests("byhand")[-1][-1]["content"], requests("byhand")[-1][-1])
+    check("a pick there leaves the setting alone", pick("model-ollama", "blind") == 200 and "blind" not in inside("cat /root/chat.json"))
     check("other websites cannot", web("/api/recovery", {"on": False}, "text/plain")[0] == 400)
     web("/api/recovery", {"on": False})
     back()
@@ -681,6 +834,7 @@ def test_proxy():
         curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
+        ANTHROPIC_BASE_URL=https://api.test ANTHROPIC_API_KEY={other} /core/tools/model-anthropic --list
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
         python3 -c "import urllib.request as u; print(u.urlopen(u.Request('https://api.test/python', headers={{'Authorization': 'Bearer {fake}'}})).read())"
@@ -688,6 +842,7 @@ def test_proxy():
     sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python")}
     check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
                                                     "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"]}, (sent, out))
+    check("also from the tool that asks Claude", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
     basic = received("/basic")
     check("also as the password of a login", basic and base64.b64decode(basic[0]["headers"]["Authorization"][6:]) == b"x-access-token:real-key-1", basic)
     rest = [r for r in received(f"/elsewhere?a={fake}&b=1;2")]
@@ -764,15 +919,16 @@ if __name__ == "__main__":
     try:
         compose("build")
         compose("up", "-d")
-        subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "cat > /tmp/fake.py"], input=FAKE, text=True, check=True)
-        subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", "/tmp/fake.py"], check=True)
+        for name, code in (("fake", FAKE), ("claude", CLAUDE)):
+            subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
+            subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200), "the core did not start"
         until(lambda: "fake" in inside("curl -s -d '{}' http://127.0.0.1:9999/api/show"))
         blank = inside("cd /root; ls -A tools apps plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
             runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
-        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_own_programs, None), (test_damaged, None), (test_recovery, None)]:
+        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_models, None), (test_own_programs, None), (test_damaged, None), (test_recovery, None)]:
             try:
                 r.result() if r else t()
             except Exception as e:

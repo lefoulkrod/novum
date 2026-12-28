@@ -1,0 +1,251 @@
+#!/novum/bin/python3
+"""Asks a Claude model for its next message. Use: model-anthropic MODEL < CONVERSATION, model-anthropic --about MODEL, or model-anthropic --list
+
+/core/help/models.md says what goes in and what comes out. This file only translates that to Anthropic's Messages API.
+The key is in /root/keys/anthropic or $ANTHROPIC_API_KEY. It can be a fake token, because the proxy puts the real key in its place."""
+import base64
+import http.client
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+NAME = "model-anthropic"        # the key in a message under which its own data is kept
+URL, KEY = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), Path("/root/keys/anthropic")
+NO_KEY = ("There is no key for Anthropic yet. The user runs `./dev proxy add --header X-Api-Key anthropic api.anthropic.com` in the folder of novum, "
+          f"and gives the agent the token it prints. The agent saves that in {KEY}")
+LONGEST = 64_000                # tokens in one message, with its thinking
+PICTURES, STEP = 20, 10         # with more pictures than this, the oldest are left out, some at a time, because each change of old messages costs thinking and cache
+BIGGEST = 4_500_000             # bytes of a picture
+KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
+CACHE = {"cache_control": {"type": "ephemeral"}}
+REFUSED = 3
+
+
+def send(path, body=None, wait=10):
+    key = os.environ.get("ANTHROPIC_API_KEY") or (KEY.read_text().strip() if KEY.is_file() else "")
+    if not key:
+        sys.exit(NO_KEY)
+    return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {
+        "Content-Type": "application/json", "X-Api-Key": key, "anthropic-version": "2026-10-21",
+        "anthropic-beta": "thinking-binding-controls-2026-08-01"}), timeout=wait)      # for block_binding, below
+
+
+def models():
+    """The ones that work the way this program asks: they decide themselves how much to think."""
+    with send("/v1/models?limit=1000") as r:
+        return [m["id"] for m in json.load(r)["data"]
+                if m.get("lifecycle") != "retired" and m.get("capabilities") and m["capabilities"]["thinking"]["types"]["adaptive"]["supported"]]
+
+
+def about(model):
+    with send(f"/v1/models/{model}") as r:
+        info = json.load(r)
+    return {"limit": info.get("max_input_tokens") or 0, "sees": info["capabilities"]["image_input"]["supported"]}
+
+
+def ask(model, messages, tools):
+    system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
+    body = {"model": model, "max_tokens": LONGEST, "stream": True, "messages": translated(with_pictures(messages[1:] if system else messages)),
+            "tools": [{"name": t["function"]["name"], "description": t["function"]["description"], "input_schema": t["function"]["parameters"]} for t in tools],
+            # Thinking belongs to the messages before it. If those changed, because the agent or a plugin may edit a chat, it is left out instead of refused.
+            "thinking": {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}}
+    if system:
+        body["system"] = [{"type": "text", "text": system, **CACHE}]
+    attempt = 0
+    while True:
+        try:
+            start = time.time()
+            with send("/v1/messages", body, 300) as r:
+                blocks, end, used = read(r)
+            return {"message": message(blocks, end), "time": start, "seconds": round(time.time() - start, 1), "tokens_out": used.get("output_tokens") or 0,
+                    "tokens_in": sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))}
+        except urllib.error.HTTPError as e:
+            if e.code not in (408, 409, 429) and e.code < 500 or attempt == 3:
+                stop(e)
+        except (OSError, http.client.HTTPException) as e:
+            if attempt == 3:
+                sys.exit(f"cannot reach Anthropic: {e}")
+        time.sleep(5 * 2 ** attempt)
+        attempt += 1
+
+
+def stop(error):
+    """Say why, and if it is about these messages."""
+    text = error.read().decode(errors="replace")
+    try:
+        text = json.loads(text)["error"]["message"]
+    except (ValueError, LookupError, TypeError):
+        pass
+    print(f"Anthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
+    sys.exit(REFUSED if error.code in (400, 413) else 1)
+
+
+def read(stream):
+    """The answer comes in parts, so that a long one is not cut off on the way. Gives its blocks, why it ended, and the tokens used."""
+    blocks, given, end, used = [], [], None, {}
+    for line in stream:
+        if not line.startswith(b"data:"):
+            continue
+        part = json.loads(line[5:])
+        if part["type"] == "message_start":
+            used.update(part["message"]["usage"])
+        elif part["type"] == "content_block_start":
+            blocks.append(part["content_block"])
+            given.append("")
+        elif part["type"] == "content_block_delta":
+            block, delta = blocks[part["index"]], part["delta"]
+            if delta["type"] == "input_json_delta":
+                given[part["index"]] += delta["partial_json"]
+            else:       # {"type": "text_delta", "text": "..."}, and the same for thinking and signature
+                field = delta["type"].removesuffix("_delta")
+                if field in delta:
+                    block[field] = (block.get(field) or "") + delta[field]
+        elif part["type"] == "message_delta":
+            end = part["delta"]["stop_reason"]
+            used.update({k: v for k, v in part["usage"].items() if v is not None})
+        elif part["type"] == "message_stop":
+            for block, text in zip(blocks, given, strict=True):
+                if text and end == "tool_use":      # otherwise it may be cut off
+                    block["input"] = json.loads(text)
+            return blocks, end, used
+        elif part["type"] == "error":
+            raise OSError(part["error"]["message"])
+    raise OSError("the answer was cut off")
+
+
+def message(blocks, end):
+    if end == "refusal":
+        print("Claude refuses to answer this. Say it in another way, or pick another model", file=sys.stderr)
+        sys.exit(REFUSED)
+    if end in ("tool_use", "end_turn"):
+        return {"role": "assistant", **said(blocks), NAME: blocks}
+    cut = [b for b in blocks if b["type"] != "tool_use"]        # half a command must not run
+    text = said(cut)
+    return {"role": "assistant", **text, "content": f"{text['content']}\n\n[cut off here: {end}]".strip()}
+
+
+def said(blocks):
+    """What the blocks say, in the format of novum."""
+    out = {"content": "\n\n".join(b["text"] for b in blocks if b["type"] == "text")}
+    if thinking := "\n\n".join(b["thinking"] for b in blocks if b["type"] == "thinking" and b["thinking"]):
+        out["thinking"] = thinking
+    if calls := [{"id": b["id"], "function": {"name": b["name"], "arguments": b["input"]}} for b in blocks if b["type"] == "tool_use"]:
+        out["tool_calls"] = calls
+    return out
+
+
+def translated(messages):
+    """Claude and the user take turns. The user's turn starts with the results of all commands in the turn before it."""
+    turns = [(None, [])]
+    for m in messages:
+        if m["role"] == "assistant":
+            turns.append((m, []))
+        else:
+            turns[-1][1].append(m)
+    out = []
+    for n, (mine, heard) in enumerate(turns):
+        blocks = blocks_of(mine, n) if mine else []
+        calls = [c.get("id") for c in mine.get("tool_calls") or []] if mine else []
+        answer = answered(list(zip(calls, [b["id"] for b in blocks if b["type"] == "tool_use"], strict=True)), heard)
+        if n == 0 and not answer and len(turns) > 1:
+            answer = [text_block("[the start of this chat was removed]")]
+        out += [{"role": role, "content": content} for role, content in (("assistant", blocks), ("user", answer)) if content]
+    # Remember all until here for the next step. Not the notes at the end, because a plugin can say something else each time.
+    last = out[-1]["content"]
+    block = next((b for b in reversed(last) if not b.get("text", "").startswith("<system-message>")), last[-1])
+    block.update(CACHE)
+    return out
+
+
+def blocks_of(message, turn):
+    """The blocks as Claude gave them, with its thinking. If they are of another model, or somebody changed the message since, they are made from what it says."""
+    kept = message.get(NAME)
+    if kept and all((message.get(k) or None) == (said(kept).get(k) or None) for k in ("content", "thinking", "tool_calls")):
+        return kept
+    out = [text_block(message["content"])] if str(message.get("content") or "").strip() else []
+    for n, call in enumerate(message.get("tool_calls") or []):
+        given = call["function"].get("arguments")
+        name = re.sub(r"[^\w-]", "_", str(call["function"].get("name")), flags=re.ASCII)
+        out.append({"type": "tool_use", "id": f"call_{turn}_{n}", "name": name, "input": given if isinstance(given, dict) else {"command": str(given)}})
+    return out
+
+
+def answered(calls, heard):
+    """calls has the id of each command, in the chat and as it is sent. Each gets one result."""
+    results, rest = [], []
+    for m in heard:
+        content = [*([text_block(m["content"], m["role"] == "system")] if str(m.get("content") or "").strip() else []), *m.get("pictures", [])]
+        call = next((c for c in calls if c[0] == m.get("tool_call_id")), None) if m["role"] == "tool" else None
+        if call:
+            calls.remove(call)
+            results.append({"type": "tool_result", "tool_use_id": call[1], "content": content})
+        else:
+            rest += content
+    results += [{"type": "tool_result", "tool_use_id": sent, "content": "[the result is not known]"} for _, sent in calls]
+    return results + rest
+
+
+def text_block(text, note=False):
+    return {"type": "text", "text": f"<system-message>\n{text}\n</system-message>" if note else str(text)}
+
+
+def paths(message):
+    images = message.get("images") or []
+    return [str(p) for p in (images if isinstance(images, list) else [images])]
+
+
+def with_pictures(messages):
+    """Load the pictures. A message gets them under "pictures", and a note in its text about each that is not shown."""
+    count = sum(len(paths(m)) for m in messages)
+    skip = max(0, -(-(count - PICTURES) // STEP)) * STEP
+    out = []
+    for m in messages:
+        m = {**m, "pictures": []}
+        for path in paths(m):
+            skip -= 1
+            block, why = (None, "too long ago") if skip >= 0 else picture(path)
+            if block:
+                m["pictures"].append(block)
+            else:
+                m["content"] = f"{m.get('content') or ''}\n[picture not shown, {why}: {path}]"
+        out.append(m)
+    return out
+
+
+def picture(path):
+    """A picture, or why it cannot be shown."""
+    file = Path(path)
+    if not file.is_absolute() or not file.is_file():
+        return None, "it is gone"
+    if file.stat().st_size > BIGGEST:
+        return None, f"it is over {BIGGEST / 1e6} MB, make it smaller"
+    data = file.read_bytes()
+    kind = next((k for start, k in KINDS.items() if data.startswith(start)), None)
+    if not kind:
+        return None, "it is not a PNG, JPEG, GIF or WebP"
+    return {"type": "image", "source": {"type": "base64", "media_type": kind, "data": base64.b64encode(data).decode()}}, ""
+
+
+def main(args):
+    if args == ["--list"]:
+        print("\n".join(models()))
+    elif len(args) == 2 and args[0] == "--about":
+        print(json.dumps(about(args[1])))
+    elif len(args) == 1 and not args[0].startswith("-"):
+        asked = json.load(sys.stdin)
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+    else:
+        sys.exit("Use: model-anthropic MODEL < CONVERSATION, model-anthropic --about MODEL, or model-anthropic --list")
+
+
+try:
+    main(sys.argv[1:])
+except urllib.error.HTTPError as e:
+    stop(e)
+except OSError as e:
+    sys.exit(f"cannot reach Anthropic: {e}")

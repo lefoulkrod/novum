@@ -1,9 +1,12 @@
 import json
+import os
+import secrets
 from pathlib import Path
 from typing import Any
 
 from chat.programs import Programs
 
+TOOLS = "model-*"   # what a model tool is called. /core/help/models.md says what it does
 REFUSED = 3         # the exit code that says that the model will not take these messages
 
 
@@ -12,48 +15,89 @@ class RefusedError(Exception):
 
 
 class Model:
-    """A program that takes a conversation and gives the next message. The agent can have its own, by the same name in its tools."""
+    """What answers in every chat: one model of one model tool. A file says which, as {"tool": "model-ollama", "model": "name"}. The picker
+    writes it, and the agent can too. It is read before each step."""
 
-    def __init__(self, name: str, shipped: Path, programs: Programs) -> None:
-        self._name, self._shipped, self._programs = name, shipped, programs
-        self._known: dict[str, Any] = {}
-        self.problem: str | None = None     # what is wrong with the agent's own one
+    def __init__(self, setting: Path, first: tuple[str, str], shipped: Path, own: Path, programs: Programs) -> None:
+        """first is the tool and the model when there is no setting. shipped and own are the folders with tools. In own, a name wins."""
+        self._setting, self._first, self._shipped, self._own, self._programs = setting, first, shipped, own, programs
+        self._limits: dict[tuple[str, str], int] = {}
+        self.problems: dict[str, str] = {}      # what is wrong with the setting, or with the agent's own tool
+
+    def tools(self) -> list[str]:
+        """Every model tool there is."""
+        return sorted({f.name for folder in (self._shipped, self._own) for f in folder.glob(TOOLS) if f.is_file() and os.access(f, os.X_OK)})
+
+    def now(self) -> tuple[str, str]:
+        """The tool and the model in use."""
+        key = str(self._setting)
+        try:
+            value = json.loads(self._setting.read_text())
+            tool, model = value["tool"], value["model"]
+            if tool not in self.tools() or not isinstance(model, str) or not model:
+                raise ValueError(f"there is no model {model!r} of a tool {tool!r}. The tools are {', '.join(self.tools())}")
+        except FileNotFoundError:
+            tool, model = self._first
+        except (OSError, ValueError, LookupError, TypeError) as e:
+            self.problems[key] = f"it cannot be used, so {' '.join(self._first)} answers. {type(e).__name__}: {e}"
+            return self._first
+        self.problems.pop(key, None)
+        return tool, model
+
+    def pick(self, tool: str, model: str) -> None:
+        self._setting.write_text(json.dumps({"tool": tool, "model": model}) + "\n")
+
+    def models(self, tool: str) -> dict[str, Any]:
+        """The names of the models of a tool, or why it cannot say."""
+        try:
+            return {"models": self._run(self._find(tool), "--list").split("\n"), "problem": None}
+        except (OSError, RefusedError) as e:
+            return {"models": [], "problem": str(e)}
 
     def limit(self) -> int:
-        """The most tokens it takes. 0 is not known."""
-        if not self._known:
+        """The most tokens the model in use takes. 0 is not known."""
+        tool, model = now = self.now()
+        if not self._limits.get(now):
             try:
-                self._known = self._run(self._shipped, "--about")
-            except (OSError, ValueError):
+                self._limits[now] = int(json.loads(self._run(self._find(tool), "--about", model)).get("limit") or 0)
+            except (OSError, ValueError, AttributeError, TypeError, RefusedError):
                 return 0
-        return int(self._known.get("limit") or 0)
+        return self._limits[now]
 
     def ask(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Its next message, and what that cost. A picture in a message is a path."""
-        given, own = json.dumps({"messages": messages, "tools": tools}), self._programs.find(self._name)
-        if own and Path(own) != self._shipped:
+        """Its next message, and what that cost."""
+        tool, model = self.now()
+        given, program = json.dumps({"messages": messages, "tools": tools}), self._find(tool)
+        if program.parent == self._own:
             try:
-                reply = self._reply(Path(own), given)
-                self.problem = None
+                reply = self._reply(program, model, given)
+                self.problems.pop(f"tools/{tool}", None)
                 return reply
-            except (OSError, ValueError, LookupError, TypeError) as e:       # the agent can still work with the shipped one, and repair its own
-                self.problem = f"it did not work, so {self._shipped} was used. {e}"
-        return self._reply(self._shipped, given)
+            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with one that ships, the agent can still work and repair its own
+                program, model = (self._shipped / tool, model) if (self._shipped / tool).is_file() else (self._shipped / self._first[0], self._first[1])
+                self.problems[f"tools/{tool}"] = f"it did not work, so {program} {model} was used. {e}"
+        return self._reply(program, model, given)
 
-    def _reply(self, program: Path, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        reply = self._run(program, given=given)
-        message = {**reply["message"], "role": "assistant"}
-        return message, {"time": reply.get("time", 0), "seconds": reply.get("seconds", 0),
+    def _find(self, tool: str) -> Path:
+        own = self._own / tool
+        return own if own.is_file() and os.access(own, os.X_OK) else self._shipped / tool
+
+    def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        reply = json.loads(self._run(program, model, given=given))
+        message, known = {**reply["message"], "role": "assistant"}, set()
+        for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
+            if not call.get("id") or call["id"] in known:
+                call["id"] = f"call_{secrets.token_hex(8)}"
+            known.add(call["id"])
+        return message, {"model": model, "time": reply.get("time", 0), "seconds": reply.get("seconds", 0),
                          "tokens_in": reply.get("tokens_in", 0), "tokens_out": reply.get("tokens_out", 0)}
 
-    def _run(self, program: Path, *args: str, given: str = "") -> dict[str, Any]:
+    def _run(self, program: Path, *args: str, given: str = "") -> str:
+        """What it prints."""
         proc = self._programs.run([program, *args], given)
         said = proc.stderr.decode(errors="replace").strip()[-1000:]
         if proc.returncode == REFUSED:
             raise RefusedError(said)
         if proc.returncode:
             raise OSError(said or f"{program} ended with exit code {proc.returncode}")
-        value = json.loads(proc.stdout)
-        if not isinstance(value, dict):
-            raise ValueError(f"{program} did not print a JSON object")
-        return value
+        return proc.stdout.decode(errors="replace").strip()

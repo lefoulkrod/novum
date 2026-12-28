@@ -1,9 +1,7 @@
 #!/novum/bin/python3
-"""Asks a model at $OLLAMA_URL for its next message. Use: ollama < CONVERSATION, or ollama --about
+"""Asks a model at $OLLAMA_URL for its next message. Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list
 
-CONVERSATION is JSON: {"messages": [...], "tools": [...]}, as in Ollama's /api/chat, but a picture in a message is a path. tools can be left out.
-It prints {"message": {...}, "time": 1.0, "seconds": 2.5, "tokens_in": 100, "tokens_out": 10}. --about prints {"limit": tokens, "sees": true}.
-The model is $MODEL. Exit code 3 means that the model refuses these messages. The errors say why."""
+/core/help/models.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
 import base64
 import json
 import os
@@ -13,63 +11,67 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-URL, MODEL = os.environ["OLLAMA_URL"], os.environ["MODEL"]
+URL = os.environ["OLLAMA_URL"]
 PICTURES = 10       # how many of the latest pictures are sent
 REFUSED = 3
+FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
 
 
-def post(path, body, wait):
-    req = urllib.request.Request(URL + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
+def call(path, body=None, wait=10):
+    req = urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=wait) as r:
         return json.load(r)
 
 
-def about():
-    """The most tokens the model takes, and whether it can see. 0 is not known."""
-    info = post("/api/show", {"model": MODEL}, 10)
+def about(model):
+    info = call("/api/show", {"model": model})
     return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", [])}
 
 
-def ask(messages, tools):
-    """Its next message, and what that cost."""
-    body = {"model": MODEL, "stream": False, "tools": tools, "messages": one_system_message(with_pictures(pictures_apart(messages)))}
+def ask(model, messages, tools):
+    body = {"model": model, "stream": False, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
     attempt = 0
     while True:
         try:
             start = time.time()
-            reply = post("/api/chat", body, 900)
+            reply = call("/api/chat", body, 900)
             return {"message": reply["message"], "time": start, "seconds": round(time.time() - start, 1),
                     "tokens_in": reply.get("prompt_eval_count", 0), "tokens_out": reply.get("eval_count", 0)}
         except urllib.error.HTTPError as e:
-            detail = e.read().decode(errors="replace")[:1000]
             if e.code not in (429, 500, 502, 503) or attempt == 3:
-                print(f"model returned {e.code}: {detail}", file=sys.stderr)
-                sys.exit(REFUSED)
+                stop(e)
         except OSError as e:
             if attempt == 3:
-                sys.exit(f"cannot reach the model at {URL}: {e}")
+                sys.exit(f"cannot reach Ollama at {URL}: {e}")
         time.sleep(5 * 2 ** attempt)
         attempt += 1
 
 
-def with_pictures(messages):
+def stop(error):
+    """Say why, and if it is about these messages."""
+    print(f"model returned {error.code}: {error.read().decode(errors='replace')[:1000]}", file=sys.stderr)
+    sys.exit(REFUSED if error.code in (400, 413, 500) else 1)
+
+
+def with_pictures(model, messages):
     """Load the latest pictures."""
-    left = 0
+    left, why = PICTURES, "it is gone, or too long ago"
     if any(m.get("images") for m in messages):
         try:
-            left = PICTURES if about()["sees"] else 0
+            if not about(model)["sees"]:
+                left, why = 0, f"{model} cannot see pictures"
         except (OSError, ValueError):
-            left = PICTURES
+            pass
     out = []
     for m in reversed(messages):
-        m = dict(m)
+        m = {k: m[k] for k in FIELDS if k in m}
         paths, data = m.pop("images", None) or [], []
         for p in map(str, paths if isinstance(paths, list) else [paths]):
             if left > 0 and p.startswith("/") and Path(p).is_file():
                 data.append(base64.b64encode(Path(p).read_bytes()).decode())
                 left -= 1
             else:
-                m["content"] = f"{m.get('content') or ''}\n[picture not shown: {p}]"
+                m["content"] = f"{m.get('content') or ''}\n[picture not shown, {why}: {p}]"
         if data:
             m["images"] = data
         out.append(m)
@@ -117,10 +119,21 @@ def add_notes(messages, notes):
             last["images"] = [*last.get("images", []), *note["images"]]
 
 
-if sys.argv[1:] == ["--about"]:
-    print(json.dumps(about()))
-elif sys.argv[1:]:
-    sys.exit("Use: ollama < CONVERSATION, or ollama --about")
-else:
-    asked = json.load(sys.stdin)
-    print(json.dumps(ask(asked["messages"], asked.get("tools") or [])))
+def main(args):
+    if args == ["--list"]:
+        print("\n".join(sorted(m["name"] for m in call("/api/tags")["models"])))
+    elif len(args) == 2 and args[0] == "--about":
+        print(json.dumps(about(args[1])))
+    elif len(args) == 1 and not args[0].startswith("-"):
+        asked = json.load(sys.stdin)
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+    else:
+        sys.exit("Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list")
+
+
+try:
+    main(sys.argv[1:])
+except urllib.error.HTTPError as e:
+    stop(e)
+except OSError as e:
+    sys.exit(f"cannot reach Ollama at {URL}: {e}")

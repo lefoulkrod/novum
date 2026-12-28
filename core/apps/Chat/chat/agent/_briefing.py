@@ -28,8 +28,8 @@ class Briefing:
             novum = {str(k): str(v) for k, v in json.loads(self._problems.read_text()).items()}
         except (OSError, ValueError, AttributeError) as e:
             novum = {str(self._problems): f"it cannot be read: {e}"}
-        last = {"the last step": self.last_step, "tools/ollama": self._model.problem}
-        return {**novum, **self._plugins.problems, **self._chats.problems, **{k: v for k, v in last.items() if v}}
+        last = {"the last step": self.last_step} if self.last_step else {}
+        return {**novum, **self._plugins.problems, **self._chats.problems, **self._model.problems, **last}
 
     def now(self) -> list[str]:
         return [f"Problem in {k}: {v}" for k, v in self.problems().items()]

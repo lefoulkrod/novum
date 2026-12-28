@@ -41,13 +41,14 @@ def main() -> None:
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET")})
     chats = Chats(HOME / "chats", HOME / "steps.jsonl")
     plugins = Plugins(plugin_folder, RUN, programs)
-    model = Model("ollama", TOOLS / "ollama", programs)
+    # Which model answers. In recovery mode it is not the agent's setting, and a pick there leaves that alone.
+    model = Model((RUN if recovery else HOME) / "chat.json", ("model-ollama", os.environ.get("MODEL", "")), TOOLS, tools, programs)
     shell = Shell(TOOLS / "shell", TOOLS / "recovery", HOME, HOME / "output", recovery, programs)
     briefing = Briefing(APP / "prompt.md", RUN / "problems.json", Tools(tools), plugins, chats, model)
     agent = Agent(chats, model, shell, briefing, plugins, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
-    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent).serve_forever()
+    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model).serve_forever()
 
 
 if __name__ == "__main__":

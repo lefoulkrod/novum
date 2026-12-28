@@ -1,5 +1,4 @@
 import os
-import shutil
 import signal
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -24,10 +23,6 @@ class Programs:
             except BrokenPipeError:     # it ended without reading it
                 pass
         return proc
-
-    def find(self, name: str) -> str | None:
-        """The program that runs by this name."""
-        return shutil.which(name, path=self._env.get("PATH"))
 
     def run(self, command: Sequence[str | Path], given: str) -> subprocess.CompletedProcess[bytes]:
         """Run a program to its end, and keep what it prints. given is its input."""

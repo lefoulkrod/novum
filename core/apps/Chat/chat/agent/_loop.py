@@ -16,13 +16,13 @@ SIDE = ("This is a side chat. It began as a copy of {file}. The user asks one th
         "Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here.")
 
 
-def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], int]:
-    """The last message that is not a result, and how many of its commands have no result yet."""
+def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """The last message that is not a result, and its commands that have no result yet."""
     answered = 0
     while answered < len(history) and history[-1 - answered]["role"] == "tool":
         answered += 1
     last = history[-1 - answered] if answered < len(history) else {}
-    return last, len((last.get("tool_calls") or [])[answered:])
+    return last, (last.get("tool_calls") or [])[answered:]
 
 
 class Agent:
@@ -56,8 +56,8 @@ class Agent:
             if self._chats.read(cid) or not self._chats.read(source):
                 return
             self._chats.copy(source, cid)
-            for _ in range(_cut_off(self._chats.read(cid))[1]):     # the other chat is in the middle of a step
-                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+            for call in _cut_off(self._chats.read(cid))[1]:     # the other chat is in the middle of a step
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
                                          "content": "[this command runs in the other chat, its result is not known here]"})
             self._chats.append(cid, {"role": "system", "content": SIDE.format(file=self._chats.file(source)), "side": source})
 
@@ -74,8 +74,8 @@ class Agent:
                 waiting = self._chats.waiting(cid)
             except (DamagedError, OSError):
                 continue        # it is left alone, and the agent is told
-            for _ in range(open_commands):
-                self._chats.append(cid, {"role": "tool", "tool_name": "shell",
+            for call in open_commands:
+                self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
                                          "content": "[this command was interrupted, its result is unknown]"})
             if last.get("tool_calls") or last.get("role") in ("user", "system") or waiting:
                 self._start(cid)
