@@ -1,0 +1,14 @@
+# Packages are given their settings. Only main.py looks them up.
+extend = "../../../../../pyproject.toml"
+
+[lint]
+extend-select = ["INP001"]
+
+[lint.flake8-tidy-imports.extend-banned-api]
+"os.environ".msg = "Only main.py looks up settings. Pass this in."
+"os.environb".msg = "Only main.py looks up settings. Pass this in."
+"os.getenv".msg = "Only main.py looks up settings. Pass this in."
+"os.getcwd".msg = "Only main.py looks up settings. Pass this in."
+"sys.argv".msg = "Only main.py looks up settings. Pass this in."
+"pathlib.Path.home".msg = "Only main.py looks up settings. Pass this in."
+"pathlib.Path.cwd".msg = "Only main.py looks up settings. Pass this in."

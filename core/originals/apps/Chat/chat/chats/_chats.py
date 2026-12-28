@@ -1,0 +1,107 @@
+import shutil
+from pathlib import Path
+from typing import Any
+
+from chat.files import append_line, read_lines
+
+
+class DamagedError(Exception):
+    """The file of a chat cannot be used."""
+
+
+class Chats:
+    """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
+    the format in /core/help/models.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
+    programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. A side chat is <id>_side_<letters>.jsonl. It
+    starts as a copy of the other chat, then a system message with "side": "<id of the other chat>"."""
+
+    def __init__(self, folder: Path, log: Path) -> None:
+        self._folder, self._log = folder, log
+        self.problems: dict[str, str] = {}      # "chats/<id>" -> what is wrong with the file. It is kept, but left alone
+        self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
+
+    def _steps(self) -> list[dict[str, Any]]:
+        """What each step cost. A line that the agent broke is skipped."""
+        numbers = ("tokens_in", "tokens_out", "seconds")
+        try:
+            rows = read_lines(self._log, "chat")
+        except OSError:
+            rows = []
+        return [row for row in rows if isinstance(row["chat"], str) and all(isinstance(row.get(k), int | float) for k in numbers)]
+
+    def file(self, cid: str) -> Path:
+        return self._folder / f"{cid}.jsonl"
+
+    def _waiting_file(self, cid: str) -> Path:
+        return self._folder / f"{cid}.waiting"
+
+    def read(self, cid: str) -> list[dict[str, Any]]:
+        key = f"chats/{cid}"
+        try:
+            messages = read_lines(self.file(cid), "role")
+            wrong = next((w for w in map(_mistake, messages) if w), None)
+        except OSError as e:
+            messages, wrong = [], str(e)
+        if wrong:
+            self.problems[key] = f"{self.file(cid)} is damaged, so this chat is left alone. Repair the file. {wrong}"
+            raise DamagedError(self.problems[key])
+        self.problems.pop(key, None)
+        return messages
+
+    def append(self, cid: str, message: dict[str, Any]) -> None:
+        append_line(self.file(cid), message)
+
+    def copy(self, source: str, cid: str) -> None:
+        """Start a chat with all that another one holds."""
+        shutil.copyfile(self.file(source), self.file(cid))
+
+    def waiting(self, cid: str) -> list[dict[str, Any]]:
+        """Messages the agent has not read yet."""
+        return read_lines(self._waiting_file(cid), "role")
+
+    def add_waiting(self, cid: str, message: dict[str, Any]) -> None:
+        append_line(self._waiting_file(cid), message)
+
+    def take_waiting(self, cid: str) -> None:
+        """Move the waiting messages into the chat."""
+        for m in self.waiting(cid):
+            self.append(cid, m)
+        self._waiting_file(cid).unlink(missing_ok=True)
+
+    def ids(self) -> list[str]:
+        """Every chat, the latest first."""
+        times = {p.stem: p.stat().st_mtime for ext in ("waiting", "jsonl") for p in self._folder.glob(f"*.{ext}")}
+        for key in [k for k in self.problems if k.removeprefix("chats/") not in times]:     # it was deleted
+            self.problems.pop(key, None)
+        return sorted(times, key=times.__getitem__, reverse=True)
+
+    def title(self, cid: str) -> str:
+        first = (str(m.get("content")) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
+        return next(first, cid)[:60]
+
+    def log_step(self, cid: str, cost: dict[str, Any]) -> None:
+        self._used[cid] = cost["tokens_in"] + cost["tokens_out"]
+        append_line(self._log, {"chat": cid, **cost})
+
+    def used(self, cid: str) -> int:
+        """How many tokens the last step took."""
+        return self._used.get(cid, 0)
+
+    def stats(self, cid: str) -> dict[str, float]:
+        total: dict[str, float] = {"steps": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0}
+        for row in self._steps():
+            if row["chat"] == cid:
+                total["steps"] += 1
+                for k in ("tokens_in", "tokens_out", "seconds"):
+                    total[k] = round(total[k] + row[k], 1)
+        return total
+
+
+def _mistake(message: dict[str, Any]) -> str | None:
+    """What would stop the agent from using a message."""
+    calls = message.get("tool_calls") or []
+    if message["role"] not in ("user", "assistant", "tool", "system"):
+        return f"No message can have the role {str(message['role'])[:50]!r}."
+    if not isinstance(calls, list) or not all(isinstance(c, dict) and isinstance(c.get("function"), dict) for c in calls):
+        return f"tool_calls must be a list of functions, and this is not: {str(calls)[:200]}"
+    return None

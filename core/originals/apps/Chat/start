@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keeps the agent running. Novum starts this, and starts it again when it ends or changes.
+exec /novum/bin/python3 -I -B "$(dirname "$0")/main.py"

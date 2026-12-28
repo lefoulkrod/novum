@@ -1,0 +1,25 @@
+#!/novum/bin/python3
+"""Lists the keys you can use. Use: keys, keys NAME to print one, or keys --json for a program
+
+Each is a fake token. It works like the real key at the hosts it is for, because the proxy puts the real one in its place."""
+import json
+import sys
+import urllib.request
+
+try:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open("http://proxy:8080/keys", timeout=5) as r:
+        keys = json.load(r)
+except (OSError, ValueError) as e:
+    sys.exit(f"The proxy, which has the keys, does not answer. {e}")
+if sys.argv[1:] == ["--json"]:
+    print(json.dumps(keys))
+elif len(sys.argv) > 1:
+    found = [k["fake"] for k in keys if k["name"] == sys.argv[1]]
+    if not found:
+        sys.exit(f"There is no key called {sys.argv[1]}. There is {', '.join(k['name'] for k in keys) or 'none at all'}.")
+    print(found[0])
+elif not keys:
+    print("There are no keys yet. The user adds one with `./dev proxy add NAME HOST` in the folder of novum.")
+else:
+    for k in keys:
+        print(f"{k['name']}: {k['fake']}\n    for {', '.join(k['hosts'])}, in the header {k['header']}" + (" or Authorization" if k["header"] != "Authorization" else ""))

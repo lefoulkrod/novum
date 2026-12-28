@@ -1,7 +1,7 @@
 """Does the agent get faster at a kind of job once it has done one like it? Runs three blank agents side by side.
 
-  python3 compare.py        run it
-  python3 compare.py clean  delete the test containers and their data
+  ./dev run python3 compare.py        run it
+  ./dev run python3 compare.py clean  delete the test containers and their data
 """
 import json
 import os
@@ -25,24 +25,28 @@ LIMIT = 600
 
 
 def compose(name, port, *args):
-    env = {**os.environ, "NOVUM_NAME": name, "NOVUM_PORT": str(port), "NOVUM_APPS": f"{port + 1}-{port + 9}"}
+    env = {**os.environ, "NOVUM_NAME": name, "NOVUM_PORT": str(port), "NOVUM_APPS": f"{port + 1}-{port + 9}", "NOVUM_SIGN_IN": str(port + 100)}
     subprocess.run(["docker", "compose", "-f", "compose.yaml", "-p", name, *args], env=env, check=True, capture_output=True)
 
 
 def api(port, path, body=None):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/chats{path}", json.dumps(body).encode() if body else None,
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/apps/Chat/api/chats{path}", json.dumps(body).encode() if body else None,
                                  {"Content-Type": "application/json"})
     return json.load(urllib.request.urlopen(req, timeout=10))
 
 
-def run(name, port, jobs, wipe):
-    compose(name, port, "up", "-d")
+def wait(port):
     while True:
         try:
             api(port, "")
             break
         except OSError:
             time.sleep(0.5)
+
+
+def run(name, port, jobs, wipe):
+    compose(name, port, "up", "-d")
+    wait(port)
     for n, job in enumerate(jobs, 1):
         start = time.time()
         api(port, f"/{n}-{job}", {"text": JOBS[job]})
@@ -50,11 +54,13 @@ def run(name, port, jobs, wipe):
             time.sleep(1)
         s, last = data["stats"], data["messages"][-1]
         end = "TIMED OUT" if data["running"] else data["error"] or last.get("content", "")
-        kept = subprocess.run(["docker", "exec", name, "ls", "/root", "/root/tools", "/root/plugins"], capture_output=True, text=True).stdout.split()
+        kept = subprocess.run(["docker", "exec", name, "ls", "/root", "/root/tools", "/root/apps/Chat/plugins"], capture_output=True, text=True).stdout.split()
         print(f"{name} job {n} {job}: {s['steps']} steps, {s['tokens_in']} in, {s['tokens_out']} out, "
               f"{time.time() - start:.0f}s, kept {kept}\n    {end[:500]!r}", flush=True)
         if wipe and n == 1:
-            subprocess.run(["docker", "exec", name, "sh", "-c", "cd /root && ls | xargs rm -rf; rm -rf /tmp/*"], check=True)
+            subprocess.run(["docker", "exec", name, "sh", "-c", "rm -rf /root/* /root/.originals.json /tmp/*"], check=True)
+            subprocess.run(["docker", "restart", name], check=True, capture_output=True)      # novum copies its originals again
+            wait(port)
             print(f"{name}: notes, scripts and chats deleted", flush=True)
 
 

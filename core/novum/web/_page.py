@@ -1,27 +1,15 @@
 import json
 import mimetypes
 import re
-from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from novum.agent import Agent
-from novum.chats import Chats
-from novum.programs import Programs
-from novum.views import Layout, Views
+from novum.apps import App
 
-
-@dataclass
-class Site:
-    """What the servers show and control."""
-    folder: Path        # has index.html, novum.js and novum.css
-    chats: Chats
-    agent: Agent
-    views: Views
-    layout: Layout
-    programs: Programs
+from ._call import NoAnswerError, call
+from ._site import Site
 
 
 class Server(ThreadingHTTPServer):
@@ -35,15 +23,18 @@ def page_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 
 class Page(BaseHTTPRequestHandler):
-    """The page, the core's own views, and /api."""
+    """The page, the original views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
+    # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
+    call_headers = {"Content-Security-Policy": "sandbox"}
 
     @property
     def site(self) -> Site:
         return self.server.site
 
-    def views_folder(self) -> Path:
-        return self.site.views.own
+    def may_show(self) -> bool:
+        """Only what the agent cannot have changed. A page of the agent's on this address could change the page around it."""
+        return self.site.apps.locked
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -67,8 +58,37 @@ class Page(BaseHTTPRequestHandler):
     def body(self) -> bytes:
         return self.rfile.read(int(self.headers.get("Content-Length", 0)))
 
+    def app(self) -> tuple[App | None, str]:
+        """The app that the address is in, and the rest of it."""
+        m = re.fullmatch(r"/apps/([^./][^/]*)/(.*)", unquote(self.path.partition("?")[0]), re.S)
+        return (self.site.apps.all().get(m[1]), m[2]) if m else (None, "")
+
+    def was_call(self) -> bool:
+        """Answers a call to the API of an app, if this is one."""
+        m = re.fullmatch(r"/apps/([^/]+)/api(/.*)", self.path, re.S)
+        if not m:
+            return False
+        name, origin = unquote(m[1]), self.headers.get("Origin")
+        app = self.site.apps.all().get(name)
+        if origin and origin.partition("//")[2] != self.headers.get("Host"):        # another website
+            self.send({"error": "not from here"}, code=403)
+        elif not app or not (app.folder / "start").is_file():
+            self.send({"error": f"there is no app {name} with a program called start"}, code=404)
+        elif self.site.installs.done(app) is None and not self.site.runner.socket(name).exists():      # one that runs already still answers
+            self.send({"error": f"what {name} needs is being installed"}, code=503)
+        else:
+            try:
+                call(self, self.site.runner.socket(name), m[2], self.call_headers)
+                self.site.problems.set(f"apps/{name}/api", None)
+            except NoAnswerError as e:
+                self.site.problems.set(f"apps/{name}/api", f"it does not answer. {e}")
+                self.send({"error": f"{name} does not answer"}, code=502)
+        return True
+
     def do_GET(self) -> None:
         path, site = unquote(self.path.partition("?")[0]), self.site
+        if self.was_call():
+            return
         if path == "/":
             self.send((site.folder / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif path in ("/novum.js", "/novum.css"):
@@ -78,53 +98,45 @@ class Page(BaseHTTPRequestHandler):
         elif path == "/api/views":
             place, version, wrong = site.layout.read()
             style = str(site.layout.style.stat().st_mtime_ns) if site.layout.style.is_file() else None
-            self.send({"views": site.views.list(), "layout": place, "version": version, "problem": wrong, "style": style})
-        elif path == "/api/chats":
-            self.send([{"id": c, "title": site.chats.title(c), "running": site.agent.running(c)} for c in site.chats.ids()])
-        elif chat := re.fullmatch(r"/api/chats/([\w-]+)", path):
-            self.send_chat(chat[1])
-        elif picture := re.fullmatch(r"/api/chats/([\w-]+)/pictures/(\d+)/(\d+)", path):
-            self.send_picture(picture[1], int(picture[2]), int(picture[3]))
-        elif path.strip("/").split("/")[0] != "api":
-            self.send_view(path)
+            self.send({"views": site.apps.views(), "layout": place, "first": site.layout.first(), "version": version, "problem": wrong, "style": style,
+                       "release": site.release, "recovery": site.recovery.why, "problems": site.problems.all(), "installing": site.installs.running()})
         else:
-            self.send({"error": "not found"}, code=404)
-
-    def send_chat(self, cid: str) -> None:
-        chats, agent = self.site.chats, self.site.agent
-        self.send({"messages": chats.read(cid), "waiting": chats.waiting(cid), "running": agent.running(cid),
-                   "error": agent.error(cid), "stats": chats.stats(cid), "problems": agent.problems()})
-
-    def send_picture(self, cid: str, message: int, number: int) -> None:
-        try:    # only pictures that a chat mentions
-            file = Path(self.site.chats.read(cid)[message]["images"][number])
-        except (LookupError, TypeError):
-            file = Path("/")
-        self.send_file(file.parent, file.name)
-
-    def send_view(self, path: str) -> None:
-        view = re.fullmatch(r"/([^./][^/]*)/(.*)", path, re.S)
-        if view:
-            self.send_file(self.views_folder() / view[1], view[2] or "index.html")
-        else:
-            self.send({"error": "not found"}, code=404)
+            app, name = self.app()
+            if app and self.may_show():
+                in_data = name.startswith("data/")
+                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name or "index.html")
+            else:
+                self.send({"error": "not found"}, code=404)
 
     def do_POST(self) -> None:
-        chat = re.fullmatch(r"/api/chats/([\w-]+)(/stop)?", self.path)
-        place = re.fullmatch(r"/api/layout(/reset|/undo)?", self.path)
-        if not (chat or place) or not self.is_json():
+        if self.was_call():
+            return
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|problems|recovery)", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
-        body = json.loads(self.body() or b"{}")
-        if place:
-            return self.change_layout(place[1], body)
-        if chat and chat[2]:
-            self.site.agent.stop(chat[1])
-        elif chat:
-            source = body.get("from")       # the chat that a side chat starts as a copy of
-            self.site.agent.say(chat[1], str(body["text"]), source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)
+        try:
+            body = json.loads(self.body() or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            return self.send({"error": "this is not JSON"}, code=400)
+        if self.path == "/api/problems":
+            wrong = body.get("problem")
+            self.site.report(str(body.get("view")), str(wrong)[:500] if wrong else None)
+        elif self.path == "/api/recovery":
+            why = body.get("why")
+            return self.send({"restarts": self.site.recovery.enter(str(why) if why else None) if body.get("on") else self.site.recovery.leave()})
+        else:
+            return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})
 
-    def change_layout(self, how: str | None, body: dict[str, Any]) -> None:
+    def other(self) -> None:
+        """Any other method is only for apps."""
+        if not self.was_call():
+            self.send({"error": "bad request"}, code=400)
+
+    do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = other
+
+    def change_layout(self, how: str, body: dict[str, Any]) -> None:
         layout = self.site.layout
         if how == "/reset":
             version: str | None = layout.reset()

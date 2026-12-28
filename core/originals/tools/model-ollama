@@ -1,0 +1,139 @@
+#!/novum/bin/python3
+"""Asks a model at $OLLAMA_URL for its next message. Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list
+
+/core/help/models.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+URL = os.environ["OLLAMA_URL"]
+PICTURES = 10       # how many of the latest pictures are sent
+REFUSED = 3
+FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
+
+
+def call(path, body=None, wait=10):
+    req = urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=wait) as r:
+        return json.load(r)
+
+
+def about(model):
+    info = call("/api/show", {"model": model})
+    return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", [])}
+
+
+def ask(model, messages, tools):
+    body = {"model": model, "stream": False, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
+    attempt = 0
+    while True:
+        try:
+            start = time.time()
+            reply = call("/api/chat", body, 900)
+            return {"message": reply["message"], "time": start, "seconds": round(time.time() - start, 1),
+                    "tokens_in": reply.get("prompt_eval_count", 0), "tokens_out": reply.get("eval_count", 0)}
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503) or attempt == 3:
+                stop(e)
+        except OSError as e:
+            if attempt == 3:
+                sys.exit(f"cannot reach Ollama at {URL}: {e}")
+        time.sleep(5 * 2 ** attempt)
+        attempt += 1
+
+
+def stop(error):
+    """Say why, and if it is about these messages."""
+    print(f"model returned {error.code}: {error.read().decode(errors='replace')[:1000]}", file=sys.stderr)
+    sys.exit(REFUSED if error.code in (400, 413, 500) else 1)
+
+
+def with_pictures(model, messages):
+    """Load the latest pictures."""
+    left, why = PICTURES, "it is gone, or too long ago"
+    if any(m.get("images") for m in messages):
+        try:
+            if not about(model)["sees"]:
+                left, why = 0, f"{model} cannot see pictures"
+        except (OSError, ValueError):
+            pass
+    out = []
+    for m in reversed(messages):
+        m = {k: m[k] for k in FIELDS if k in m}
+        paths, data = m.pop("images", None) or [], []
+        for p in map(str, paths if isinstance(paths, list) else [paths]):
+            if left > 0 and p.startswith("/") and Path(p).is_file():
+                data.append(base64.b64encode(Path(p).read_bytes()).decode())
+                left -= 1
+            else:
+                m["content"] = f"{m.get('content') or ''}\n[picture not shown, {why}: {p}]"
+        if data:
+            m["images"] = data
+        out.append(m)
+    return out[::-1]
+
+
+def pictures_apart(messages):
+    """Not every model takes a picture in the result of a tool, so it goes in a message of its own."""
+    out = []
+    for m in messages:
+        if m["role"] == "tool" and (paths := m.get("images")):
+            names = ", ".join(map(str, paths if isinstance(paths, list) else [paths]))
+            out += [{k: v for k, v in m.items() if k != "images"}, {"role": "system", "content": f"What you looked at: {names}", "images": paths}]
+        else:
+            out.append(m)
+    return out
+
+
+def one_system_message(messages):
+    """Many models take a system message only at the top. The later ones go at the end of the message before them, in tags.
+    One with pictures goes in a user message, where most models take them. Nothing comes between a command and its result."""
+    out = messages[:1]
+    notes = []
+    for m in messages[1:]:
+        if m["role"] == "system":
+            notes.append(m)
+            continue
+        if m["role"] != "tool":
+            add_notes(out, notes)
+            notes = []
+        out.append(m)
+    add_notes(out, notes)
+    return out
+
+
+def add_notes(messages, notes):
+    for note in notes:
+        text, last = f"<system-message>\n{note.get('content') or ''}\n</system-message>", messages[-1]
+        if last["role"] == "user" or (last["role"] == "tool" and not note.get("images")):
+            messages[-1] = last = {**last, "content": f"{last.get('content') or ''}\n\n{text}"}
+        else:
+            last = {"role": "user", "content": text}
+            messages.append(last)
+        if note.get("images"):
+            last["images"] = [*last.get("images", []), *note["images"]]
+
+
+def main(args):
+    if args == ["--list"]:
+        print("\n".join(sorted(m["name"] for m in call("/api/tags")["models"])))
+    elif len(args) == 2 and args[0] == "--about":
+        print(json.dumps(about(args[1])))
+    elif len(args) == 1 and not args[0].startswith("-"):
+        asked = json.load(sys.stdin)
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+    else:
+        sys.exit("Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list")
+
+
+try:
+    main(sys.argv[1:])
+except urllib.error.HTTPError as e:
+    stop(e)
+except OSError as e:
+    sys.exit(f"cannot reach Ollama at {URL}: {e}")

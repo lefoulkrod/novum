@@ -1,0 +1,68 @@
+from typing import Any
+
+from chat.chats import Chats
+from chat.model import Model, RefusedError
+from chat.plugins import Plugins
+
+from ._briefing import Briefing
+from ._shell import Notify, Shell
+from ._turn import Turn
+
+
+class Step:
+    """Asks the model for its next message, and does what it says."""
+
+    def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
+                 notify: Notify) -> None:
+        self._chats, self._model, self._shell, self._briefing, self._plugins, self._notify = chats, model, shell, briefing, plugins, notify
+
+    def take(self, cid: str, turn: Turn) -> None:
+        message, cut = self._ask(cid), False
+        self._chats.append(cid, message)
+        for call in message.get("tool_calls") or []:
+            args = call["function"].get("arguments") or {}
+            if turn.stop:
+                text = "[the user pressed stop, this was not run]"
+            elif cut:       # it may need the one before it to be done
+                text = "[not run, because the command before it is still running]"
+            elif call["function"]["name"] != "shell" or not isinstance(args.get("command"), str):
+                text = "[not run: the only tool is shell, with a command]"
+            else:
+                result, cut = self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
+                self._chats.append(cid, {**result, "tool_call_id": call.get("id")})
+                continue
+            self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"), "content": text})
+        self._run_plugins("after", cid)
+
+    def _run_plugins(self, name: str, cid: str) -> list[str]:
+        return self._plugins.run(name, cid, CHAT_FILE=str(self._chats.file(cid)), TOKENS_USED=str(self._chats.used(cid)),
+                                 TOKENS_LIMIT=str(self._model.limit()))
+
+    def _ask(self, cid: str) -> dict[str, Any]:
+        said = self._run_plugins("before", cid)     # first, because it may edit the chat
+        chat, briefing = self._chats.file(cid), self._briefing
+        core, full = briefing.core(chat), briefing.full(chat)
+        said += briefing.now()
+        history = self._chats.read(cid)
+        # What plugins say goes last, so that the model's cache of everything above it still works.
+        extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
+        try:
+            message = self._send(cid, [{"role": "system", "content": full}, *history, *extra])
+            briefing.last_step = None
+            return message
+        except RefusedError as e:
+            if full == core and not extra:
+                raise
+            # Something the agent made may be the cause. Without it, the agent can still work and repair it.
+            briefing.last_step = f"it only worked without your plugins and tool list, because with them the {e}"
+            note = f"Your plugins and tool list were left out of this step, because with them the {e}\nFind what is wrong and repair it."
+            try:
+                return self._send(cid, [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
+            except RefusedError:
+                briefing.last_step = None       # they were not the cause
+                raise
+
+    def _send(self, cid: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
+        message, cost = self._model.ask(messages, [self._shell.definition()])
+        self._chats.log_step(cid, cost)
+        return message

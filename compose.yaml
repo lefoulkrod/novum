@@ -8,16 +8,47 @@ services:
     environment:
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL: ${MODEL:-deepseek-v4.1-flash:cloud}
+      HTTPS_PROXY: http://proxy:8080            # it puts real keys in place of fake ones
+      https_proxy: http://proxy:8080
+      NO_PROXY: localhost,127.0.0.1,host.docker.internal
+      no_proxy: localhost,127.0.0.1,host.docker.internal
+      NODE_USE_ENV_PROXY: "1"                   # Node and Python do not look at these by themselves
+      NODE_EXTRA_CA_CERTS: /proxy/proxy.pem
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:${NOVUM_PORT:-4100}:4100"            # chat
       - "127.0.0.1:${NOVUM_APPS:-4101-4109}:4101-4109"  # apps the agent builds, and its views on the last one
     volumes:
-      - home:/root              # the agent's: chats, plugins, everything it makes
-      - ./core:/core:ro         # the harness: the agent can read it, not change it
+      - home:/root              # the agent's: its apps, tools and chats, everything it makes
+      - ./core:/core:ro         # the core, and the originals of what the agent can change
+      - python:/novum:ro        # the Python that novum runs on. Docker fills it from the image
+      - certificate:/proxy:ro   # what makes this computer trust the proxy
+    depends_on: [proxy]
     shm_size: 1gb
     mem_limit: 8g
     restart: unless-stopped
 
+  proxy:                        # holds the keys, out of the agent's reach
+    build: proxy
+    image: ${NOVUM_IMAGE:-novum}-proxy
+    container_name: ${NOVUM_NAME:-novum}-proxy
+    environment:
+      RETURN_URL: http://localhost:${NOVUM_SIGN_IN:-4110}/callback
+    ports:
+      - "127.0.0.1:${NOVUM_SIGN_IN:-4110}:4110"         # answers only while you sign in to a service
+    volumes:
+      - keys:/data
+      - certificate:/public
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    restart: unless-stopped
+
 volumes:
   home:
+  python:
+  keys:
+  certificate:

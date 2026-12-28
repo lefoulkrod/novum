@@ -7,7 +7,7 @@ used, limit = int(os.environ["TOKENS_USED"]), int(os.environ["TOKENS_LIMIT"])
 if used and limit:
     print(f"This chat uses {used:,} of {limit:,} tokens." + (" Make it smaller now." if used > limit * 0.8 else ""))
 
-chats = json.load(urllib.request.urlopen("http://127.0.0.1:4100/api/chats", timeout=5))
+chats = json.load(urllib.request.urlopen("http://127.0.0.1:4100/apps/Chat/api/chats", timeout=5))
 others = [c["title"] for c in chats if c["running"] and c["id"] != os.environ["CHAT_ID"]]
 if others:
     print(f"Other chats are working on this computer right now, and share its screen and files: {others}")

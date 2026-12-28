@@ -1,0 +1,13 @@
+# The tools for working on novum itself. ./dev uses it. The agent never sees it.
+FROM docker:29-cli AS docker
+FROM ghcr.io/astral-sh/uv:0.11-debian-slim AS uv
+
+FROM golang:1.27-trixie
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
+COPY --from=uv /usr/local/bin/uv /usr/local/bin/uv
+RUN GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@latest
+COPY pyproject.toml uv.lock /tools/
+RUN cd /tools && UV_PYTHON_INSTALL_DIR=/python UV_PROJECT_ENVIRONMENT=/venv uv sync -q --frozen
+RUN mkdir -m 777 /cache
+ENV PATH=/venv/bin:$PATH HOME=/cache GOCACHE=/cache/go GOMODCACHE=/cache/mod PYTHONDONTWRITEBYTECODE=1

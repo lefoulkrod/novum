@@ -1,6 +1,6 @@
 # /root/style.css: how everything looks
 
-The look is a list of tokens: named colors, sizes, corners, shadows and fonts. /core/novum.css has the whole list, with a note on each. The page, Chat and History use only those. To restyle, set tokens in a `:root` rule in this file. It works as soon as you save it, in the page and in every view that uses novum.js.
+The look is a list of tokens: named colors, sizes, corners, shadows and fonts. /core/novum.css has the whole list, with a note on each. The page and Chat use only those. To restyle, set tokens in a `:root` rule in this file. It works as soon as you save it, in the page and in every view that uses novum.js.
 
 ```bash
 cat > /root/style.css <<'EOF_STYLE'

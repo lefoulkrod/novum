@@ -1,0 +1,33 @@
+#!/bin/sh
+# Runs everything for this repo in containers. Only Docker is needed.
+#
+#   ./dev up            build and start novum, or bring it up to date
+#   ./dev down          stop it. It keeps what the agent made and your keys
+#   ./dev proxy ...     add, list or remove the keys that the proxy holds. ./dev proxy help says how
+#   ./dev check         check the rules in AGENTS.md
+#   ./dev test          check the rules, then test novum in throwaway containers
+#   ./dev format        format the Go code
+#   ./dev run ...       run any command with the tools for this repo
+set -e
+cd "$(dirname "$0")"
+
+# The folder has the same path inside, because Docker reads the paths in compose.yaml from the outside.
+# The tests start containers, so this one can control Docker. novum itself never can.
+tools() {
+  docker build -q -t novum-dev -f Dockerfile.dev . > /dev/null
+  docker run --rm -i --network host --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -v novum-dev:/cache -w "$PWD" novum-dev "$@"
+}
+
+command=${1:-help}
+[ $# -eq 0 ] || shift
+case $command in
+  up) docker compose up -d --build "$@" ;;
+  down) docker compose down ;;
+  proxy) if [ -t 0 ]; then t=-it; else t=-i; fi; docker exec $t "${NOVUM_NAME:-novum}-proxy" /proxy "$@" ;;
+  check) tools python3 check.py ;;
+  test) tools python3 test.py "$@" ;;
+  format) tools gofmt -w proxy ;;
+  run) tools "$@" ;;
+  *) sed -n '2,/^set -e/{/^set -e/d;s/^# \{0,1\}//;p}' "$0" ;;
+esac

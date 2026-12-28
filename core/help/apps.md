@@ -1,0 +1,83 @@
+# /root/apps: windows, and programs that keep running
+
+An app is a folder. It has views, which are windows on the user's page, or a program that keeps running, or both. Keep all it needs in its folder, so that it works in another novum when the folder is copied there. A name that starts with a dot is off.
+
+| In the folder | What it is |
+|---|---|
+| `index.html` | A view, with the name of the app |
+| `views/<name>.html` | More views. In the layout each is called `<app>/<name>`, and on its tab is its `<title>` |
+| `install` | An executable program that installs what the app needs. It runs before `start`. See tools.md |
+| `start` | An executable program that keeps running, also when the views are closed |
+| Other programs | A view runs one with `await novum.run("play", "jazz")` and gets what it prints. It ends when the view closes |
+| `data` | What the app saves. A view reads and changes the `.json` files in it with `novum.load` and `novum.save`, and you can too |
+
+A view opens by itself, and loads again by itself when you change its pages or the app's programs. A change in `data` does not do that.
+
+```bash
+mkdir -p /root/apps/Disk && cd /root/apps/Disk
+cat > start <<'EOF_START'
+#!/novum/bin/python3
+# Notes the free space every minute, and answers GET /space with all it noted.
+import http.server, json, os, shutil, socketserver, threading, time
+noted = []       # to keep something, write it in the folder data. It is there already
+class Answer(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = json.dumps(noted).encode()
+        self.send_response(200 if self.path == "/space" else 404)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(data)
+    def address_string(self): return "novum"        # a socket file has no address
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): daemon_threads = True
+threading.Thread(target=Server(os.environ["NOVUM_SOCKET"], Answer).serve_forever, daemon=True).start()
+while True:
+    noted.append({"time": time.time(), "free": shutil.disk_usage("/root").free})
+    time.sleep(60)
+EOF_START
+chmod +x start
+cat > index.html <<'EOF_PAGE'
+<!doctype html>
+<meta charset="utf-8">
+<link rel="stylesheet" href="/novum.css">
+<body style="padding: 16px">
+<p>Free space: <b id="space"></b></p>
+<label><input type="checkbox" id="done"> I cleaned up</label>
+<script src="/novum.js"></script>
+<script>
+const space = document.querySelector("#space"), done = document.querySelector("#done");
+novum.follow(() => novum.api("space"), all => space.textContent = Math.round(all.at(-1).free / 1e9) + " GB");
+novum.watch("state.json", value => done.checked = value?.done ?? false);
+done.onchange = () => novum.save("state.json", { done: done.checked });
+</script>
+EOF_PAGE
+```
+
+## The program called start
+
+- It runs as soon as it is there, and again when it changes or fails. If it ends with exit code 0, it is done. What it prints is in /run/novum/<app>.log.
+- Only a change of the file `start` itself starts it again. After you change another file that it uses, run `touch start`.
+- To have an API, answer HTTP on the socket file in $NOVUM_SOCKET. You need no port. Novum passes on /apps/<app>/api/<path> as /<path>, and an answer can come in parts. In a view use `novum.api("<path>")`. From the shell, or from another app, use http://localhost:4100/apps/<app>/api/<path>. WebSockets are not passed on.
+- If the app has an `install`, `start` waits until that is done. An app that runs already goes on meanwhile, and starts again after it.
+
+## Views
+
+- /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
+- /novum.css gives a view the look of the page.
+- To check a view, open http://localhost:4109/apps/Disk/ in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
+- A program that insists on a port of its own can listen on 0.0.0.0, on a port from 4101 to 4108. Its view is a file called url in the app's folder, which holds http://localhost:<port>. Touch the file to load it again.
+
+## Chat
+
+Chat came with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. Change it where it is, in /root/apps/Chat. Its views load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
+
+    NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /root/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
+
+Then run `touch /root/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
+
+`original restore Chat` puts the original back. Your version goes to /root/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
+
+Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. What a plugin needs is better in the `install` of a tool.
+
+A program can wake you with a message: `curl -H 'Content-Type: application/json' -d '{"text": "It is 8 AM"}' http://localhost:4100/apps/Chat/api/chats/<id>`. A new id starts a new chat.
+
+If you build another agent, put /core/help/start-here.md at the start of its instructions. It says what novum is.

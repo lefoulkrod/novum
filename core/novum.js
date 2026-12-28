@@ -1,18 +1,25 @@
-// For views: <script src="/novum.js"></script>. The core's own views, Chat and History, use only this too. You can do without it:
-// it only calls the addresses below, and gets a message {novum: 1, open: "<chat id>", tokens: "<the tokens that /root/style.css sets>"}
-// from the page when the user opens a chat or the style changes.
+// For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
+// and gets a message {novum: 1, tokens: "<the tokens that /root/style.css sets>", shared: {<what views told each other>}} from the page.
 const novum = (() => {
   const alone = parent === window;                    // opened by itself, not inside the page
-  let open = alone ? location.hash.slice(1) || null : null;   // the chat the user has open: "" is a new one, null is not known yet
+  const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
+  let shared = null;                                  // not known yet
   const looks = [];
   const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /root/style.css sets, as in the page
-  const at = file => location.pathname.split("/").slice(0, 2).join("/") + "/" + encodeURIComponent(file);
+  const at = (file, folder = "") => `/apps/${encodeURIComponent(app)}/${folder}${encodeURIComponent(file)}`;
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
-  const get = path => fetch(path).then(check).then(r => r.json());
   const post = (path, value) => fetch(path, json(value)).then(check);
-  const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
   const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
+
+  // An error in the view is written down, so that the agent is told. It is forgotten when the view loads again, or when its files change.
+  const view = /\/views\/([^/]+)\.html$/.test(location.pathname) ? `${app}/${decodeURIComponent(RegExp.$1)}` : app;
+  let wrong = false, reports = Promise.resolve();
+  const report = problem => { reports = reports.then(() => post("/api/problems", { view, problem })).catch(() => {}); };      // one after the other
+  const failed = text => { if (text && !wrong && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame
+  report(null);
+  addEventListener("error", e => failed(e.message ? `${e.message} (${e.filename.split("/").pop()}:${e.lineno})` : /^(SCRIPT|LINK)$/.test(e.target.tagName) ? `${e.target.src || e.target.href} did not load` : ""), true);
+  addEventListener("unhandledrejection", e => failed(String(e.reason?.stack ?? e.reason)));
 
   function follow(read, use) {                        // use(value) now, and each time it changes
     let last, timer, turn = 0;
@@ -32,8 +39,8 @@ const novum = (() => {
   addEventListener("message", e => {
     if (alone || e.source !== parent || e.data?.novum !== 1) return;
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
-    if (e.data.open === open) return;
-    open = e.data.open;
+    if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
+    shared = e.data.shared;
     looks.forEach(look => look());
   });
   // The page's keys work inside a view too: Control and K for its launcher, or Command and K on a Mac. And for its windows Alt and Shift,
@@ -48,17 +55,16 @@ const novum = (() => {
   });
   tell({ hello: 1 });
 
-  const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
   const api = {
-    // Data. These are JSON files in the view's own folder, which the agent can read and change too.
+    // Data. These are JSON files in the folder data of the app, which the agent can read and change too.
     load: async file => {                             // the value in items.json, or null if there is no such file
-      const r = await fetch(at(file));
+      const r = await fetch(at(file, "data/"));
       return r.status === 404 ? null : check(r).json();
     },
-    save: async (file, value) => void await post(at(file), value ?? null),
+    save: async (file, value) => void await post(at(file, "data/"), value ?? null),
     watch: (file, use) => follow(() => api.load(file), use),      // calls use(value) now, and each time the file changes
 
-    // Programs. They are executable files in the view's own folder, or tools in /root/tools, in any language. They run in the view's folder.
+    // Programs. They are executable files in the app's own folder, or tools in /root/tools, in any language. They run in the app's folder.
     // const text = await novum.run("forecast", "Denver")          gives what it prints. If it fails, this throws an error with code and output.
     // const job = novum.run("build", line => show(line))          calls show with each line it prints, while it runs. await job for the end.
     // job.stop() ends the program, and so does closing the view. Keep to a few at once: a browser allows all views together 6 requests at a time.
@@ -90,36 +96,19 @@ const novum = (() => {
       return job;
     },
 
-    // Chats
-    chats: use => follow(async () =>                  // calls use([{id, title, running, open, side}, ...]) now, and at each change
-      (await get("/api/chats")).map(c => ({ ...c, open: c.id === open, side: sideOf(c.id) })), use),     // side: the chat that a side chat belongs to
-    chat: (use, other) => (other || tell({ follows: 1 })) && follow(async () => {     // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
-      if (alone) open ??= (await get("/api/chats")).find(c => !sideOf(c.id))?.id ?? "";
-      const id = other ? other() : open;              // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
-      return id ? { id, ...await get("/api/chats/" + id) } : id === "" ? none : undefined;
-    }, use),
-    send: async (text, chat = open) => {              // sends the agent a message from the user, in the open chat, in "new" or in a chat's id
-      const id = chat && chat !== "new" ? chat
-        : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
-      await post("/api/chats/" + id, { text });
-      if (id !== chat) api.open(id); else looks.forEach(look => look());
-    },
-    side: async (text, chat = open) => {              // asks something apart from a chat: starts a side chat, a copy of it that goes its own way, and gives its id.
-      const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the one with "side" are its own. The chat it came from does not change.
-      await post("/api/chats/" + id, { text, from: chat });
-      looks.forEach(look => look());
-      return id;
-    },
-    picture: (message, number, chat = open) =>        // the address of a picture: which message in the chat, and which of its images
-      `/api/chats/${chat}/pictures/${message}/${number}`,
-    stop: async (chat = open) => void await post(`/api/chats/${chat}/stop`, {}),   // stops the agent in that chat
-    open: chat => {                                   // shows a chat, in the view that uses novum.chat. "" is a new, empty one
-      open = chat;
-      tell({ open });
-      looks.forEach(look => look());
-    },
+    // The API of an app: what its program called start answers. You can also use fetch, at /apps/<app>/api/<path>.
+    // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer.
+    api: (path, value, other = app) => fetch(api.address(path, other), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
+    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, or to use fetch
+    follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
+
+    // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.
+    share: (key, value) => { shared = { ...shared, [key]: value }; tell({ share: key, value }); looks.forEach(look => look()); },
+    shared: key => shared ? shared[key] ?? null : undefined,      // null if nobody shared it, undefined if that is not known yet. novum.follow looks again at once when something is shared
 
     // The page
+    alone,                                            // if this view is opened by itself, not inside the page
+    view,                                             // the name of this view in the layout
     show: view => tell({ show: view }),               // opens a view, or brings it to the front
   };
   return api;

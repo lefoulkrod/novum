@@ -1,51 +1,93 @@
-"""The core of novum: a loop that gives a model a shell, and a page. The agent cannot change it, but it can add tools,
-views, startup programs and plugins, which are files in /root. None of them can break the loop.
+"""The core of novum. It serves a page with windows, runs the agent's apps, and can start again with only the originals. The agent cannot change
+it. Everything else is an app or a tool, also the chat and the agent itself. The originals of those are in originals/. The agent runs and edits a copy.
 
 This file reads the settings and connects the packages in novum/. They read no settings themselves."""
+import hashlib
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 CORE, HOME, RUN = Path(__file__).resolve().parent, Path("/root"), Path("/run/novum")
 sys.path.insert(0, str(CORE))
 
-from novum.agent import Agent, Briefing, Shell
-from novum.chats import Chats
-from novum.extensions import Plugins, Startup, Tools
-from novum.model import Model
+from novum.apps import Apps, Installs, Runner, Tools
+from novum.layout import Layout
+from novum.originals import Originals
+from novum.problems import Problems
 from novum.programs import Programs
-from novum.views import Layout, Views
+from novum.recovery import Recovery
 from novum.web import Site, page_server, views_server
 
-CHATS, OUTPUT, TOOLS = HOME / "chats", HOME / "output", HOME / "tools"
-VIEWS, STARTUP, PLUGINS = HOME / "views", HOME / "startup", HOME / "plugins"
+APPS, TOOLS, ORIGINALS = HOME / "apps", HOME / "tools", CORE / "originals"
+COMMANDS = RUN / "tools"        # the tools that are a folder. The shell knows this place too
+ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
-def make_folders() -> None:
-    for d in (CHATS, OUTPUT, TOOLS, VIEWS, STARTUP, PLUGINS, RUN):
-        d.mkdir(parents=True, exist_ok=True)
+def make_folder(folder: Path, problems: Problems) -> None:
+    """A file with that name is moved aside, so that it cannot stop novum."""
+    if folder.exists() and not folder.is_dir():
+        aside = folder.with_name(f"{folder.name}.{int(time.time())}")
+        folder.rename(aside)
+        problems.set(str(folder), f"it was a file and must be a folder, so it was moved to {aside}")
+    folder.mkdir(parents=True, exist_ok=True)
+
+
+def release() -> str:
+    """Another one when the core is of another version. A page that is still open then loads again."""
+    files = [*CORE.glob("*.*"), *(CORE / "novum").rglob("*.py")]
+    return hashlib.sha256(b"".join(f.read_bytes() for f in sorted(files) if f.is_file())).hexdigest()[:16]
 
 
 def main() -> None:
-    make_folders()
-    programs = Programs({**os.environ, "PATH": f"{TOOLS}:{os.environ['PATH']}"})
-    chats = Chats(CHATS, HOME / "steps.jsonl")
-    plugins = Plugins(PLUGINS, RUN, programs)
-    startup = Startup(STARTUP, HOME, RUN, programs)
-    views = Views(VIEWS, CORE / "views", TOOLS)
-    layout = Layout(HOME / "layout.json", HOME / "style.css", views)
-    briefing = Briefing(CORE / "prompt.md", Tools(TOOLS), plugins, startup, views, layout)
-    agent = Agent(chats, Model(os.environ["OLLAMA_URL"], os.environ["MODEL"]), Shell(HOME, OUTPUT, [TOOLS, CORE / "bin"], programs),
-                  briefing, plugins, programs, make_folders)
-    site = Site(CORE, chats, agent, views, layout, programs)
+    RUN.mkdir(parents=True, exist_ok=True)
+    problems = Problems(RUN / "problems.json")
+    # A moment later, so that whoever asked for it still gets an answer
+    recovery = Recovery(HOME / "recovery", HOME, problems, lambda: threading.Timer(1, os._exit, [ASKED]).start())
+    normal = recovery.why is None
+    originals = Originals(ORIGINALS, HOME, HOME / ".originals.json", HOME / "replaced")
+    if normal:
+        for folder in (APPS, TOOLS):
+            make_folder(folder, problems)
+        for name, wrong in originals.update().items():
+            problems.set(f"the original of {name}", wrong)
+        path, env, tools = [TOOLS, COMMANDS, CORE / "tools"], {}, Tools(TOOLS, COMMANDS)
+        apps = Apps(APPS, tools, ORIGINALS / "apps")
+    else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed
+        path, env = [CORE / "tools", ORIGINALS / "tools", COMMANDS], {"NOVUM_RECOVERY": "user" if recovery.by_user else "repair"}
+        tools = Tools(ORIGINALS / "tools", COMMANDS)
+        apps = Apps(ORIGINALS / "apps", tools, ORIGINALS / "apps", RUN / "recovery" / recovery.id)
+    programs = Programs({**os.environ, "PATH": ":".join([*map(str, path), os.environ["PATH"]]), **env})
+    installs = Installs(apps, tools, RUN / "install", programs, problems)
+    runner = Runner(apps, installs, RUN, programs, problems)
+    place = HOME if normal else RUN         # in recovery mode the layout and the style are the first ones too
+    if not normal:
+        (RUN / "layout.json").unlink(missing_ok=True)
+    layout = Layout(place / "layout.json", place / "style.css", CORE / "layout.json", apps)
+    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, recovery)
 
-    layout.create()
+    def look() -> None:
+        site.look()
+        try:
+            tools.make_commands()
+            installs.look()
+            problems.set("install", None)
+        except OSError as e:
+            problems.set("install", f"tools that are a folder, and what apps and tools need, cannot be set up. {e}")
+        if normal:
+            for name, newer in originals.problems().items():
+                problems.set(f"new version of {name}", newer)
+
+    try:
+        layout.create()
+    except OSError as e:
+        problems.set(str(layout.file), str(e))
+    look()
     page = page_server(4100, site)
     threading.Thread(target=views_server(4109, site).serve_forever, daemon=True).start()
-    threading.Thread(target=startup.run, daemon=True).start()
-    agent.resume()
-    print("chat is on port 4100", flush=True)
+    threading.Thread(target=runner.keep_running, args=(look,), daemon=True).start()
+    print("novum is on port 4100" + ("" if normal else ", in recovery mode"), flush=True)
     page.serve_forever()
 
 

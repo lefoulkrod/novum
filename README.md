@@ -1,50 +1,78 @@
 # novum
 
-A bare minimum harness for an AI agent. The agent gets its own Linux computer and one tool: a shell. It builds the rest of its harness itself.
+An AI agent with its own Linux computer. It has the barest minimum of a core, and a chat that is ready to use. The agent can change everything around the core, so it builds the harness you want from there.
 
-## The idea
-
-- The agent decides. The core has only the guardrails it needs, and leaves every other choice to the agent.
-- The agent builds its own harness. It starts with no browser, no memory system and no sub agents. When it needs something, it makes it, and has it from then on.
-- Everything is a program or a file. A tool is a program. A window on the page is a folder with a page and programs. A conversation is a text file. The agent can use any language, and everything Linux already has.
-
-The main guardrails are these. The agent cannot change the core. When something it made breaks, the agent is told, and it can still work and repair it. You can always bring the first page back with Reset.
+- **Everything is a program.** Tools, plugins and the agent loop are programs, in any language.
+- **Everything can be changed.** The agent can change anything outside a small core, also the chat and its own loop.
+- **It corrects itself.** When the agent breaks something, it is told, and repairs it.
+- **There is always a way back.** Recovery mode runs the originals, which the agent cannot touch.
 
 ## Start it
 
-You need Docker, and [Ollama](https://ollama.com) signed in and listening on all addresses (`OLLAMA_HOST=0.0.0.0`).
+You need Docker, and a model: [Ollama](https://ollama.com) signed in and listening on all addresses (`OLLAMA_HOST=0.0.0.0`), or a key for [Anthropic](#models).
 
 ```bash
-docker compose up -d --build
+./dev up
 ```
 
 Open http://localhost:4100 and ask for something. Try "make me a shopping list I can see next to this chat".
 
-## What it can add
+The agent can reach the internet, your local network and your Ollama. Keep that in mind.
 
-| Folder | What it holds |
+## How it fits together
+
+Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls to, so apps need no ports.
+
+| | |
 |---|---|
-| `/root/tools` | Commands it wrote for itself |
-| `/root/views` | What you see on the page. Each view is a folder with its page, programs and data |
-| `/root/startup` | Programs that keep running |
-| `/root/plugins` | Changes to how it works at each step |
+| `/root/tools` | Tools. Novum comes with `look`, which shows the agent a picture, and one for each service that has models |
+| `/root/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
+| `/core` | The core: the launcher, the part that runs apps, the web server, the window system, the shell and recovery mode. The agent can read it but not change it |
 
-The core itself is in `core/`.
+Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 
-## The page
+An app or a tool that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
 
-Everything on the page is a view, including the chat. Views load again by themselves when the agent changes them.
+Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
 
-- Open: the search box on top finds views and actions. Type a part of a name and press Enter. Ctrl K opens it from anywhere, or Command K on a Mac.
-- Move: drag a tab, or the strip beside the tabs for all of them. Spots appear where it can dock: around the middle of a view, and at the four sides of the page. An outline shows exactly where it will land. Dropped anywhere else, it floats as a window. Dropped on other tabs, it joins them.
-- Windows: a window pushed against the left or right side of the page takes that half, or a quarter near a corner. It stops against the sides and against other windows, unless Alt is held. It can be minimized to a button in the bar on top. Tile the windows puts them side by side.
-- Resize: drag the lines between views, or the sides of a window. Double click a line to make both sides the same size.
-- Menus: right click a tab, a strip, a line or the empty page. Double click a strip to fill the page, and Escape to go back. A middle click on a tab closes it. A closed view opens again where it was.
-- Keys, with Alt and Shift held, or Control and Option on a Mac: the arrows move the view to a side, a half or a corner, up fills the page, down goes back or minimizes. W closes, F floats or docks, T tiles.
+## Models
 
-The chat shows one turn at a time: what you asked, what the agent did, and what it answered. The turns before are under Earlier. Select words in the chat to ask about them in a side question. It is answered beside the chat, and the chat goes on as it was.
+Pick the model under the box you type in. It answers in every chat from then on. The first one is Ollama's `$MODEL`.
 
-The agent can move views, restyle the page in `/root/style.css`, and even replace the chat with its own. The look is a list of named values at the top of `core/novum.css`, such as `--color-accent` and `--radius-md`. The page, the chat and the history use only those, so changing one changes it everywhere. Tokens set in a `:root` rule in `/root/style.css` also reach every view. Reset, in the search box, brings the first layout and look back, and deletes nothing. For ten seconds after it, the bar on top has a button that undoes it. If a view hangs the page or you cannot find Reset, open http://localhost:4100/?reset.
+For Claude, save your key in the proxy. It works right after that:
+
+```bash
+./dev proxy add --header X-Api-Key anthropic api.anthropic.com
+```
+
+Each service is one program, such as `model-ollama` and `model-anthropic`. They all take the same conversation and give the same answer, so the chat does not know which one it talks to. To use another service, ask the agent to write a program for it. It shows up in the picker. The format is in [core/help/models.md](core/help/models.md).
+
+## When something breaks
+
+Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs the original Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there, so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
+
+## Keys
+
+The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
+
+```bash
+./dev proxy add github api.github.com github.com uploads.github.com
+```
+
+It asks for the key, and the agent can use it right away. It sees what there is with the command `keys`.
+
+For a service where you sign in, make an app there first, with `http://localhost:4110/callback` as its return address. This is for Gmail:
+
+```bash
+./dev proxy login --auth "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent" --token https://oauth2.googleapis.com/token --scope https://www.googleapis.com/auth/gmail.readonly gmail gmail.googleapis.com
+```
+
+The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, and `./dev proxy remove NAME` forgets one.
+
+- A key goes only to the hosts you named, and only in the part of a request that logs in.
+- The proxy opens only the traffic to those hosts. It passes everything else on unopened.
+- The agent, and every program it runs, can do all that a key allows. Use keys with few rights.
+- If a service sends the key back in an answer, the agent sees it.
 
 ## Commands
 
@@ -52,8 +80,7 @@ The agent can move views, restyle the page in `/root/style.css`, and even replac
 |---|---|
 | Restart, keep everything | `docker restart novum` |
 | Look inside | `docker exec -it novum bash` |
-| Start over, delete everything it made | `docker compose down -v` |
-| Run the tests | `python3 test.py` |
-| Check the rules in AGENTS.md | `uv run check.py` |
-
-The agent can reach the internet, your local network and your Ollama. Keep that in mind.
+| Start over, delete everything it made and your keys | `docker compose down -v` |
+| Run the tests | `./dev test` |
+| Check the rules in AGENTS.md | `./dev check` |
+| All other commands | `./dev help` |
