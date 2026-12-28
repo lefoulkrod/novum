@@ -62,19 +62,15 @@ class Apps:
 def _views(app: App) -> list[dict[str, Any]]:
     pages = [p for p in sorted((app.folder / "views").glob("[!.]*.html")) if p.is_file()]
     found = [_view(app, f"{app.name}/{p.stem}", f"views/{p.name}", title=_title(p), changed=_changed(app.folder, [o for o in pages if o != p])) for p in pages]
-    if (app.folder / "url").is_file():
-        url = (app.folder / "url").read_text(errors="replace").strip()
-        wrong = None if re.match(r"https?://\S+$", url) else "the file url must hold one address that starts with http"
-        found.append(_view(app, app.name, "", url=url, problem=wrong, changed=_changed(app.folder, pages)))
-    elif (app.folder / "index.html").is_file():
+    if (app.folder / "index.html").is_file():
         found.append(_view(app, app.name, "", changed=_changed(app.folder, pages)))
     elif not pages and not (app.folder / "start").exists():
         found.append(_view(app, app.name, "", problem="it needs an index.html, a folder called views with pages in it, or a program called start"))
     return found
 
 
-def _view(app: App, name: str, page: str, title: str | None = None, url: str | None = None, problem: str | None = None, changed: str = "0") -> dict[str, Any]:
-    return {"name": name, "app": app.name, "page": page, "title": title or name, "own": app.own, "url": url, "problem": problem, "changed": changed}
+def _view(app: App, name: str, page: str, title: str | None = None, problem: str | None = None, changed: str = "0") -> dict[str, Any]:
+    return {"name": name, "app": app.name, "page": page, "title": title or name, "own": app.own, "problem": problem, "changed": changed}
 
 
 def _title(page: Path) -> str | None:
@@ -93,7 +89,7 @@ def _changed(folder: Path, others: list[Path]) -> str:
             if f[0] != "." and Path(at, f) not in others:
                 try:
                     info = os.stat(os.path.join(at, f))
-                    if f == "url" or info.st_mode & 0o111 or f.endswith((".html", ".js", ".mjs", ".css", ".py", ".sh")):
+                    if info.st_mode & 0o111 or f.endswith((".html", ".js", ".mjs", ".css", ".py", ".sh")):
                         last = max(last, info.st_mtime_ns)
                 except OSError:
                     pass

@@ -64,7 +64,7 @@ EOF_PAGE
 - /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
 - /novum.css gives a view the look of the page.
 - To check a view, open http://localhost:4109/apps/Disk/ in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
-- A program that insists on a port of its own can listen on 0.0.0.0, on a port from 4101 to 4108. Its view is a file called url in the app's folder, which holds http://localhost:<port>. Touch the file to load it again.
+- A view cannot open a port of this computer, because the user's browser is on another one. Everything goes through the app's API.
 
 ## Chat
 

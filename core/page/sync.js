@@ -56,9 +56,9 @@ async function refresh() {
     first = now.first;
     mode(now.recovery);
     $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: only the originals run" : lost);
-    const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
+    const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
-    let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
+    let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     if (now.layout && now.version !== version) { layout = understand(now.layout); version = now.version; changed = true; }
     if (!layout) { layout = understand(first); changed = true; }
     if (!now.layout) version = now.version;

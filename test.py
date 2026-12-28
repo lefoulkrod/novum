@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 NAME, PORT, VIEWS = "novum-test", 4150, 4159
-ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
+ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS),
        "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10)}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
 # A command can be [command, wait, why], and {"together": [...]} is several in one step.
@@ -472,13 +472,13 @@ def test_refused():
 
 def test_views():
     check("a new agent starts with a copy of what novum comes with", {"Chat", "look", "model-ollama", ".originals.json"} <= {*blank} and "changed" not in inside("/core/tools/original").partition("Chat")[0], blank)
-    inside('''cd /root/apps; mkdir -p "To do" live wrong empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/index.html"; mkdir "To do/data"; echo '{"a": 1}' > "To do/data/items.json"
-echo http://localhost:4151 > live/url; echo 'javascript:alert(1)' > wrong/url; echo secret > /root/apps/secret.json''')
+    inside('''cd /root/apps; mkdir -p "To do" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/index.html"; mkdir "To do/data"; echo '{"a": 1}' > "To do/data/items.json"
+echo secret > /root/apps/secret.json''')
     def listed():
         return json.loads(web("/api/views")[1])
     found = {v["name"]: v for v in listed()["views"] if v["app"] != "Chat"}
-    check("views are listed", found["To do"]["url"] is None and found["live"]["url"] == "http://localhost:4151", found)
-    check("broken views are reported", found["wrong"]["problem"] and found["empty"]["problem"] and until(lambda: "url must hold" in problems().get("apps/wrong", "") and "it needs" in problems().get("apps/empty", "")), found)
+    check("views are listed", found["To do"]["page"] == "" and not found["To do"]["problem"], found)
+    check("an app with nothing in it is reported", found["empty"]["problem"] and until(lambda: "it needs" in problems().get("apps/empty", "")), found)
     check("an app can have more views, with titles of their own", {n: (v["title"], v["page"]) for n, v in found.items() if v["app"] == "two"} == {"two/a": ("First & best", "views/a.html"), "two/b": ("two/b", "views/b.html")}, found)
     path = "/apps/To%20do/"
     check("a view is served on its own port", "hello" in web(path, port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web(path)[0] == 404)
