@@ -1,7 +1,7 @@
 """Does the agent get faster at a kind of job once it has done one like it? Runs three blank agents side by side.
 
-  python3 compare.py        run it
-  python3 compare.py clean  delete the test containers and their data
+  ./dev run python3 compare.py        run it
+  ./dev run python3 compare.py clean  delete the test containers and their data
 """
 import json
 import os
@@ -25,7 +25,7 @@ LIMIT = 600
 
 
 def compose(name, port, *args):
-    env = {**os.environ, "NOVUM_NAME": name, "NOVUM_PORT": str(port), "NOVUM_APPS": f"{port + 1}-{port + 9}"}
+    env = {**os.environ, "NOVUM_NAME": name, "NOVUM_PORT": str(port), "NOVUM_APPS": f"{port + 1}-{port + 9}", "NOVUM_SIGN_IN": str(port + 100)}
     subprocess.run(["docker", "compose", "-f", "compose.yaml", "-p", name, *args], env=env, check=True, capture_output=True)
 
 

@@ -15,7 +15,7 @@ The main guardrails are these. The agent cannot change the core. When something 
 You need Docker, and [Ollama](https://ollama.com) signed in and listening on all addresses (`OLLAMA_HOST=0.0.0.0`).
 
 ```bash
-docker compose up -d --build
+./dev up
 ```
 
 Open http://localhost:4100 and ask for something. Try "make me a shopping list I can see next to this chat".
@@ -30,6 +30,29 @@ Open http://localhost:4100 and ask for something. Try "make me a shopping list I
 | `/root/plugins` | Changes to how it works at each step |
 
 The core itself is in `core/`.
+
+## Keys
+
+The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
+
+```bash
+./dev proxy add github api.github.com github.com uploads.github.com
+```
+
+It asks for the key and gives you the fake token. Tell the agent about it in the chat, such as "use this token for GitHub: novum-github-…".
+
+For a service where you sign in, make an app there first, with `http://localhost:4110/callback` as its return address. This is for Gmail:
+
+```bash
+./dev proxy login --auth "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent" --token https://oauth2.googleapis.com/token --scope https://www.googleapis.com/auth/gmail.readonly gmail gmail.googleapis.com
+```
+
+The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, and `./dev proxy remove NAME` forgets one.
+
+- A key goes only to the hosts you named, and only in the part of a request that logs in.
+- The proxy opens only the traffic to those hosts. It passes everything else on unopened.
+- The agent can do all that a key allows. Use keys with few rights.
+- If a service sends the key back in an answer, the agent sees it.
 
 ## The page
 
@@ -52,8 +75,9 @@ The agent can move views, restyle the page in `/root/style.css`, and even replac
 |---|---|
 | Restart, keep everything | `docker restart novum` |
 | Look inside | `docker exec -it novum bash` |
-| Start over, delete everything it made | `docker compose down -v` |
-| Run the tests | `python3 test.py` |
-| Check the rules in AGENTS.md | `uv run check.py` |
+| Start over, delete everything it made and your keys | `docker compose down -v` |
+| Run the tests | `./dev test` |
+| Check the rules in AGENTS.md | `./dev check` |
+| All other commands | `./dev help` |
 
 The agent can reach the internet, your local network and your Ollama. Keep that in mind.

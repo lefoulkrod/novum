@@ -1,0 +1,4 @@
+*
+!proxy
+!pyproject.toml
+!uv.lock

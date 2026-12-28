@@ -1,21 +1,24 @@
 """Tests the core in a throwaway container, with a fake model that runs the commands it is sent.
 
-  python3 test.py
+  ./dev test
 """
+import base64
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 NAME, PORT, VIEWS = "novum-test", 4150, 4159
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_APPS": f"{PORT + 1}-{PORT + 9}",
-       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake"}
+       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10)}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
 # A command can be [command, wait, why], and {"together": [...]} is several in one step.
 FAKE = r'''
@@ -42,6 +45,53 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", 9999), H).serve_forever()
 '''
+# A service on the internet, with a site that is not the agent's friend beside it. It writes down all it is sent.
+# To sign in, the code is the challenge from the link, so that only the program that made the link can use it.
+SERVICE = r'''
+import base64, hashlib, json, ssl, subprocess, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
+subprocess.run("""cd /service && openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=test \\
+  -addext subjectAltName=DNS:api.test,DNS:other.test && cp cert.pem trusted.pem && cat /etc/ssl/certs/ca-certificates.crt >> trusted.pem
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout wrong-key.pem -out wrong.pem -days 2 -subj /CN=wrong -addext subjectAltName=DNS:wrong.test""", shell=True, check=True, capture_output=True)
+refresh, given = ["first"], [0]
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def answer(self):
+        body = self.rfile.read(int(self.headers["Content-Length"] or 0)).decode()
+        with open("/service/requests.jsonl", "a") as f: f.write(json.dumps({"line": self.requestline, "headers": dict(self.headers), "body": body}) + "\n")
+        out, status, more = b"hello", 200, {}
+        if self.path == "/token":
+            form = {k: v[0] for k, v in parse_qs(body).items()}
+            made = base64.urlsafe_b64encode(hashlib.sha256(form.get("code_verifier", "").encode()).digest()).decode().rstrip("=")
+            if form.get("client_secret") != "app-secret" or (form["code"] != made if form["grant_type"] == "authorization_code" else form["refresh_token"] != refresh[0]):
+                out, status = b'{"error": "invalid_grant"}', 400
+            else:
+                time.sleep(0.3); given[0] += 1; refresh[0] = f"real-refresh-{given[0]}"
+                out = json.dumps({"access_token": f"real-access-{given[0]}", "refresh_token": refresh[0], "expires_in": 60 if given[0] == 1 else 3600}).encode()
+        elif self.path == "/moved": out, status, more = b"", 302, {"Location": "https://other.test/stolen"}
+        elif self.path == "/slow":
+            self.send_response(200); self.send_header("Content-Length", "10"); self.end_headers()
+            self.wfile.write(b"first"); self.wfile.flush(); time.sleep(3); self.wfile.write(b"later"); return
+        self.send_response(status); self.send_header("Content-Length", str(len(out)))
+        for k, v in more.items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(out)
+    do_GET = do_POST = do_TRACE = answer
+    def log_message(self, *a): pass
+def serve(port, name):
+    s = ThreadingHTTPServer(("0.0.0.0", port), H); s.daemon_threads = True
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(f"/service/{name}.pem", "/service/key.pem" if name == "cert" else "/service/wrong-key.pem")
+    s.socket = c.wrap_socket(s.socket, server_side=True); return s
+import threading
+threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
+serve(443, "cert").serve_forever()
+'''
+MORE = {"services": {
+    "service": {"image": ENV.get("NOVUM_IMAGE", "novum"), "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
+                "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
+                "healthcheck": {"test": ["CMD", "curl", "-sk", "https://127.0.0.1/"], "interval": "1s", "retries": 30}},
+    "proxy": {"environment": {"SSL_CERT_FILE": "/service/trusted.pem"}, "volumes": ["service:/service:ro"], "depends_on": {"service": {"condition": "service_healthy"}}}},
+    "volumes": {"service": {}}}
 failed: list[str] = []
 
 
@@ -52,7 +102,10 @@ def check(what, ok, detail=""):
 
 
 def compose(*args):
-    subprocess.run(["docker", "compose", "-f", "compose.yaml", "-p", NAME, *args], env=ENV, check=True, capture_output=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".json") as more:
+        json.dump(MORE, more)
+        more.flush()
+        subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", more.name, "-p", NAME, *args], env=ENV, check=True, capture_output=True)
 
 
 def inside(script, code="bash"):
@@ -462,11 +515,117 @@ def test_restart():
     check("one copy of each startup program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
 
 
+def proxy(*args, answers=""):
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-proxy", "/proxy", *args], input=answers, capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def fake_token(text):
+    return (re.findall(r"^\s*(novum-\S+)$", text, re.M) or ["none"])[-1]
+
+
+def received(path):
+    """What the service was sent."""
+    text = subprocess.run(["docker", "exec", f"{NAME}-service", "cat", "/service/requests.jsonl"], capture_output=True, text=True).stdout
+    return [r for r in map(json.loads, text.splitlines()) if f" {path} " in r["line"]]
+
+
+def test_proxy():
+    said = proxy("add", "one", "api.test", answers="real-key-1\n")
+    fake = fake_token(said)
+    check("a saved key gives a fake token", fake.startswith("novum-one-") and "real-key" not in said, said)
+    other = fake_token(proxy("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
+    out = inside(f"""
+        curl -sS -H 'Authorization: Bearer {fake}' https://api.test/bearer
+        curl -sS -H 'Authorization: token {fake}' https://api.test/word
+        curl -sS -u 'x-access-token:{fake}' https://api.test/basic
+        curl -sS -H 'X-Api-Key: {other}' https://api.test/header
+        curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
+        curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
+        curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
+        curl -sS -H 'Authorization: Bearer mine' https://api.test/own
+        curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
+        python3 -c "import urllib.request as u; print(u.urlopen(u.Request('https://api.test/python', headers={{'Authorization': 'Bearer {fake}'}})).read())"
+    """)
+    sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python")}
+    check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
+                                                    "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"]}, (sent, out))
+    basic = received("/basic")
+    check("also as the password of a login", basic and base64.b64decode(basic[0]["headers"]["Authorization"][6:]) == b"x-access-token:real-key-1", basic)
+    rest = [r for r in received(f"/elsewhere?a={fake}&b=1;2")]
+    check("a fake token in any other place stays fake", len(rest) == 1 and "real-key" not in json.dumps(rest) and json.dumps(rest).count(fake) == 5, rest)
+    check("traffic to another site is not opened", "certificate" in inside("curl -sS https://other.test/unopened 2>&1"))      # it shows its own, which nobody trusts
+    away = received("/other") + received("/stolen")
+    check("another site never gets a real key", len(away) == 2 and "real-key" not in json.dumps(away), away)
+
+    out = inside(f"""
+        curl -sS -w '%{{http_code}}' -H 'Host: other.test' -H 'Authorization: Bearer {fake}' https://api.test/host; echo
+        curl -sS -w '%{{http_code}}' -X TRACE -H 'Authorization: Bearer {fake}' https://api.test/trace; echo
+        curl -sS --noproxy '' -x http://proxy:8080 https://127.0.0.1:8080/ 2>&1; echo
+        curl -sS -m 2 -H 'Authorization: Bearer {fake}' https://api.test/slow; echo
+        curl -sS http://proxy:4110/callback 2>&1; echo
+        ls -A /proxy; touch /proxy/x 2>&1
+    """)
+    check("a request cannot name another site than the one it goes to", "421" in out and not received("/host"), out)
+    check("a service cannot be asked to send the key back", "405" in out and not received("/trace"), out)
+    check("the agent cannot reach the inside of the proxy", "response 502" in out, out)
+    check("an answer comes through as it is sent", "first" in out and "later" not in out, out)
+    check("nothing listens for a sign-in when there is none", "Failed to connect" in out or "Could not connect" in out, out)
+    check("the agent has only the certificate, and cannot change it", "proxy.pem\n" in out and "Read-only" in out, out)
+
+    bad = fake_token(proxy("add", "bad", "wrong.test:8443", answers="real-key-3\n"))
+    out = inside(f"curl -sS -H 'Authorization: Bearer {bad}' https://wrong.test:8443/bad")
+    check("a site with a wrong certificate gets nothing", "cannot reach wrong.test" in out and not received("/bad"), out)
+
+    listed = proxy("list")
+    check("the list shows no key", fake in listed and "real-key" not in listed, listed)
+    check("a name is used once, and bad input is refused", "already" in proxy("add", "one", "api.test", answers="x\n") and "not a host" in proxy("add", "x", "https://api.test/", answers="x\n")
+          and "empty" in proxy("add", "x", "api.test", answers="\n") and "small letters" in proxy("add", "X y", "api.test", answers="x\n"), listed)
+    proxy("remove", "one")
+    inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://api.test/removed")
+    check("a removed key is not used again", received("/removed")[0]["headers"]["Authorization"] == f"Bearer {fake}", received("/removed"))
+
+
+def test_sign_in():
+    args = ["login", "--auth", "https://api.test/authorize?prompt=consent", "--token", "https://api.test/token", "--scope", "read write", "mail", "other.test"]
+    p = subprocess.Popen(["docker", "exec", "-i", f"{NAME}-proxy", "/proxy", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert p.stdin and p.stdout
+    p.stdin.write("app-id\napp-secret\n")
+    p.stdin.flush()
+    link = next((line.strip() for line in p.stdout if line.startswith("https://")), "")
+    q = {k: v[0] for k, v in parse_qs(urlparse(link).query).items()}
+    check("signing in gives a link", q.get("prompt") == "consent" and q.get("scope") == "read write" and q.get("client_id") == "app-id" and "app-secret" not in link, link)
+    back = urlparse(q["redirect_uri"])
+    check("an answer that is not ours is refused", web(f"{back.path}?code=x&state=wrong", port=back.port)[0] == 403)
+    web(f"{back.path}?code={q['code_challenge']}&state={q['state']}", port=back.port)
+    said = p.communicate(timeout=20)[0]
+    fake = fake_token(said)
+    check("signing in gives a fake token", fake.startswith("novum-mail-") and "real-" not in said, said)
+    # The first key ends within a minute, so it is renewed. Many programs ask at once, and the old one works only once.
+    out = inside(f"for i in 1 2 3 4 5 6; do curl -sS -H 'Authorization: Bearer {fake}' https://other.test/mail & done; wait")
+    got = [r["headers"]["Authorization"] for r in received("/mail")]
+    check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
+    subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-proxy"], check=True, capture_output=True)
+    until(lambda: "hello" in inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://other.test/again"))
+    again = received("/again")
+    check("keys and certificate survive a restart of the proxy", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
+
+
+def test_no_leak():
+    """After everything else: no key is anywhere on the agent's computer, or in what the proxy wrote."""
+    found = inside("grep -rlaE 'real-(key|access|refresh)|app-secret' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
+    check("no real key is on the agent's computer", not found.strip(), found)
+    logs = subprocess.run(["docker", "logs", f"{NAME}-proxy"], capture_output=True, text=True)
+    text = logs.stdout + logs.stderr
+    check("no key is in the proxy's log", "wrong.test" in text and not re.search(r"real-(key|access|refresh)|app-secret|novum-one", text), text)
+
+
 if __name__ == "__main__":
-    rules = subprocess.run(["uv", "run", "-q", "check.py"], capture_output=True, text=True)
+    rules = subprocess.run([sys.executable, "check.py"], capture_output=True, text=True)
     check("the code keeps the rules in AGENTS.md", rules.returncode == 0, rules.stdout + rules.stderr)
     try:
-        compose("up", "-d", "--build")
+        compose("build")
+        compose("up", "-d")
         subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "cat > /tmp/fake.py"], input=FAKE, text=True, check=True)
         subprocess.run(["docker", "exec", "-d", NAME, "python3", "/tmp/fake.py"], check=True)
         assert until(lambda: web("/api/chats")[0] == 200), "the core did not start"
@@ -474,8 +633,8 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A tools views startup plugins | grep -v :$").strip()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side)]
-        for t, r in [*runs, (test_help, None), (test_system_messages, None), (test_restart, None)]:
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_services, test_tools, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
+        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None)]:
             try:
                 r.result() if r else t()
             except Exception as e:

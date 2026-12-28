@@ -1,6 +1,6 @@
 # Rules for novum
 
-`uv run check.py` checks the rules marked with ✓. It runs ruff, mypy and import-linter, and then its own checks for what they cannot see. Run it after every change. `python3 test.py` runs it too.
+`./dev check` checks the rules marked with ✓. It runs ruff, mypy, import-linter and Go's own tools, and then its own checks for what they cannot see. Run it after every change. `./dev test` runs it too. Everything runs in containers, so nothing but Docker has to be installed.
 
 ## Packages
 
@@ -22,3 +22,8 @@ Each folder in `core/novum` is a package.
 
 - Keep the core small. If the agent can build it, leave it out.
 - ✓ The core's own views use only `novum.js`, the same functions the agent has.
+
+## The proxy
+
+- It holds the keys. No key may reach the agent, a log or an error message.
+- Its packages are in `proxy/internal`. `main.go` creates and connects them, as `core.py` does.

@@ -1,6 +1,6 @@
-"""Checks the rules in AGENTS.md: runs ruff, mypy and import-linter, then looks for what they cannot see.
+"""Checks the rules in AGENTS.md: runs ruff, mypy, import-linter and Go's own tools, then looks for what they cannot see.
 
-  uv run check.py
+  ./dev check
 """
 import ast
 import os
@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CORE, PACKAGES = ROOT / "core", ROOT / "core" / "novum"
 TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
+GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
 PAGE_ONLY = r"\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|postMessage|\bparent\b|\bimport\(|/api/"
 CHANGES = (ast.List, ast.Dict, ast.Set, ast.Call, ast.ListComp, ast.DictComp, ast.SetComp)
@@ -80,12 +81,12 @@ def check_test(file, tree):
 
 
 def main():
-    for tool, args in TOOLS.items():
+    for tool, args in [*TOOLS.items(), *GO.items()]:
         try:
-            r = subprocess.run([tool, *args], cwd=ROOT, env={**os.environ, "PYTHONPATH": str(CORE)}, capture_output=True, text=True, check=False)
+            r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "proxy", env={**os.environ, "PYTHONPATH": str(CORE)}, capture_output=True, text=True, check=False)
         except FileNotFoundError:
-            sys.exit(f"{tool} is not here. Use: uv run check.py")
-        if r.returncode:
+            sys.exit(f"{tool} is not here. Use: ./dev check")
+        if r.returncode or (tool == "gofmt" and r.stdout):
             wrong.append(f"{tool}:\n{(r.stdout + r.stderr).strip()}\n")
 
     files = [f for f in sorted(ROOT.rglob("*.py")) if not any(p[0] == "." for p in f.relative_to(ROOT).parts)]
