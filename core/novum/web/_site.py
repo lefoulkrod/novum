@@ -11,7 +11,7 @@ from novum.recovery import Recovery
 @dataclass
 class Site:
     """What the servers show and control."""
-    folder: Path        # has index.html, novum.js and novum.css
+    folder: Path        # has index.html, the folder page with the rest of the page, novum.js and novum.css
     release: str        # which version of novum this is
     apps: Apps
     installs: Installs
