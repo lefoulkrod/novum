@@ -16,17 +16,18 @@
 
   /* The screen is one turn: what the user asked, what the agent did, and what it said. Nothing older is in the way. */
   .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-4); mask-image: linear-gradient(to top, transparent, black var(--space-4)); }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4); mask-image: linear-gradient(to top, transparent, black var(--space-4)); }
   .col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); max-width: var(--chat-width); margin: 0 auto; }
-  .col > :empty { display: none; }
+  .col > :empty, .top > :empty, .top:not(:has(> :not(:empty))) { display: none; }
   .fresh .scroll { display: grid; align-content: center; }
 
-  /* On top: the way to the turns before, and to the side questions */
-  .bar { position: relative; display: flex; align-items: center; gap: var(--space-2); margin: 0 calc(0px - var(--space-3)); }
-  .bar > button { min-height: 2rem; font-size: var(--text-sm); color: var(--color-muted); }
+  /* Beside what was asked: the way to the turns before, and to the side questions */
+  .top { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); }
+  .asked { flex: 1; min-width: 0; }
+  .bar { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-right: calc(0px - var(--space-2)); }
+  .bar > button { min-height: 1.75rem; gap: var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
   .bar > button.on { background: var(--color-soft-strong); color: var(--color-text); }
-  .bar .space { flex: 1; }
-  .menu { position: absolute; left: 0; top: calc(100% + var(--space-1)); z-index: 3; width: min(30rem, 100%); max-height: min(24rem, 60vh); overflow-y: auto; padding: var(--space-1);
+  .menu { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 3; width: min(30rem, 100%); max-height: min(24rem, 60vh); overflow-y: auto; padding: var(--space-1);
     border: 1px solid var(--color-line-strong); border-radius: var(--radius-lg); background: var(--color-raised); box-shadow: var(--shadow-lg); }
   .menu button { width: 100%; justify-content: flex-start; gap: var(--space-3); padding: var(--space-2) var(--space-3); border: 0; background: none; text-align: left; font-weight: var(--weight-normal); }
   .menu button:hover { background: var(--color-soft); }
@@ -37,15 +38,17 @@
   .menu .text span { font-size: var(--text-sm); color: var(--color-muted); }
   .menu .now { border-color: transparent; background: var(--color-accent); color: var(--color-on-accent); }
 
-  .asked .label, .hint { font-size: var(--text-xs); color: var(--color-muted); }
-  .asked .text { max-height: 9lh; overflow-y: auto; font-size: var(--text-lg); font-weight: var(--weight-medium); line-height: 1.35; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .asked .label { font-size: var(--text-xs); color: var(--color-muted); }
+  .asked .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;      /* a long one shows its first lines, and a click shows it all */
+    font-weight: var(--weight-medium); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .asked .text.all { display: block; max-height: 60vh; overflow-y: auto; }
   .quote { max-height: 6lh; overflow-y: auto; margin: var(--space-1) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md);
     background: var(--color-accent-soft); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
-  .said { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-  .said img, .asked img, .step img { display: block; width: auto; max-width: 100%; max-height: 24rem; margin-top: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+  .answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .answer img, .asked img, .step img { display: block; width: auto; max-width: 100%; max-height: 24rem; margin-top: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
   .last { opacity: 0.6; }         /* the answer before, while the new one is on its way */
-  .tell { justify-self: start; }
+  .tell { justify-self: start; min-height: 1.75rem; margin-left: calc(0px - var(--space-3)); font-size: var(--text-xs); color: var(--color-muted); }
 
   /* What the agent says is markdown */
   .assistant { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -126,7 +129,6 @@
   .send { width: var(--control); padding: 0; }
   form:has(textarea:placeholder-shown) .send { opacity: 0.45; }
   .stats { min-height: 1lh; font-size: var(--text-xs); color: var(--color-muted); text-align: center; font-variant-numeric: tabular-nums; }
-  #main .stats:empty::before { content: "Enter sends. Shift and Enter starts a new line."; }
 
   /* A side question: asked about something in the chat, and answered beside it. The chat stays where it is. */
   #side { flex: 0 1 24rem; border-left: 1px solid var(--color-line); background: var(--color-soft); font-size: var(--text-sm); }
@@ -136,7 +138,6 @@
   #side .head .icon:first-child { color: var(--color-accent); }
   #side .head button { min-height: 1.75rem; padding: 0 var(--space-1); color: var(--color-muted); }
   #side .head .where { font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
-  #side .asked .text { font-size: var(--text-md); }
   #side .did, #side .field { background: var(--color-surface); }
   #side .stats:empty { display: none; }
   #side form { padding: 0 var(--space-3) var(--space-3); }
@@ -164,7 +165,7 @@
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
 </svg>
 <template id="pane">
-  <div class="scroll"><div class="col"><div class="bar"></div><div class="asked"></div><div class="did"></div><div class="said"></div></div></div>
+  <div class="scroll"><div class="col"><div class="top"><div class="asked"></div><div class="bar"></div></div><div class="did"></div><div class="answer"></div></div></div>
   <form>
     <div class="chips"></div>
     <div class="field">
@@ -328,7 +329,9 @@ function turnsOf(chat, from) {
 // One chat on the screen. The main chat is one, and the side question is another. more = { empty, bar, after, send }
 function pane(root, more) {
   root.append($("#pane").content.cloneNode(true));
-  const scroll = $(".scroll", root), box = $("textarea", root), part = name => $("." + name, root), drawn = {}, opened = new Set();
+  const scroll = $(".scroll", root), box = $("textarea", root), drawn = {}, opened = new Set();
+  const parts = Object.fromEntries(["bar", "asked", "did", "answer", "chips", "stop", "stats"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
+  const part = name => parts[name];
   let chat = NONE, all = [], at = null, menu = false, top;       // at: the turn on the screen, or null for the latest one
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
 
@@ -343,14 +346,13 @@ function pane(root, more) {
   const fit = () => { if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };     // a browser without field-sizing
 
   function bar(i) {
-    const out = [];
+    const out = at === null ? [] : [press("", icon("arrow"), "Back to now", () => go(null))];
     if (all.length > 1) {
-      const b = press("quiet" + (menu ? " on" : ""), icon("history"), ["Earlier", el("span", "count", all.length - 1)], () => { menu = !menu; draw(); });
-      b.ariaExpanded = menu;
+      const b = press("quiet" + (menu ? " on" : ""), icon("history"), String(all.length - 1), () => { menu = !menu; draw(); });
+      b.ariaExpanded = menu; b.title = b.ariaLabel = "Earlier turns";
       out.push(b);
-      if (at !== null) out.push(press("", icon("arrow"), "Back to now", () => go(null)));
     }
-    out.push(el("span", "space"), ...more.bar());
+    out.push(...more.bar());
     if (!menu) return out;
     const list = el("div", "menu");
     for (let n = all.length - 1; n >= 0; n--) {
@@ -363,9 +365,11 @@ function pane(root, more) {
   }
   function asked(t) {
     const lines = t.asks.join("\n\n").split("\n"), end = lines.findIndex(l => !l.startsWith(">")), quoted = lines.slice(0, Math.max(end, 0));     // a side question starts with what it is about
-    const out = [el("div", "label", t.asks.length ? "You asked" : "novum told the agent")];
+    const out = t.asks.length ? [] : [el("div", "label", "novum told the agent")];
     if (quoted.length) out.push(el("div", "quote", quoted.map(l => l.replace(/^> ?/, "")).join("\n")));
-    out.push(el("div", "text", t.asks.length ? lines.slice(quoted.length).join("\n").trim() : t.steps[0]?.title), ...t.pictures.map(picture));
+    const text = el("div", "text", t.asks.length ? lines.slice(quoted.length).join("\n").trim() : t.steps[0]?.title);
+    text.onclick = () => getSelection().isCollapsed && text.classList.toggle("all");
+    out.push(text, ...t.pictures.map(picture));
     return out;
   }
   function fold(s, i) {
@@ -386,9 +390,8 @@ function pane(root, more) {
     const d = el("details"), sum = el("summary"), list = el("div", "steps"), tail = el("div", "tail");
     d.dataset.key = i + ":all"; d.open = opened.has(d.dataset.key);
     sum.innerHTML = t.running ? '<i class="spin"></i>' : icon(t.stopped ? "stop" : "check");
-    sum.append(el("span", "kind", t.running ? "Working" : t.stopped ? "Stopped" : "Done"),
-      el("span", "title", t.running ? (count ? steps + " so far" : "Thinking about it") : t.steps.findLast(s => s.kind === "command")?.title),
-      el("span", "", t.running || !count ? "" : steps));
+    if (t.running || t.stopped) sum.append(el("span", "kind", t.running ? "Working" : "Stopped"));       // when it is done, the tick says so
+    sum.append(el("span", "title", t.running ? (count ? steps + " so far" : "") : (t.steps.findLast(s => s.kind === "command") ?? t.steps.at(-1))?.title), t.running || !count ? "" : steps);
     sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
     list.append(...t.steps.map(s => fold(s, i)));
     d.append(sum, list);
@@ -405,7 +408,7 @@ function pane(root, more) {
     if (!out.length && t.running && before) {       // the user may still be reading it
       const old = el("div", "last");
       old.append(...before.answer.map(s => markdown(s.text)));
-      out.push(el("div", "hint", "The last answer stays here until the new one starts"), old);
+      out.push(old);
     }
     return [...out, ...more.after(t)];
   }
@@ -417,11 +420,11 @@ function pane(root, more) {
     put("bar", [all.length, i, menu, menu && all.map(x => [x.asks[0], x.answer[0]?.title, x.running]), more.barKey()], () => t ? bar(i) : []);
     put("asked", [i, t?.asks, t?.pictures, t?.steps[0]?.title], () => t ? asked(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped], () => t ? did(t, i) : []);
-    put("said", [i, t?.answer, t?.running && all[i - 1]?.answer, wrong, more.emptyKey()], () => [...(t ? said(t, i) : more.empty()),
+    put("answer", [i, t?.answer, t?.running && all[i - 1]?.answer, wrong, more.emptyKey()], () => [...(t ? said(t, i) : more.empty()),
       ...(wrong[0] ? [el("div", "error", wrong[0])] : []), ...Object.entries(wrong[1] ?? {}).map(([k, v]) => el("div", "error", `Problem in ${k}: ${v}`))]);
     const where = `${chat.id} ${i} ${t?.answer.length}`;
     if (where !== top) { top = where; scroll.scrollTop = 0; }       // a new turn or a new answer is read from its start
-    put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting for its turn", ...mine.map(m => el("span", "", first(m.content)))] : []; });
+    put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", first(m.content)))] : []; });
     part("stop").hidden = !chat.running;
     const s = chat.stats;
     part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
@@ -466,14 +469,17 @@ const main = pane($("#main"), {
   placeholder: "Ask for something", label: "Message", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
   send: text => novum.send(text),
   barKey: () => sides.map(s => [s.id, s.running]),
-  bar: () => [press("quiet", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), ["Side question", sides.length ? el("span", "count", sides.length) : ""],
-    () => showSide(sides.at(-1)?.id ?? null))],
+  bar: () => {
+    const b = press("quiet", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), sides.length ? String(sides.length) : "", () => showSide(sides.at(-1)?.id ?? null));
+    b.title = b.ariaLabel = "Side questions";
+    return [b];
+  },
 });
 const side = pane($("#side"), {
-  placeholder: "Ask about this", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.side) + 1, barKey: () => 0, bar: () => [],
+  placeholder: "Ask a side question", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.side) + 1, barKey: () => 0, bar: () => [],
   emptyKey: () => [sideId, quote],
-  empty: () => sideId ? [] : [...(quote ? [el("div", "quote", quote)] : []), el("div", "hint", "Ask about this here. The chat stays where it is, and the agent there goes on with its work.")],
-  after: t => t.answer.length ? [press("tell", icon("back"), "Tell the main chat", tell)] : [],
+  empty: () => sideId || !quote ? [] : [el("div", "quote", quote)],
+  after: t => t.answer.length ? [press("tell quiet", icon("back"), "Tell the main chat", tell)] : [],
   send: async text => {
     if (sideId) return novum.send(text, sideId);
     sideId = await novum.side((quote && quote.split("\n").map(l => "> " + l).join("\n") + "\n\n") + text, open);
@@ -488,9 +494,9 @@ function tell() {       // into the box of the main chat, for the user to change
   main.box.focus();
 }
 function head() {
-  const n = sides.findIndex(s => s.id === sideId);
-  $("#side .where").textContent = sides.length ? `${sideId ? n + 1 : "New"} of ${sides.length}` : "";
-  $("#before").hidden = $("#after").hidden = !sides.length;
+  const n = sides.findIndex(s => s.id === sideId), others = sides.length > (sideId ? 1 : 0);     // the arrows show only when there is another one to go to
+  $("#side .where").textContent = !others ? "" : sideId ? `${n + 1} of ${sides.length}` : "New";
+  $("#before").hidden = $("#after").hidden = !others;
   $("#before").disabled = n === 0;
   $("#after").disabled = !sideId || n === sides.length - 1;
 }
