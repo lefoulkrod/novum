@@ -484,7 +484,7 @@ printf '#!/bin/sh\\necho heavy >> /tmp/installs; sleep 1; echo end heavy >> /tmp
 printf '#!/bin/sh\\n# Lifts. Use: heavy THING\\ncd "$(dirname "$0")"; pwd; cat ready; echo "lifts $1"\\n' > tools/heavy/run
 printf '#!/bin/sh\\necho one\\n' > tools/model-folder/run; mkdir -p tools/hollow
 chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/*/run""")
-    during = until(lambda: json.loads(web("/api/views")[1])["installing"] == "apps/Needs")
+    during = until(lambda: inside("cat /tmp/installs") == "Needs\n")
     check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
     began = time.time()
     say("install", "echo quick")

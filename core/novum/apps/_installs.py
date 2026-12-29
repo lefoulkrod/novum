@@ -37,9 +37,6 @@ class Installs:
             return ""
         return version if self._apps.locked or self._done.get(f"apps/{app.name}") == version else None
 
-    def running(self) -> str | None:
-        return self._now["name"] if self._now else None
-
     def look(self) -> None:
         """Start the next one, and see how the one that runs is doing. It never waits."""
         if self._apps.locked:
