@@ -40,6 +40,7 @@ export function reload() {                                  // true if it has to
     // Load the new one behind the old one, so that nothing flashes.
     f.next?.remove();
     const next = f.next = load(v);
+    next.open = f.open;
     next.style.cssText = f.style.cssText;
     next.style.visibility = "hidden"; next.style.viewTransitionName = "";
     const swap = () => {
@@ -51,7 +52,7 @@ export function reload() {                                  // true if it has to
   }
   return soon;
 }
-export const tell = f => f.contentWindow.postMessage({ novum: 1, shared, tokens }, "*");
+export const tell = f => f.contentWindow?.postMessage({ novum: 1, shared, tokens, open: f.open }, "*");      // open: if it is on the page now, and not in a tab behind another one
 addEventListener("message", e => {
   const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
   if (!f || e.data?.novum !== 1) return;

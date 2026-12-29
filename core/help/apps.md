@@ -94,6 +94,7 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
 - /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
 - /novum.css gives a view the look of the page.
+- A view keeps running when the user cannot see it, such as in a tab behind another one. If it does something heavy all the time, such as a live chart, a video or an animation, pause that meanwhile: `novum.seen(yes => yes ? play() : pause())`.
 - To check a view, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
 - A view cannot open a port of this computer, because the user's browser is on another one. Everything goes through the app's API.
 
