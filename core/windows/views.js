@@ -31,14 +31,16 @@ export function frameFor(name) {
   if (!frames.has(name)) { const f = load(ready(name)); frames.set(name, f); stage.append(f); }
   return frames.get(name);
 }
-export function reload() {
+export function reload() {                                  // true if it has to look again soon
+  let soon = false;
   for (const [name, f] of frames) {
     const v = ready(name), now = v?.changed;
     if (!v || now === (f.next || f).version) { delete seen[name]; continue; }
-    if (seen[name] !== now) { seen[name] = now; continue; }     // wait until the agent is done writing
+    if (seen[name] !== now) { seen[name] = now; soon = true; continue; }     // wait until the agent is done writing
     // Load the new one behind the old one, so that nothing flashes.
     f.next?.remove();
     const next = f.next = load(v);
+    next.open = f.open;
     next.style.cssText = f.style.cssText;
     next.style.visibility = "hidden"; next.style.viewTransitionName = "";
     const swap = () => {
@@ -48,8 +50,9 @@ export function reload() {
     next.onload = swap; setTimeout(swap, 4000);
     stage.append(next);
   }
+  return soon;
 }
-export const tell = f => f.contentWindow.postMessage({ novum: 1, shared, tokens }, "*");
+export const tell = f => f.contentWindow?.postMessage({ novum: 1, shared, tokens, open: f.open }, "*");      // open: if it is on the page now, and not in a tab behind another one
 addEventListener("message", e => {
   const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
   if (!f || e.data?.novum !== 1) return;

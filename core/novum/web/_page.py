@@ -1,15 +1,20 @@
+import contextlib
+import hashlib
 import json
 import mimetypes
 import re
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from novum.apps import App
 
 from ._call import NoAnswerError, call
 from ._site import Site
+
+HOLD = 20           # seconds that the page waits for a change, before it is told that there is none
 
 
 class Server(ThreadingHTTPServer):
@@ -97,10 +102,7 @@ class Page(BaseHTTPRequestHandler):
         elif path == "/style.css":
             self.send_file(site.layout.style.parent, site.layout.style.name)
         elif path == "/api/views":
-            place, version, wrong = site.layout.read()
-            style = str(site.layout.style.stat().st_mtime_ns) if site.layout.style.is_file() else None
-            self.send({"views": site.apps.views(), "layout": place, "first": site.layout.first(), "version": version, "problem": wrong, "style": style,
-                       "release": site.release, "recovery": site.recovery.on, "problems": site.problems.all()})
+            self.send_now(parse_qs(self.path.partition("?")[2]).get("after", [""])[0])
         else:
             app, name = self.app()
             if app and self.may_show():
@@ -108,6 +110,21 @@ class Page(BaseHTTPRequestHandler):
                 self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
             else:
                 self.send({"error": "not found"}, code=404)
+
+    def send_now(self, after: str) -> None:
+        """All that the page shows, and a mark of it. A page that has it already gives that mark as after, and is answered when something is different."""
+        watch, end, pause = self.site.watch, time.monotonic() + HOLD, 0.05
+        while True:
+            count, now = watch.count(), self.site.now()
+            mark = hashlib.sha256(json.dumps(now).encode()).hexdigest()[:16]
+            left = end - time.monotonic()
+            if mark != after or left <= 0:
+                with contextlib.suppress(OSError):      # the page was closed meanwhile
+                    self.send({**now, "mark": mark})
+                return
+            watch.wait(count, left)
+            time.sleep(pause)       # what changes together is told together. Longer each time, because a program can write all the time what the page does not show
+            pause = min(2 * pause, 0.5)
 
     def do_POST(self) -> None:
         if self.was_call():

@@ -2,7 +2,7 @@
 
 import { $, asked, placeRescue, stage, state } from "./common.js";
 import { draw } from "./draw.js";
-import { refresh, reset } from "./sync.js";
+import { follow, reset } from "./sync.js";
 import { collapse, fill, thin } from "./tree.js";
 
 new ResizeObserver(() => state.layout && draw()).observe(stage);
@@ -18,5 +18,5 @@ bar.onclick = e => { if (e.target.closest("#collapse") || thin() && !e.target.cl
     while (!await reset().then(() => true, () => false)) await new Promise(r => setTimeout(r, 1000));
     history.replaceState(null, "", "/");
   }
-  while (true) { await refresh(); await new Promise(r => setTimeout(r, 500)); }
+  follow();
 })();

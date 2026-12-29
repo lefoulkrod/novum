@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from novum.apps import Apps, Installs, Runner
 from novum.layout import Layout
@@ -7,6 +8,7 @@ from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 from novum.recovery import Recovery
+from novum.watch import Watch
 
 
 @dataclass
@@ -22,8 +24,16 @@ class Site:
     problems: Problems
     logs: Logs
     recovery: Recovery
+    watch: Watch
     _reported: dict[str, str] = field(default_factory=dict)      # view -> which version of it had an error in the browser
     _wrong: set[str] = field(default_factory=set)                # the views that are a problem now
+
+    def now(self) -> dict[str, Any]:
+        """All that the page shows."""
+        place, version, wrong = self.layout.read()
+        style = str(self.layout.style.stat().st_mtime_ns) if self.layout.style.is_file() else None
+        return {"views": self.apps.views(), "layout": place, "first": self.layout.first(), "version": version, "problem": wrong, "style": style,
+                "release": self.release, "recovery": self.recovery.on, "problems": self.problems.all()}
 
     def look(self) -> None:
         """Write down what is wrong with the layout and the views."""

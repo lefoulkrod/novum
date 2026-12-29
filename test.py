@@ -16,6 +16,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -669,6 +670,19 @@ echo secret > /home/agent/apps/secret.json''')
     inside("mkdir '/home/agent/apps/To do/js'; echo 1 > '/home/agent/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
     check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
+    def changes():
+        """Until the page would not be told of anything for a second."""
+        mark = listed()["mark"]
+        time.sleep(1)
+        return mark if listed()["mark"] == mark else None
+    mark, told = until(changes), queue.SimpleQueue[tuple[float, str]]()
+    began = time.time()
+    threading.Thread(target=lambda: told.put((time.time() - began, web(f"/api/views?after={mark}")[1])), daemon=True).start()
+    time.sleep(2)
+    waited = told.empty()
+    inside("echo '<title>Now</title>' > '/home/agent/apps/To do/views/main.html'")
+    took, answer = told.get(timeout=20)
+    check("the page is told when something changes, and not before", waited and took < 4 and '"Now"' in answer, (waited, took, answer[:300]))
     check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
 
 

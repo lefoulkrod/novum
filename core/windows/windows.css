@@ -104,7 +104,8 @@ iframe { border: 0; background: var(--color-surface); border-radius: 0 0 calc(va
 .bar.upright::after { width: 3px; height: calc(100% - 2 * var(--space-3)); }
 .bar.level::after { height: 3px; width: calc(100% - 2 * var(--space-3)); }
 .bar::before { content: ""; position: absolute; inset: -3px; }       /* a little more to hold it by */
-.bar:hover::after, .bar.on::after { opacity: 1; }
+.bar:hover::after, .bar.on::after, .bar:focus-visible::after { opacity: 1; }
+.bar:focus-visible { outline-color: transparent; }     /* the line shows it */
 /* While something is moved: the places to drop on, and where a drop would put it */
 .spot { z-index: 9001; pointer-events: none; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); background: var(--color-raised); box-shadow: var(--shadow-md);
   color: var(--color-muted); transition: scale var(--motion-fast) var(--ease), background var(--motion-fast), color var(--motion-fast); }
