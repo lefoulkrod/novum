@@ -85,7 +85,7 @@ class Shell:
 
     def _start(self, command: str, wait: float) -> subprocess.Popen[bytes]:
         program = program_of(self._tool)
-        return self._programs.start([program, "--json", "--wait", str(wait)], program.parent, subprocess.PIPE, given=command)
+        return self._programs.start([program, "--wait", str(wait)], program.parent, subprocess.PIPE, given=command)
 
     def _check(self, said: dict[str, Any] | None) -> None:
         """Without a shell the agent can repair nothing. If it does not even run echo, novum starts again in recovery mode."""

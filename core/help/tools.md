@@ -42,7 +42,7 @@ These came with novum. Those in /root/tools are yours to change, and `original r
 | | |
 |---|---|
 | `look FILE` | Shows you a picture |
-| `shell` | Runs a command. The loop that runs you uses it for every command. If yours stops working, novum starts in recovery mode, where the original runs |
+| `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If yours stops working, novum starts in recovery mode, where the original runs |
 | `model-ollama`, `model-anthropic` | Ask a model. The loop that runs you uses them too. See models.md |
 
 These are in /core/tools, and cannot be changed:

@@ -238,6 +238,14 @@ def test_shell():
     check("the core cannot be changed", "[exit code 0]" not in o[4], o[4])
     check("long output is cut", len(o[5]) < 21_000 and "middle cut" in o[5], len(o[5]))
     check("a command that reads input does not hang", "not blocked" in o[6], o[6])
+    said = [json.loads(line) for line in inside("/root/tools/shell --wait 1 'echo begun; sleep 2; echo ended; exit 4'").splitlines()]
+    check("the shell answers in JSON, and again when a command in the background ends", [(s["status"][:13], s.get("running"), s.get("content"), s.get("end")) for s in said]
+          == [("still running", True, "begun\n", None), ("exit code 4", None, None, "begun\nended")], said)
+    said = inside("ulimit -v 200000; /root/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
+    check("output that does not fit in memory is cut too", "middle cut" in said and "y\\nthe end\\n" in said and len(said) < 41_000, said[-500:])
+    inside("cd /root/output; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.job notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /root/tools/shell true")
+    left = inside("cd /root/output; ls 1000000000000000000.* 1000000000000000001.* notes.txt; rm 1000000000000000000.job").splitlines()
+    check("output that nothing wrote to for a day is deleted, and no other file", {*left} == {"1000000000000000000.job", "1000000000000000001.txt", "notes.txt"}, left)
 
 
 def test_pictures():
