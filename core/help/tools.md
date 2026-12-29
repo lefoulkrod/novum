@@ -18,7 +18,7 @@ When a tool needs a package that is not there, install it. Packages are lost whe
 
 ## What is there already
 
-These come with novum, in /core/originals/tools. A tool of yours with the same name runs instead. See built-in.md before you make one.
+These come with novum, in /core/built-in/tools. A tool of yours with the same name runs instead. See built-in.md before you make one.
 
 | | |
 |---|---|

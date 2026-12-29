@@ -31,13 +31,13 @@ Everything is a tool or an app. A tool is one file, a command that runs and fini
 
 The core runs as root. All that is the agent's, such as Chat, its commands and its apps, runs as an ordinary user, `agent`. So a command such as `pkill python` cannot stop novum by accident. The agent can still do almost anything with `sudo`, such as install packages. That is no wall against an agent that means to break out.
 
-The built-in Chat and tools run from `/core/originals`, so a new version of novum always brings the newest. When you ask the agent to change one, it makes its own version in its home, and that runs instead. To go back, it deletes its version. Your chats stay.
+The built-in Chat and tools run from `/core/built-in`, so a new version of novum always brings the newest. When you ask the agent to change one, it makes its own version in its home, and that runs instead. To go back, it deletes its version. Your chats stay.
 
 After an update, ask the agent to look for updates. It reads in `/core/changes` what is new, and takes over what is useful for its own versions.
 
 An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/home/agent/apps/Chat/data`.
 
-Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/home/agent/style.css`.
+Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, opens the command center, which finds views and actions. A view can also fill the whole page. The look is in `/home/agent/style.css`.
 
 ## Models
 

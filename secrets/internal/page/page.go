@@ -5,6 +5,7 @@
 package page
 
 import (
+	"embed"
 	"encoding/json"
 	"log"
 	"net"
@@ -18,6 +19,9 @@ const (
 	policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
+//go:embed index.html secrets.js secrets.css
+var files embed.FS
+
 type page struct {
 	store *connections.Store
 	log   *log.Logger
@@ -27,13 +31,14 @@ type problem struct {
 	Error string `json:"error"`
 }
 
-// New gives the website. files are what it shows: its addresses, and where each file is. No other page can have it in a frame, because that page could take what the user types.
-func New(store *connections.Store, files map[string]string, log *log.Logger) http.Handler {
+// New gives the website. look is the file novum.css, which it shares with novum's page. No other page can have it in a frame, because that page could take what the user types.
+func New(store *connections.Store, look string, log *log.Logger) http.Handler {
 	p := &page{store: store, log: log}
 	mux := http.NewServeMux()
-	for address, file := range files {
-		mux.HandleFunc("GET "+address, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) })
+	for address, file := range map[string]string{"/{$}": "index.html", "/secrets.js": "secrets.js", "/secrets.css": "secrets.css"} {
+		mux.HandleFunc("GET "+address, func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, files, file) })
 	}
+	mux.HandleFunc("GET /novum.css", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, look) })
 	mux.HandleFunc("GET /secrets", p.list)
 	mux.HandleFunc("POST /secrets", p.add)
 	mux.HandleFunc("PUT /secrets/{name}", p.replace)

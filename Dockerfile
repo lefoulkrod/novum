@@ -15,4 +15,4 @@ RUN useradd -m -u 1000 -s /bin/bash agent && \
     printf 'agent ALL=(ALL:ALL) NOPASSWD: ALL\nDefaults !env_reset, always_set_home\n' > /etc/sudoers.d/agent && chmod 440 /etc/sudoers.d/agent && visudo -cq
 
 WORKDIR /home/agent
-CMD ["tini", "--", "bash", "/core/start.sh"]
+CMD ["tini", "--", "bash", "/core/launcher.sh"]
