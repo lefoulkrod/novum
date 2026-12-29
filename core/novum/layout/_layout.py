@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Any
 
 from novum.apps import Apps
-from novum.files import write_json
+from novum.files import write_json, write_text
+
+from ._scheme import with_scheme
 
 
 class Layout:
@@ -66,6 +68,22 @@ class Layout:
                     old.replace(file)
             self._put_aside.clear()
             return self.read()[1]
+
+    def set_scheme(self, scheme: str | None) -> bool:
+        """Light, dark, or as each screen is. It is a setting in the style, and the rest of that stays as the agent wrote it."""
+        with self._lock:
+            if self.style.exists() and not self.style.is_file():
+                return False
+            try:
+                old = self.style.read_text() if self.style.is_file() else ""
+                new = with_scheme(old, scheme)
+                if new.strip():
+                    write_text(self.style, new)
+                else:
+                    self.style.unlink(missing_ok=True)
+            except (OSError, ValueError):       # it is not text
+                return False
+            return True
 
     def first(self) -> dict[str, Any]:
         """The layout that novum comes with. The agent's other views are closed, not deleted."""

@@ -44,6 +44,20 @@ function restyle(now) {
   look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
   document.head.append(look);
 }
+let told = null;        // what /api/views said last, all of it
+let complaint = "", complaintTimer;
+function say() {
+  if (told) $("#status").textContent = told.problem ? "The layout file has a mistake: " + told.problem : down(told) || complaint || (told.recovery ? "Recovery mode: built-in Chat and tools" : "");
+}
+function complain(text) {                             // says for five seconds what did not work
+  complaint = text; say();
+  clearTimeout(complaintTimer); complaintTimer = setTimeout(() => { complaint = ""; say(); }, 5000);
+}
+export async function setScheme(scheme) {              // light, dark, or null for as the screen is. It is in style.css
+  const r = await post("/api/scheme", { scheme }).catch(() => null);
+  if (!r?.ok) complain("The look could not be changed.");
+  refresh();
+}
 export function save(smooth) {
   if (smooth) morph(); else draw();
   saves++;
@@ -78,7 +92,7 @@ export async function refresh(signal) {               // with a signal, it waits
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
-    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: built-in Chat and tools" : "");
+    told = now; say();
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
@@ -122,11 +136,11 @@ function offer(on) {                                  // for ten seconds after a
   if (on) undoTimer = setTimeout(() => offer(false), 10000);
 }
 export async function resetAll() {
-  try { await reset(); offer(true); } catch { $("#status").textContent = "Reset did not work. Try again."; }
+  try { await reset(); offer(true); } catch { complain("Reset did not work. Try again."); }
   refresh();
 }
 export async function unreset() {
-  try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { $("#status").textContent = "Undo did not work. Try again."; }
+  try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
   refresh();
 }
 recovery.also.push(() => full() && ["windows", "Show all windows", () => fill(null)]);       // in the menu of the recovery button
