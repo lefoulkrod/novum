@@ -31,7 +31,7 @@ class Originals:
             try:
                 self._update(name, new)
             except OSError as e:
-                wrong[name] = f"its original could not be copied. {e}"
+                wrong[name] = f"it could not be copied to the agent's home. {e}"
         return wrong
 
     def _update(self, name: str, new: Files) -> None:

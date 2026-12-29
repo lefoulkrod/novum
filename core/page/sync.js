@@ -55,7 +55,7 @@ async function refresh() {
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
-    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: only the originals run" : lost);
+    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: built-in Chat and tools" : lost);
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
