@@ -1,7 +1,6 @@
 // For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
 // and gets a message {novum: 1, tokens: "<the tokens that /root/style.css sets>", shared: {<what views told each other>}} from the page.
 const novum = (() => {
-  const alone = parent === window;                    // opened by itself, not inside the page
   const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
   let shared = null;                                  // not known yet
   const looks = [];
@@ -10,7 +9,7 @@ const novum = (() => {
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
   const post = (path, value) => fetch(path, json(value)).then(check);
-  const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
+  const tell = message => { parent.postMessage({ novum: 1, ...message }, "*"); return true; };
 
   // An error in the view is written down, so that the agent is told. It is forgotten when the view loads again, or when its files change.
   const view = `${app}/${decodeURIComponent(location.pathname.split("/").pop()).replace(/\.html$/, "")}`;      // as in the layout
@@ -37,7 +36,7 @@ const novum = (() => {
     return look;                                      // reads again now, without waiting for the next second
   }
   addEventListener("message", e => {
-    if (alone || e.source !== parent || e.data?.novum !== 1) return;
+    if (e.source !== parent || e.data?.novum !== 1) return;
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
     if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
     shared = e.data.shared;
@@ -49,7 +48,7 @@ const novum = (() => {
   addEventListener("keydown", e => {
     const find = (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyK";
     const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT])$/.test(e.code);
-    if (alone || e.defaultPrevented || !find && !move) return;
+    if (e.defaultPrevented || !find && !move) return;
     e.preventDefault();
     tell({ key: e.code });
   });
@@ -96,10 +95,10 @@ const novum = (() => {
       return job;
     },
 
-    // The API of an app: what its program called start answers. You can also use fetch, at /apps/<app>/api/<path>.
+    // The API of the view's own app: what its program called start answers. For another app, use fetch, at /apps/<app>/api/<path>.
     // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer.
-    api: (path, value, other = app) => fetch(api.address(path, other), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
-    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
+    api: (path, value) => fetch(api.address(path), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
+    address: path => `/apps/${encodeURIComponent(app)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
     // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.
@@ -107,7 +106,6 @@ const novum = (() => {
     shared: key => shared ? shared[key] ?? null : undefined,      // null if nobody shared it, undefined if that is not known yet. novum.follow looks again at once when something is shared
 
     // The page
-    alone,                                            // if this view is opened by itself, not inside the page
     view,                                             // the name of this view in the layout
     show: view => tell({ show: view }),               // opens a view, or brings it to the front
   };

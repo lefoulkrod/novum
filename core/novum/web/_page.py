@@ -100,7 +100,7 @@ class Page(BaseHTTPRequestHandler):
             place, version, wrong = site.layout.read()
             style = str(site.layout.style.stat().st_mtime_ns) if site.layout.style.is_file() else None
             self.send({"views": site.apps.views(), "layout": place, "first": site.layout.first(), "version": version, "problem": wrong, "style": style,
-                       "release": site.release, "recovery": site.recovery.why, "problems": site.problems.all(), "installing": site.installs.running()})
+                       "release": site.release, "recovery": site.recovery.why, "problems": site.problems.all()})
         else:
             app, name = self.app()
             if app and self.may_show():

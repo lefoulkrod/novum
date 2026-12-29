@@ -518,7 +518,7 @@ printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/
 printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
 printf '#!/bin/sh\\necho Second >> /tmp/installs; sleep 1; echo end Second >> /tmp/installs\\n' > apps/Second/install; printf '#!/bin/sh\\ntrue\\n' > apps/Second/start
 chmod +x apps/*/install apps/Needs/start apps/Fails/start apps/Second/start""")
-    during = until(lambda: json.loads(web("/api/views")[1])["installing"] == "Needs")
+    during = until(lambda: inside("cat /tmp/installs") == "Needs\n")
     check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
     began = time.time()
     say("install", "echo quick")
