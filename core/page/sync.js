@@ -77,9 +77,10 @@ function mode(why) {
   if (recovering !== !!why) { recovering = !!why; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
   document.body.classList.toggle("recovering", recovering);
 }
-function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something
-  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name).app).find(app => now.problems[`apps/${app}/start`] || now.problems[`apps/${app}/install`]);
-  return open ? `${open} does not run. If you cannot chat, use recovery mode` : "";
+function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
+                                                      // An install that fails is for the agent to repair, so it is shown only for novum's own apps, because without them nobody can tell it
+  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => now.problems[`apps/${v.app}/start`] || v.own && now.problems[`apps/${v.app}/install`]);
+  return open ? `${open.app} does not run. If you cannot chat, use recovery mode` : "";
 }
 
 let undo = false, undoTimer;
