@@ -1,5 +1,6 @@
 """Chat: an agent with a shell, its conversations, and an API for its views. It is an ordinary app, and the
-agent can change all of it. What it saves is in data: the chats, what each step cost, and the setting of the model.
+agent can change all of it. What it saves is in data: the chats, what each step cost, which commands run in the
+background, and the setting of the model.
 
 This file reads the settings and connects the packages in chat/. They read no settings themselves."""
 import os
@@ -31,7 +32,7 @@ def make_folder(folder: Path) -> None:
 def main() -> None:
     recovery = os.environ.get("NOVUM_RECOVERY")     # "user" if the user started it, or "repair". This file is the original then, and so are the tools
     originals = CORE / "originals" / "tools"
-    tools, output = (originals, RUN / "output") if recovery else (HOME / "tools", HOME / "output")
+    tools = originals if recovery else HOME / "tools"
     folders = [DATA / "chats"] if recovery else [DATA / "chats", APP / "plugins", tools]
 
     def make_folders() -> None:
@@ -42,9 +43,9 @@ def main() -> None:
     # Not what is only for this program. Without it, a copy that the agent tries leaves the chats of this one alone.
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")})
     chats = Chats(DATA / "chats", DATA / "steps.jsonl")
-    plugins = Plugins(APP / "plugins", RUN, programs)
+    plugins = Plugins(APP / "plugins", RUN / "internal", programs)
     model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs)
-    shell = Shell(tools / "shell", CORE / "tools" / "recovery", HOME, output, bool(recovery), programs)
+    shell = Shell(tools / "shell", CORE / "tools" / "recovery", HOME, DATA / "background", bool(recovery), programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], RUN / "problems.json", Tools(tools), plugins, chats, model)
     agent = Agent(chats, model, shell, briefing, plugins, make_folders)
     if "NOVUM_APP" in os.environ:

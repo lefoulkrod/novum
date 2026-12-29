@@ -243,9 +243,9 @@ def test_shell():
           == [("still running", True, "begun\n", None), ("exit code 4", None, None, "begun\nended")], said)
     said = inside("ulimit -v 200000; /root/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
     check("output that does not fit in memory is cut too", "middle cut" in said and "y\\nthe end\\n" in said and len(said) < 41_000, said[-500:])
-    inside("cd /root/output; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.job notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /root/tools/shell true")
-    left = inside("cd /root/output; ls 1000000000000000000.* 1000000000000000001.* notes.txt; rm 1000000000000000000.job").splitlines()
-    check("output that nothing wrote to for a day is deleted, and no other file", {*left} == {"1000000000000000000.job", "1000000000000000001.txt", "notes.txt"}, left)
+    inside("cd /tmp/shell; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.png notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /root/tools/shell true")
+    left = inside("cd /tmp/shell; ls 1000000000000000000.* 1000000000000000001.* notes.txt; rm 1000000000000000000.png").splitlines()
+    check("output that nothing wrote to for a day is deleted, and no other file", {*left} == {"1000000000000000000.png", "1000000000000000001.txt", "notes.txt"}, left)
 
 
 def test_pictures():
@@ -321,7 +321,7 @@ def test_background():
     until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
     m = finish("halt")["messages"]
     check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
-    check("no leftovers from finished commands", not [f for f in inside("cd /root/output; for j in *.job; do cat $j; done").splitlines() if "sleep 7" in f])
+    check("no leftovers from finished commands", not [f for f in inside("cat /root/apps/Chat/data/background/*").splitlines() if "sleep 7" in f])
 
 
 def test_hooks():
@@ -424,9 +424,37 @@ def receive(s, end):
     return got
 
 
+def novum_log(what):
+    """The lines of novum.log about a problem, without the time. A line that goes on is one."""
+    lines = re.split(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", inside("cat /run/novum/logs/novum.log"), flags=re.M)
+    return [line.strip() for line in lines if re.match(rf"problem( gone)?: {re.escape(what)}(:|$)", line.strip())]
+
+
+def test_logs():
+    long = "Long" * 50
+    inside(f'''cd /root/apps; mkdir -p Logs novum Logs-install {long} /root/tools/Logs; printf '#!/bin/sh\\nread x < secret || exit 4\\n' > Logs/start
+printf '#!/bin/sh\\necho needs of the app\\n' > Logs/install; printf '#!/bin/sh\\necho needs of the tool\\n' > /root/tools/Logs/install; printf '#!/bin/sh\\n:\\n' > /root/tools/Logs/run
+printf '#!/bin/sh\\necho I am Logs-install; exec sleep 6666\\n' > Logs-install/start
+printf '#!/bin/sh\\nseq 300000; echo the end; sleep 4; echo more; exec sleep 6666\\n' > novum/start
+chmod +x Logs/* Logs-install/* novum/* /root/tools/Logs/*''')
+    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /root/apps/{long}/start; chmod +x /root/apps/{long}/start"], input=APP, text=True, check=True)
+    check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start"))), novum_log("apps/Logs/start"))
+    inside("cd /root/apps/Logs; echo x > secret; touch start")
+    check("and when it was repaired", until(lambda: novum_log("apps/Logs/start")[-1] == "problem gone: apps/Logs/start" and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
+    logs = until(lambda: (found := inside("cd /run/novum/logs; head -n 1 Logs-install*.log Logs-tool*.log")).count("s of the ") == 2 and found)
+    check("no two share a log, whatever they are called", logs and all(text in logs for text in ("needs of the app", "needs of the tool", "I am Logs-install")), logs or inside("cd /run/novum/logs; head -n 1 *"))
+    check("an app with a long name has an API too", until(lambda: call(f"{long}/api/x")[0] == 201), problems())
+    log = until(lambda: "more" in (text := inside("cat /run/novum/logs/novum_.log")) and text)
+    check("a long log keeps its newest half, and goes on", log and 400_000 < len(log) < 600_000 and log.endswith("\n299999\n300000\nthe end\nmore\n") and "\0" not in log, (log or "")[-100:])
+    inside("yes 'not the newest' | head -c 1100000 >> /run/novum/logs/novum.log; mkdir /root/apps/hollow")
+    check("so does the log of novum itself", until(lambda: "problem: apps/hollow: it needs" in (text := inside("cat /run/novum/logs/novum.log")) and len(text) < 600_000), len(inside("cat /run/novum/logs/novum.log")))
+    check("novum keeps only these in its folder", inside("ls /run/novum").split() == ["internal", "logs", "problems.json"], inside("ls /run/novum"))
+    inside(f"cd /root; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow tools/Logs")
+
+
 def test_sockets():
     subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir /root/apps/Live; cat > /root/apps/Live/start; chmod +x /root/apps/Live/start"], input=APP, text=True, check=True)
-    until(lambda: "Live.sock" in inside("ls /run/novum"))
+    until(lambda: call("Live/api/x")[0] == 201)
     for port in (PORT, VIEWS):
         s, answer = upgrade("Live/api/socket", port, f"http://127.0.0.1:{port}")
         check(f"a WebSocket is passed on, on port {port}", answer.startswith(b"HTTP/1.1 101 ") and b"\r\nUpgrade: websocket\r\n" in answer and b"\r\nConnection: Upgrade\r\n" in answer and b"\r\nX-Key: abc\r\n" in answer, answer)
@@ -450,7 +478,7 @@ def test_sockets():
 def test_api():
     subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir '/root/apps/My api' /root/apps/silent; cat > '/root/apps/My api/start'; chmod +x '/root/apps/My api/start'"], input=APP, text=True, check=True)
     inside("cd /root/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start; mkdir -p ../none/views; echo hi > ../none/views/main.html")
-    until(lambda: "My api.sock" in inside("ls /run/novum"))
+    until(lambda: call("My%20api/api/x")[0] == 201)
     status, text, headers = call("My%20api/api/a%20b?c=d", "PUT", b"hello")
     check("a call reaches the app as it was sent", status == 201 and json.loads(text) == ["PUT", "/a%20b?c=d", "hello"] and headers["X-Mine"] == "yes", (status, text))
     check("on both ports", call("My%20api/api/x", port=VIEWS)[0] == 201 and call("My%20api/api/x", "DELETE", port=VIEWS)[0] == 201)
@@ -497,7 +525,7 @@ chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/
     began = time.time()
     say("install", "echo quick")
     check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0] and time.time() - began < 4, time.time() - began)
-    check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/install"))
+    check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/logs"))
     check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
     check("one runs at a time", until(lambda: "end heavy" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
     say("install", "heavy box", "cd /tmp; sh -c 'heavy bag'")
@@ -542,7 +570,7 @@ echo secret > /root/apps/secret.json''')
     check("a view's data can be read", json.loads(web(path + "data/items.json", port=VIEWS)[1]) == {"a": 1})
     check("and saved", web(path + "data/items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/apps/To do/data/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/apps/To do'"))
     check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "views/main.html", path + "x.json", path + "data/..%2fx.json", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/root/apps/To do/views/main.html'; ls /root/x.json /root/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/root/apps/To do/views/main.html'"))
-    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../core.log", "/apps/../core.log", "/apps/%2e%2e/core.log", "/apps/secret.json", "/", "/api/nothing")))
+    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../layout.json", "/apps/../layout.json", "/apps/%2e%2e/layout.json", "/apps/secret.json", "/", "/api/nothing")))
     check("a view can use the chats", web("/apps/Chat/api/chats", port=VIEWS)[0] == 200)
     check("Chat's views come from there too, and none from the page's port", "chats.follow(" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404 and web("/apps/Chat/../../core.py", port=VIEWS)[0] == 404)
     check("an error inside a view is reported", web("/api/problems", {"view": "To do/main", "problem": "x is not defined"}, port=VIEWS)[0] == 200 and problems().get("apps/To do/main in the browser") == "x is not defined", problems())
@@ -916,7 +944,7 @@ echo '{"chat": ["x"], "tokens_in": "many"}' >> /root/apps/Chat/data/steps.jsonl;
 def test_recovery():
     check("novum is not in recovery mode by itself", recovering() is None, recovering())
     inside("touch /novum/x /core/x; rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /root/tools/look; mkdir -p /root/apps/Mine/views; echo hi > /root/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /root/layout.json; echo 'raise SystemExit(1)' > /root/apps/Chat/chat/__init__.py")
-    before = inside("cd /root; find . -type f ! -name '*.log' ! -path './apps/Chat/data/*' ! -path './output/*' ! -name recovery ! -name .profile | sort | xargs -d '\\n' md5sum")
+    before = inside("cd /root; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     say("fix", "echo 'exit 1' > /root/.profile", "echo lost", "look x", "echo end")
     check("recovery mode starts when the shell stops working", until(lambda: "shell does not work" in (recovering() or ""), 30), recovering())
     page = until(lambda: json.loads(web("/api/views")[1]))
@@ -931,7 +959,7 @@ def test_recovery():
     say("Recovery", "look x; echo $PATH; ls /root/apps; tail -n 1 /root/apps/Chat/data/chats/fix.jsonl")
     o = outputs("Recovery")
     check("the shell works there, with only the original tools, and the other chats can be read", "is not a file" in o[0] and "/root/tools" not in o[0] and "Mine" in o[0] and "echo lost" in o[0], o)
-    after = inside("cd /root; find . -type f ! -name '*.log' ! -path './apps/Chat/data/*' ! -path './output/*' ! -name recovery ! -name .profile | sort | xargs -d '\\n' md5sum")
+    after = inside("cd /root; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
     say("Recovery", "rm /root/.profile; original restore Chat", "recovery off")
     check("the agent can repair it and leave recovery mode", until(lambda: recovering() is None and web("/apps/Chat/api/chats")[0] == 200, 40), recovering())
@@ -957,7 +985,10 @@ def test_recovery():
 
     inside("mkdir -p /root/apps/killer; printf '#!/bin/sh\\npkill -9 -f core/core.py; sleep 100\\n' > /root/apps/killer/start; chmod +x /root/apps/killer/start; touch /root/apps/killer/start")
     check("recovery mode starts when novum keeps stopping", until(lambda: "Novum stopped 3 times" in (recovering() or ""), 60), recovering())
-    check("and novum keeps running then", back() and "killer" not in inside("pgrep -af killer"))
+    said = inside("cat /run/novum/logs/novum.log")
+    check("the log says so, and all else that happened to novum", all(t in said for t in ("recovery mode is turned on. The user started it.", "recovery mode is turned on. it is time", "recovery mode is turned off", "novum stopped with exit code 137", "recovery mode is turned on. Novum stopped 3 times", "novum started in recovery mode")), said[-3000:])
+    subprocess.run(["docker", "restart", "-t", "2", NAME], check=True, capture_output=True)
+    check("and novum keeps running then, also after a restart of the container", back() and "Novum stopped 3 times" in (recovering() or "") and "killer" not in inside("pgrep -af killer"))
 
 
 def proxy(*args, answers=""):
@@ -1093,7 +1124,7 @@ if __name__ == "__main__":
         blank = inside("cd /root; ls -A . apps tools apps/Chat/plugins").split()
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/apps/Chat/plugins/"], check=True)
         with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_sockets, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
+            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_logs, test_api, test_sockets, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
         for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_models, None), (test_own_programs, None), (test_update, None), (test_damaged, None), (test_recovery, None)]:
             try:
                 r.result() if r else t()

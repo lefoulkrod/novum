@@ -54,7 +54,7 @@ EOF_PAGE
 
 ## The program called start
 
-- It runs as soon as it is there, and again when it changes. If it ends with exit code 0, it is done. If it fails, what it started is ended too, and it is started again. After three times in a row you are told why, and it waits until you change it or run `touch start`. What it prints is in /run/novum/<app>.log.
+- It runs as soon as it is there, and again when it changes. If it ends with exit code 0, it is done. If it fails, what it started is ended too, and it is started again. After three times in a row you are told why, and it waits until you change it or run `touch start`. What it prints is in /run/novum/logs/<app>.log.
 - Only a change of the file `start` itself starts it again. After you change another file that it uses, run `touch start`.
 - To have an API, answer HTTP on the socket file in $NOVUM_SOCKET. You need no port. Novum passes on /apps/<app>/api/<path> as /<path>, and an answer can come in parts. In a view use `novum.api("<path>")`. From the shell, or from another app, use http://localhost:4100/apps/<app>/api/<path>.
 - A WebSocket works too, for what goes both ways all the time, such as a terminal or a remote desktop: `new WebSocket(novum.address("<path>"))` in a view. Novum only passes the bytes on, so the app answers it with a library. Many servers can listen on a socket file by themselves, such as `websockify --unix-listen "$NOVUM_SOCKET"`, which turns any port or socket of this computer into a WebSocket. That is all a VNC viewer such as noVNC needs.
