@@ -22,7 +22,7 @@ header button { min-height: 2rem; }
   header { grid-template-columns: auto minmax(0, 1fr) auto; }
   .side { padding-right: 0; }
   #find { order: 3; margin-right: 4.75rem; width: auto; padding: 0 var(--space-2); }
-  #find span, #find kbd, #launcher footer { display: none; }
+  #find span, #find kbd, #windows span, #launcher footer { display: none; }
 }
 #status { display: flex; align-items: center; min-width: 0; height: 2rem; padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--color-danger-soft); color: var(--color-danger);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -38,10 +38,12 @@ header:has(#status:not(:empty), #undo:not([hidden])) #collapse { display: none; 
   #collapse .icon { rotate: 180deg; }
   &:hover #collapse { color: var(--color-text); }
 }
-.whole > header, .whole .strip { display: none; }
-.whole #stage { margin: 0; }
-.whole .group { border: 0; border-radius: 0; }
-.whole iframe { border-radius: 0; }
+/* A view that is the whole page. The button to go back is in the bar, also when that is thin */
+#windows { flex: none; }
+.full .strip { display: none; }
+.full #stage { margin: 0; }
+.full .group { border: 0; border-radius: 0; box-shadow: none; }
+.full iframe { border-radius: 0; }
 /* The launcher: a field to type in, and what was found under it */
 #launcher { width: min(36rem, calc(100vw - 2 * var(--space-4))); max-height: min(30rem, 70dvh); margin: 14dvh auto 0; padding: 0; overflow: hidden;
   border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-raised); color: var(--color-text); box-shadow: var(--shadow-lg);
@@ -94,7 +96,7 @@ header:has(#status:not(:empty), #undo:not([hidden])) #collapse { display: none; 
 .tab .small:hover { background: var(--color-line-strong); }
 .tab:hover .small, .tab.on .small, .tab .small:focus-visible { opacity: 1; }
 .space { flex: 1; min-width: var(--space-3); }
-@container (max-width: 12rem) { .space, .space ~ .small { display: none; } }      /* a narrow window keeps its room for the tabs */
+@container (max-width: 12rem) { .space, .strip > .small { display: none; } }      /* a narrow window keeps its room for the tabs */
 iframe { border: 0; background: var(--color-surface); border-radius: 0 0 calc(var(--window-radius) - 1px) calc(var(--window-radius) - 1px); }
 .bar::after { content: ""; position: absolute; inset: 0; margin: auto; border-radius: var(--radius-full); background: var(--color-accent); opacity: 0; transition: opacity var(--motion-fast); }
 .bar.upright::after { width: 3px; height: calc(100% - 2 * var(--space-3)); }

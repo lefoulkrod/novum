@@ -2,22 +2,29 @@
 
 import { $, closeMenu, el, icon, mac, recoveryItems, state } from "./common.js";
 import { drag } from "./drag.js";
+import { groups } from "./draw.js";
 import { arrangements } from "./menus.js";
 import { resetAll, undo, unreset, views } from "./sync.js";
-import { homeOf, show } from "./tree.js";
+import { homeOf, join, label, show, shown } from "./tree.js";
 import { frames } from "./views.js";
 
 // The user types a part of a name and presses Enter: the views first, then what can be done with the page.
 export const launcher = $("#launcher");
 const ask = $("#ask"), results = $("#results");
 let rows = [], at = 0;
+let beside = null;      // the view that the picked one gets a tab beside, if the launcher was opened by the + there
 export let pulse = null;       // the view that the launcher went to, for a moment
-export function go(name) {                                   // to a view, opened if it was not
-  state.front = state.current = pulse = name; show(name);
+export function go(name, mate) {                      // to a view, opened if it was not, or as a tab beside mate
+  state.front = state.current = pulse = name;
+  if (mate) join(name, mate); else show(name);
   setTimeout(() => { if (state.current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
   setTimeout(() => { if (pulse === name) pulse = null; }, 1000);
 }
 function entries() {
+  if (beside) {
+    const here = groups.map(g => shown(g.n)).find(names => names.includes(beside)) ?? [];      // on a phone that is every open view
+    return views.filter(v => !here.includes(v.name)).map(v => ({ head: `Open beside ${label(beside)}`, icon: v.problem ? "alert" : "views", text: v.title, note: v.problem || (homeOf(v.name) ? "Moves here" : ""), act: v.problem ? null : () => go(v.name, beside) }));
+  }
   const where = v => { const n = homeOf(v.name); return v.problem || (!n ? "" : n.minimized ? "Minimized" : v.name === state.current ? "You are here" : "Open"); };
   return [
     ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
@@ -27,7 +34,7 @@ function entries() {
     ...recoveryItems().map(([icon, text, act, note]) => ({ head: "Actions", icon, text, act, note })),
   ];
 }
-function fill() {                                     // what fits the words that are typed
+function find() {                                     // what fits the words that are typed
   const words = ask.value.toLowerCase().split(/\s+/).filter(Boolean), cut = words.length && RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
   let head = null;
   rows = entries().filter(r => words.every(w => r.text.toLowerCase().includes(w)));
@@ -41,7 +48,7 @@ function fill() {                                     // what fits the words tha
     row.append(name, el("span", "note", { textContent: r.note || "" }));
     results.append(row);
   });
-  if (!rows.length) results.append(el("div", "none", { textContent: `Nothing is called “${ask.value.trim()}”.` }));
+  if (!rows.length) results.append(el("div", "none", { textContent: words.length ? `Nothing is called “${ask.value.trim()}”.` : "Every view is here already." }));
   light(at);
 }
 function light(i) {
@@ -54,12 +61,14 @@ function run(i) {
   if (!rows[i]?.act) return;
   launcher.close(); rows[i].act();
 }
-export function launch() {
+export function launch(mate = null) {
   if (launcher.open) return launcher.close();
   if (!state.layout || drag) return;
-  closeMenu(); ask.value = ""; fill(); launcher.showModal();
+  beside = mate;
+  ask.placeholder = ask.ariaLabel = mate ? "Search views" : "Search views and actions";
+  closeMenu(); ask.value = ""; find(); launcher.showModal();
 }
-ask.oninput = fill;
+ask.oninput = find;
 ask.onkeydown = e => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], can = rows.map((r, i) => r.act ? i : -1).filter(i => i >= 0);
   if (e.key === "Enter") { e.preventDefault(); run(at); }
@@ -68,5 +77,5 @@ ask.onkeydown = e => {
   light(can.at((can.indexOf(at) + step) % can.length));
 };
 launcher.onclick = e => { if (e.target === launcher) launcher.close(); };       // a click beside it
-$("#find").onclick = $("#first").onclick = launch;
+$("#find").onclick = $("#first").onclick = () => launch();
 $("#find kbd").textContent = mac ? "⌘K" : "Ctrl K";

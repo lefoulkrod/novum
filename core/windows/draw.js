@@ -2,10 +2,10 @@
 
 import { $, el, icon, stage, state } from "./common.js";
 import { drag, startBar, startEdge, startMove } from "./drag.js";
-import { pulse } from "./launcher.js";
+import { launch, pulse } from "./launcher.js";
 import { choose, chooseBar } from "./menus.js";
 import { first, save } from "./sync.js";
-import { LEAST, everywhere, fold, label, leaves, openTab, raise, ready, remember, shown, size, take, thin, tidy } from "./tree.js";
+import { LEAST, everywhere, fill, full, homeOf, label, leaves, minimize, openTab, raise, remember, show, shown, size, take, thin, tidy } from "./tree.js";
 import { frameFor, frames } from "./views.js";
 
 export let GAP = 8;            // --gap in the style
@@ -13,8 +13,7 @@ export let groups = [];        // what is drawn: the windows and docked parts
 export let small = false;      // if this is a phone
 
 export function arrange() {                                  // the tree as rectangles on the stage
-  const W = stage.clientWidth, H = stage.clientHeight, bars = [];
-  let groups = [];
+  const W = stage.clientWidth, H = stage.clientHeight, groups = [], bars = [];
   const place = (n, x, y, w, h) => {
     if (n.tabs) { groups.push({ n, x, y, w, h, z: 1 }); return; }
     const list = shown(n), row = !!n.row, all = list.reduce((a, k) => a + size(k), 0), room = (row ? w : h) - GAP * (list.length - 1);
@@ -27,8 +26,8 @@ export function arrange() {                                  // the tree as rect
       at += GAP;
     });
   };
-  if (state.layout.fill && ready(state.layout.fill)) {      // one view is the whole page
-    groups.push({ n: { tabs: [state.layout.fill], open: state.layout.fill }, x: 0, y: 0, w: W, h: H, z: 1, whole: true });
+  if (full()) {         // one view is the whole page
+    groups.push({ n: { tabs: [full()], open: full() }, x: 0, y: 0, w: W, h: H, z: 1 });
   } else if (small) {   // a phone: everything is a tab
     const names = everywhere().flatMap(shown);
     if (names.length) groups.push({ n: { tabs: names, open: names.includes(state.front) ? state.front : names.find(t => leaves(first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
@@ -40,8 +39,6 @@ export function arrange() {                                  // the tree as rect
       const w = Math.min(W, Math.max(160, (n.width ?? 45) / 100 * W)), h = Math.min(H, Math.max(LEAST, (n.height ?? 55) / 100 * H));
       groups.push({ n, w, h, x: Math.max(0, Math.min(W - w, (n.left ?? 25) / 100 * W)), y: Math.max(0, Math.min(H - h, (n.top ?? 20) / 100 * H)), z: 10 + 3 * i, window: true, front: n === last });
     });
-    const only = state.big && groups.find(g => shown(g.n).includes(state.big));
-    if (only) { groups = [Object.assign(only, { x: 0, y: 0, w: W, h: H, big: true })]; bars.length = 0; }
   }
   return { groups, bars };
 }
@@ -51,7 +48,8 @@ const ids = new Map(), id = name => ids.get(name) ?? ids.set(name, ids.size).siz
 export function draw() {
   if (!state.layout) return;
   const focus = document.activeElement?.dataset?.key;
-  document.body.classList.toggle("whole", !!(state.layout.fill && ready(state.layout.fill)));
+  document.body.classList.toggle("full", !!full());
+  $("#windows").hidden = !full();
   document.body.classList.toggle("thin", thin());
   $("#collapse").title = $("#collapse").ariaLabel = thin() ? "Show the whole bar" : "Collapse this bar";
   small = stage.clientWidth < 640;
@@ -59,7 +57,6 @@ export function draw() {
   GAP = gap >= 0 ? gap : 8;
   const all = arrange();
   groups = all.groups;
-  if (!groups.some(g => g.big)) state.big = null;
 
   stage.querySelectorAll(".group, .bar, .edge").forEach(e => e.remove());
   for (const b of all.bars) {
@@ -73,11 +70,11 @@ export function draw() {
     g.strip = g.el.clientTop + g.el.firstChild.offsetHeight;     // measured, because a style can change it
     const tabs = g.el.querySelector(".tabs"), on = tabs.querySelector(".on");
     if (on) tabs.scrollLeft = on.offsetLeft + on.offsetWidth - tabs.offsetLeft - tabs.clientWidth;      // the open tab is in sight
-    if (g.window && !g.big) stage.append(...drawEdges(g));
+    if (g.window) stage.append(...drawEdges(g));
   }
   $("#empty").hidden = groups.length > 0;
   $("#shelf").replaceChildren(...state.layout.windows.filter(n => n.minimized && shown(n).length && !small).map(n => {      // the minimized windows
-    const name = openTab(n), b = el("button", "", { innerHTML: icon("float"), title: `Show ${label(name)} again`, onclick: () => { state.current = name; fold(n, false); } });
+    const name = openTab(n), b = el("button", "", { innerHTML: icon("float"), title: `Show ${label(name)} again`, onclick: () => { state.current = name; show(name); } });
     b.append(el("span", "", { textContent: shown(n).length > 1 ? `${label(name)} +${shown(n).length - 1}` : label(name) }));
     b.style.viewTransitionName = "group-" + id(name);       // morph shrinks the window into it
     return b;
@@ -134,12 +131,12 @@ function drawGroup(g) {
   }
   tabs.onwheel = e => { tabs.scrollLeft += e.deltaY || e.deltaX; };
   strip.onauxclick = e => { const name = e.button === 1 && e.target.closest(".tab")?.dataset.name; if (name) close(name); };      // the middle button closes a tab
-  strip.append(tabs, el("div", "space"));
+  strip.append(tabs, button("plus", "Open a view here", () => launch(on)), el("div", "space"));
   if (!small) {
     const more = button("more", "Move or close " + label(on), () => { const r = more.getBoundingClientRect(); choose(r.left, r.bottom + 4, g.n, on, more); });
     more.ariaHasPopup = "menu";
-    if (g.window && !g.big) strip.append(button("minimize", "Minimize", () => fold(g.n, true)));
-    strip.append(more, button(g.big ? "back" : "fill", g.big ? "Back to its place" : "Fill the page", () => { state.big = g.big ? null : on; morph(); }));
+    if (g.window) strip.append(button("minimize", "Minimize", () => minimize(g.n)));
+    strip.append(more, button("fill", "Fill the page", () => fill(on)));
     strip.onpointerdown = e => startMove(e, g);
     strip.oncontextmenu = e => { e.preventDefault(); choose(e.clientX, e.clientY, g.n, e.target.closest(".tab")?.dataset.name); };      // a tab, or all of them by the empty part
   }
@@ -159,11 +156,11 @@ function drawEdges(g) {                               // over the view, and a li
 export function pick(n, name) {
   state.current = name;
   if (small) { state.front = name; draw(); return; }
-  if (state.big) state.big = name;
   if (openTab(n) === name && !raise(n)) return;
   n.open = name; raise(n); save();
 }
 export function close(...names) {
-  for (const name of names) { remember(name); take([name]); tidy(); }
+  for (const name of names) { if (homeOf(name)) remember(name); take([name]); tidy(); }
+  if (names.includes(state.layout.fill)) delete state.layout.fill;
   state.layout.closed.push(...names); save(true);
 }

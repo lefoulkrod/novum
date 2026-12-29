@@ -2,7 +2,7 @@
 //   docked:  {row: [...]}, {column: [...]} or {tabs: [names], open: name}, each with a size compared to the ones beside it
 //   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front. One with minimized: true is only a button in the bar on top
 //   closed:  names of views that do not open by themselves
-//   fill:    the name of a view that is the whole page, without tabs and without the bar on top
+//   fill:    the name of a view that is the whole page under the bar on top, without tabs. The rest keeps its place
 //   header:  "thin" makes the bar on top a thin strip
 // A file with a mistake in it changes nothing. /home/agent/style.css is added to this page, if there is one.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
@@ -104,9 +104,14 @@ export function show(name) {
   delete n.minimized;
   n.open = name;
   raise(n);
-  if (state.big && !n.tabs.includes(state.big)) state.big = null;
-  if (state.layout.fill) state.layout.fill = name;
+  if (full()) state.layout.fill = name;
   if (old !== JSON.stringify(state.layout)) save(true); else morph();
+}
+export function join(name, mate) {                    // shows a view as a tab beside another one, from wherever it is
+  const home = homeOf(mate);
+  if (!home || home.tabs.includes(name)) return show(name);
+  drop({ into: mate }, [name], name);
+  save(true);
 }
 export function raise(n) {
   const i = state.layout.windows.indexOf(n);
@@ -114,8 +119,13 @@ export function raise(n) {
   state.layout.windows.push(...state.layout.windows.splice(i, 1));
   return true;
 }
-export function fold(n, away) {                              // a window becomes a button in the bar on top, or comes back
-  if (away) n.minimized = true; else { delete n.minimized; raise(n); }
+export function minimize(n) {                         // a window becomes a button in the bar on top. show() brings it back
+  n.minimized = true;
+  save(true);
+}
+export const full = () => state.layout?.fill && ready(state.layout.fill) ? state.layout.fill : null;      // the view that is the whole page
+export function fill(name) {                          // the page with a view, or show all windows again if none is given
+  if (name) state.layout.fill = name; else delete state.layout.fill;
   save(true);
 }
 export const thin = () => state.layout?.header === "thin";
@@ -128,7 +138,7 @@ export function part(where) {                                // a half or a quar
   return { x: where.includes("right") ? w + GAP : 0, y: where.includes("bottom") ? h + GAP : 0, w, h: /top|bottom/.test(where) ? h : H };
 }
 export function tile() {                                     // the windows side by side in rows, with the gap between them. They stay windows
-  state.big = null;
+  delete state.layout.fill;
   const W = stage.clientWidth, H = stage.clientHeight, list = arrange().groups.filter(g => g.window).sort((a, b) => a.y - b.y);
   const across = Math.ceil(Math.sqrt(list.length)), down = Math.ceil(list.length / across), h = (H - GAP * (down - 1)) / down;
   for (let r = 0; r < down; r++) {
@@ -145,7 +155,7 @@ export function grid() {                                     // every open view 
   const rest = leaves(state.layout.docked).filter(n => n.tabs.length);    // views that are not ready keep a place
   state.layout.docked = { column: rows };
   for (const n of rest) dock(n, "right");
-  tidy(); state.big = null; save(true);
+  tidy(); delete state.layout.fill; save(true);
 }
 
 const percent = (v, all) => Math.round(v / all * 1000) / 10;
