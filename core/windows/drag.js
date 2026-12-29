@@ -1,9 +1,9 @@
 // ---- dragging ----
 
 import { $, el, stage, state } from "./common.js";
-import { GAP, arrange, draw, groups, morph, pick, put } from "./draw.js";
+import { GAP, arrange, draw, groups, pick, put } from "./draw.js";
 import { save } from "./sync.js";
-import { LEAST, drop, label, leaves, oldPlace, openTab, part, raise, setPlace, shown, size, take, tidy } from "./tree.js";
+import { LEAST, drop, fill, label, leaves, oldPlace, openTab, part, raise, setPlace, shown, size, take, tidy } from "./tree.js";
 
 export let drag = null;        // what is being moved
 const hint = $("#hint");
@@ -75,10 +75,9 @@ function magnet(r, n, e) {                            // lines a window up with 
 export function startMove(e, g) {                            // a tab, or a whole group by the empty part of its strip
   if (e.button || e.target.closest(".small")) return;
   const name = e.target.closest(".tab")?.dataset.name, all = shown(g.n);
-  if (again(e, g.n)) { state.big = g.big ? null : name || openTab(g.n); morph(); return; }      // a double click fills the page
+  if (again(e, g.n)) { fill(name || openTab(g.n)); return; }      // a double click fills the page
   if (state.current !== (state.current = name || openTab(g.n))) draw();
   if (name) pick(g.n, name); else if (raise(g.n)) save();
-  if (state.big) return;
   const names = name ? [name] : all, open = name || openTab(g.n), was = oldPlace(g.n);
   const moved = g.window && names.length === all.length;      // a whole window goes with the pointer itself. Anything else is shown as an outline
   const says = names.length > 1 ? `${label(open)} and ${names.length - 1} more` : label(open);
