@@ -2,14 +2,12 @@ import os
 import re
 from pathlib import Path
 
-from chat.programs import program_of
-
 ABOUT = 300         # characters of a tool's description the model sees
 MOST = 100          # how many tools are described
 
 
 class Tools:
-    """Programs in a folder, or folders in it with a program called run. The model is told what each one is for, and runs it in the shell."""
+    """Programs in a folder. The model is told what each one is for, and runs it in the shell."""
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
@@ -18,11 +16,8 @@ class Tools:
         lines = []
         for f in sorted(self._folder.glob("[!.]*")):
             try:
-                program = program_of(f)
-                if program.is_file():
-                    lines.append(f"- {f.name}: {_about(program)}" + ("" if os.access(program, os.X_OK) else " (cannot run, it is not executable)"))
-                elif f.is_dir():
-                    lines.append(f"- {f.name}: (cannot run, it is a folder without a program called run)")
+                if f.is_file():
+                    lines.append(f"- {f.name}: {_about(f)}" + ("" if os.access(f, os.X_OK) else " (cannot run, it is not executable)"))
             except OSError:
                 pass
         if len(lines) > MOST:

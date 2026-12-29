@@ -21,17 +21,17 @@ The agent can reach the internet, your local network and your Ollama. Keep that 
 
 ## How it fits together
 
-Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls and WebSockets to, so apps need no ports. A terminal or a remote desktop can be an app too.
+Everything is a tool or an app. A tool is one file, a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls and WebSockets to, so apps need no ports. A terminal or a remote desktop can be an app too.
 
 | | |
 |---|---|
-| `/root/tools` | Tools. Novum comes with `look`, which shows the agent a picture, and one for each service that has models |
+| `/root/tools` | Tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
 | `/root/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
-| `/core` | The core: the launcher, the part that runs apps, the web server, the window system, the shell and recovery mode. The agent can read it but not change it |
+| `/core` | The core: the launcher, the part that runs apps, the web server, the window system and recovery mode. The agent can read it but not change it |
 
 Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 
-An app or a tool that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
+An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
 
 Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
 
@@ -49,7 +49,7 @@ Each service is one program, such as `model-ollama` and `model-anthropic`. They 
 
 ## When something breaks
 
-Small problems are reported to the agent, which fixes them. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs the original Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there, so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
+Small problems are reported to the agent, which fixes them. `novum.log` says when each one began and when it was gone. It is in `/run/novum/logs`, with a log for each app and each `install`. If novum can't start, the agent can't reply or the shell doesn't work, use recovery mode. It runs the original Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there, so that it can repair them. It starts by itself when novum keeps stopping or its shell stops working, and the agent ends it when all is repaired. For anything else, press the round button at the top right, or open http://localhost:4100/?recovery. When you start it, the agent stays in it until you say so.
 
 ## Keys
 
@@ -79,6 +79,7 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 | | |
 |---|---|
 | Restart, keep everything | `docker restart novum` |
+| See what happened | `docker exec novum cat /run/novum/logs/novum.log` |
 | Look inside | `docker exec -it novum bash` |
 | Start over, delete everything it made and your keys | `docker compose down -v` |
 | Run the tests | `./dev test` |

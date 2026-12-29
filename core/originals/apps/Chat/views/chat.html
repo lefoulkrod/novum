@@ -226,6 +226,7 @@ const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
 const IDEAS = ["Make me a shopping list I can see next to this chat", "Show this week's weather in a view", "Make a notes view that saves what I type"];
 const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
+const forUser = problems => Object.fromEntries(Object.entries(problems).filter(([what]) => !/^(apps\/.+\/)?install$/.test(what)));      // an install that fails is told only to the agent, which repairs it
 
 // Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
 // A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
@@ -438,7 +439,7 @@ function pane(root, more) {
   function draw() {
     all = turnsOf(chat, more.from(chat));
     if (at !== null && at >= all.length - 1) at = null;
-    const i = at ?? all.length - 1, t = all[i], latest = at === null, wrong = latest ? [chat.error, more.problems ? chat.problems : {}] : [];
+    const i = at ?? all.length - 1, t = all[i], latest = at === null, wrong = latest ? [chat.error, more.problems ? forUser(chat.problems) : {}] : [];
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [all.length, i, menu, menu && all.map(x => [x.asks[0], x.answer[0]?.title, x.running]), more.barKey()], () => t ? bar(i) : []);
     put("asked", [i, t?.asks, t?.pictures, t?.steps[0]?.title], () => t ? asked(t) : []);
