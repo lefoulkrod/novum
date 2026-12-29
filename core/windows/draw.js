@@ -119,7 +119,7 @@ function drawGroup(g) {
   tabs.role = "tablist";
   for (const name of all) {
     const t = el("div", "tab" + (name === on ? " on" : "")), b = el("button", "", { textContent: label(name), role: "tab", ariaSelected: name === on });
-    t.dataset.name = b.dataset.key = name;
+    t.dataset.name = b.dataset.key = name; b.dataset.label = label(name);
     b.onclick = () => pick(g.n, name);
     b.onkeydown = e => {                              // the arrow keys go from tab to tab
       const to = all[all.indexOf(name) + ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0)];
