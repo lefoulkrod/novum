@@ -41,7 +41,7 @@ services:
       - "127.0.0.1:${NOVUM_SIGN_IN:-4110}:4110"         # answers only while you sign in to a service
       - "127.0.0.1:${NOVUM_SECRETS:-4111}:4111"            # the Secrets window, 11 above the page. What you type there goes past the agent's container
     volumes:
-      - ./core:/core:ro
+      - ./core/ui:/ui:ro       # novum.css, so that the Secrets window looks like the page
       - keys:/data             # the secrets. It has its first name, so that they are kept in an update
       - certificate:/public
     read_only: true

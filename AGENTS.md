@@ -12,10 +12,10 @@ Every pull request adds a file to `core/changes`, such as `2026-12-29-rename-loo
 
 ## Code
 
-- Keep the core small. If the agent can build it, leave it out. What the agent may have its own version of goes in `core/originals`.
+- Keep the core small. If the agent can build it, leave it out. What the agent may have its own version of goes in `core/built-in`.
 - The agent is smart. Tell it clearly how things are before you add a rule or a protection.
-- The core runs as root, and the agent's programs as `agent`. What the core makes in the agent's home it gives to the agent, with `make_folder` or `write_json` of `novum.files`.
+- The core runs as root, and the agent's programs as `agent`. What the core makes in the agent's home it gives to the agent, with `make_folder` or `write_json` of `server.files`.
 - The core knows nothing about chats, and Chat knows nothing about a service that has models.
-- The recovery button and `/?recovery` use only what is in `core/index.html`, so that they work when the rest of the page is broken.
-- The user types a secret only in what the secrets container serves, which is `core/secrets`, or in its terminal commands. That page is never in a frame, because a view beside it can take the focus and with it the secret. The agent can call all that the browser can, so nothing there gives out a secret or changes where a saved one goes. A saved address can be from the agent, so never fill it in where the user types a new secret.
+- The recovery button and `/?recovery` use only what is in `core/ui/index.html`, so that they work when the rest of the page is broken.
+- The user types a secret only in what the secrets container serves, which is in `secrets/internal/page`, or in its terminal commands. That page is never in a frame, because a view beside it can take the focus and with it the secret. The agent can call all that the browser can, so nothing there gives out a secret or changes where a saved one goes. A saved address can be from the agent, so never fill it in where the user types a new secret.
 - No secret may leave the secrets container: not to the agent, a log or an error message.

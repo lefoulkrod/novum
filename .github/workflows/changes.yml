@@ -17,4 +17,4 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 check.py changes
+      - run: python3 tests/check.py changes

@@ -92,7 +92,7 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
 ## Views
 
-- /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
+- /core/ui/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
 - /novum.css gives a view the look of the page.
 - A view keeps running when the user cannot see it, such as in a tab behind another one. If it does something heavy all the time, such as a live chart, a video or an animation, pause that meanwhile: `novum.seen(yes => yes ? play() : pause())`.
 - To check a view, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
@@ -100,7 +100,7 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
 ## Chat
 
-Chat comes with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. For much of what you may want of it, a plugin is enough. They are in /home/agent/apps/Chat/data/plugins, and /core/originals/apps/Chat/chat/plugins/_plugins.py says what they can do.
+Chat comes with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. For much of what you may want of it, a plugin is enough. They are in /home/agent/apps/Chat/data/plugins, and /core/built-in/apps/Chat/chat/plugins/_plugins.py says what they can do.
 
 For the rest, make your own version, in /home/agent/apps/Chat. How to do that, how to go back to the built-in one and how to look for updates is in built-in.md. When you change its views, they load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
 

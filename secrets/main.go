@@ -36,14 +36,8 @@ const (
 	self      = "secrets" + port // its address in compose.yaml
 	returns   = ":4110"          // open only while you sign in
 	window    = ":4111"          // the Secrets window of novum
-	core      = "/core/"         // of novum. The agent cannot change it either
+	look      = "/ui/novum.css"  // of novum's page, so that the window looks the same. The agent cannot change it either
 )
-
-// What the Secrets window is made of.
-var files = map[string]string{
-	"/{$}": core + "secrets/index.html", "/secrets.js": core + "secrets/secrets.js", "/secrets.css": core + "secrets/secrets.css",
-	"/novum.css": core + "novum.css",
-}
 
 const help = `This holds secrets for the agent. The agent gets a list with a fake token for each.
 
@@ -106,7 +100,7 @@ func serve(store *connections.Store, signIns *signin.SignIns) error {
 	logger.Print("secrets is on port ", port[1:])
 	servers := []*http.Server{
 		{Addr: port, Handler: forward.New(self, store, signIns, certificates, logger)},
-		{Addr: window, Handler: page.New(store, files, logger)},
+		{Addr: window, Handler: page.New(store, look, logger)},
 	}
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer done()
