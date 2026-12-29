@@ -26,6 +26,7 @@ Each folder in `core/novum` is a package of the core. Each folder in `core/origi
 - Only what must hold when all else breaks is in the core. The rest is in `core/originals`, and the agent gets a copy to change.
 - The core knows nothing about chats. What is about them is in the Chat app.
 - ✓ The views of Chat use only `novum.js`, the same functions the agent has.
+- The page is `core/index.html` with the files in `core/page`, which the browser loads as they are. What the recovery button and `/?recovery` need is in `index.html` itself and uses none of the others, so that it works when one of those is broken.
 - Help pages in `core/help` are only for the core. An app explains itself in its code.
 
 ## The proxy

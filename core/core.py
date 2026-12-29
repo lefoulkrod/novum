@@ -36,7 +36,7 @@ def make_folder(folder: Path, problems: Problems) -> None:
 
 def release() -> str:
     """Another one when the core is of another version. A page that is still open then loads again."""
-    files = [*CORE.glob("*.*"), *(CORE / "novum").rglob("*.py")]
+    files = [*CORE.glob("*.*"), *(CORE / "page").glob("*.*"), *(CORE / "novum").rglob("*.py")]
     return hashlib.sha256(b"".join(f.read_bytes() for f in sorted(files) if f.is_file())).hexdigest()[:16]
 
 

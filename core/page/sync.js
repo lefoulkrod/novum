@@ -1,0 +1,118 @@
+// ---- keeping in step with the layout file ----
+
+let release;            // the version of novum that this page is of
+let saves = 0, saving = Promise.resolve();      // how many saves are not done, and the last of them
+
+function understand(l) {                              // take what makes sense, and the first place of a view that is in it twice
+  const list = v => Array.isArray(v) ? v : [], had = new Set();
+  const names = v => list(v).filter(t => typeof t === "string" && !had.has(t) && had.add(t));
+  const numbers = (n, keys) => { for (const k of keys) if (!Number.isFinite(n[k]) || k === "size" && n[k] <= 0) delete n[k]; return n; };
+  const part = n => {
+    if (!n || typeof n !== "object") return null;
+    if (Array.isArray(n.tabs)) return numbers({ ...n, tabs: names(n.tabs) }, ["size"]);
+    const key = ["row", "column"].find(k => Array.isArray(n[k]));
+    return key ? numbers({ ...n, [key]: n[key].map(part).filter(Boolean) }, ["size"]) : null;
+  };
+  return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
+}
+let style = null, look = null, tokens = "";      // which version of style.css is on, its element, and the tokens it sets. The views get those too
+function restyle(now) {
+  if (now === style) return;
+  style = now;
+  const old = look;
+  look = now && el("link", "", { rel: "stylesheet", href: "/style.css?" + now });
+  const done = () => {
+    old?.remove();
+    // Only the tokens and the color scheme go to the views. Other rules are for this page.
+    const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
+    tokens = [...look?.sheet?.cssRules || []].filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
+    stage.querySelectorAll("iframe").forEach(tell);
+    if (layout) draw();
+  };
+  if (!look) return done();
+  look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
+  document.head.append(look);
+}
+function save(smooth) {
+  if (smooth) morph(); else draw();
+  saves++;
+  const mine = JSON.stringify(layout);
+  // One at a time, because each needs the version that the one before it made.
+  saving = saving.then(async () => {
+    const r = await post("/api/layout", { layout: JSON.parse(mine), version });
+    if (r.ok) version = (await r.json()).version; else version = null;      // the agent changed the file: take that one
+  }).catch(() => { version = null; }).finally(() => { saves--; });
+}
+async function refresh() {
+  const began = version;
+  let now;
+  try { now = await (await fetch("/api/views")).json(); }
+  catch { $("#status").textContent = "novum is not answering. Trying again."; return; }
+  try {
+    if (drag || saves || began !== version) return;
+    release ??= now.release;
+    if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
+    restyle(now.style ?? null);
+    first = now.first;
+    mode(now.recovery);
+    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: only the originals run" : lost);
+    const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
+    views = now.views;
+    let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem, v.url])]);
+    if (now.layout && now.version !== version) { layout = understand(now.layout); version = now.version; changed = true; }
+    if (!layout) { layout = understand(first); changed = true; }
+    if (!now.layout) version = now.version;
+    const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !layout.closed.includes(v.name));
+    if (fresh.length && now.layout) {
+      for (const v of fresh) if (v.own) layout.closed.push(v.name); else { arrive(v.name); front = v.name; }
+      save(true);
+    } else if (changed) morph();
+    reload();
+  } catch (e) { console.error(e); }
+}
+
+addEventListener("recovery", () => { version = null; });       // novum starts again: read the layout anew
+function mode(why) {
+  known = true;
+  if (recovering !== !!why) { recovering = !!why; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
+  document.body.classList.toggle("recovering", recovering);
+}
+function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something
+  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name).app).find(app => now.problems[`apps/${app}/start`] || now.problems[`apps/${app}/install`]);
+  return open ? `${open} does not run. If you cannot chat, use recovery mode` : now.installing ? `Installing what ${now.installing.replace(/^\w+\//, "")} needs` : "";
+}
+
+let undo = false, undoTimer;
+async function reset() {
+  await saving;
+  const r = await post("/api/layout/reset");
+  if (!r.ok) throw Error("reset did not work");
+  for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
+  frames.clear(); big = null; front = null; version = null; layout = null; was.clear(); restyle(null);
+}
+function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
+  undo = on; $("#undo").hidden = !on;
+  clearTimeout(undoTimer);
+  if (on) undoTimer = setTimeout(() => offer(false), 10000);
+}
+async function resetAll() {
+  try { await reset(); offer(true); } catch { $("#status").textContent = "Reset did not work. Try again."; }
+  refresh();
+}
+async function unreset() {
+  try { offer(false); await saving; await post("/api/layout/undo"); version = null; } catch { $("#status").textContent = "Undo did not work. Try again."; }
+  refresh();
+}
+also.push(() => layout?.fill && ["back", "Show all windows", () => { delete layout.fill; save(true); }]);       // in the menu of the recovery button
+$("#undo").onclick = unreset;
+
+new ResizeObserver(() => layout && draw()).observe(stage);
+
+(async () => {
+  await asked;                              // /?recovery, in index.html
+  if (location.search === "?reset") {       // for when a view hangs the page, or a style hides the button: nothing is loaded before this
+    while (!await reset().then(() => true, () => false)) await new Promise(r => setTimeout(r, 1000));
+    history.replaceState(null, "", "/");
+  }
+  while (true) { await refresh(); await new Promise(r => setTimeout(r, 500)); }
+})();
