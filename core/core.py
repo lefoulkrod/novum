@@ -21,6 +21,7 @@ from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 from novum.recovery import Recovery
+from novum.trust import trust
 from novum.watch import Watch
 from novum.web import Site, page_server, views_server
 
@@ -29,6 +30,7 @@ USER = "agent"       # who the agent's programs run as. The core is root, so tha
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
 RECOVERY = INTERNAL / "recovery"     # if it is on, and what is saved there
+CERTIFICATE = Path("/proxy/proxy.pem")       # of the proxy, which puts the real keys in what programs send
 ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
@@ -53,6 +55,10 @@ def main() -> None:
     problems, watch = Problems(RUN / "problems.json", logs), Watch()
     # A moment later, so that whoever asked for it still gets an answer
     recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
+    try:
+        trust(CERTIFICATE)
+    except OSError as e:
+        problems.set("proxy", f"programs do not trust the proxy, so the keys that `keys` lists do not work. {e}")
     normal = not recovery.on
     if normal:
         for folder in (APPS, TOOLS):
