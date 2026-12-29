@@ -31,11 +31,12 @@ export function frameFor(name) {
   if (!frames.has(name)) { const f = load(ready(name)); frames.set(name, f); stage.append(f); }
   return frames.get(name);
 }
-export function reload() {
+export function reload() {                                  // true if it has to look again soon
+  let soon = false;
   for (const [name, f] of frames) {
     const v = ready(name), now = v?.changed;
     if (!v || now === (f.next || f).version) { delete seen[name]; continue; }
-    if (seen[name] !== now) { seen[name] = now; continue; }     // wait until the agent is done writing
+    if (seen[name] !== now) { seen[name] = now; soon = true; continue; }     // wait until the agent is done writing
     // Load the new one behind the old one, so that nothing flashes.
     f.next?.remove();
     const next = f.next = load(v);
@@ -48,6 +49,7 @@ export function reload() {
     next.onload = swap; setTimeout(swap, 4000);
     stage.append(next);
   }
+  return soon;
 }
 export const tell = f => f.contentWindow.postMessage({ novum: 1, shared, tokens }, "*");
 addEventListener("message", e => {

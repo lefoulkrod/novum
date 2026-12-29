@@ -21,6 +21,7 @@ from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 from novum.recovery import Recovery
+from novum.watch import Watch
 from novum.web import Site, page_server, views_server
 
 APPS, TOOLS, ORIGINALS = HOME / "apps", HOME / "tools", CORE / "originals"
@@ -49,7 +50,7 @@ def release() -> str:
 def main() -> None:
     INTERNAL.mkdir(parents=True, exist_ok=True)
     logs = Logs(RUN / "logs", INTERNAL / "pipes")
-    problems = Problems(RUN / "problems.json", logs)
+    problems, watch = Problems(RUN / "problems.json", logs), Watch()
     # A moment later, so that whoever asked for it still gets an answer
     recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
     normal = not recovery.on
@@ -57,10 +58,10 @@ def main() -> None:
         for folder in (APPS, TOOLS):
             make_agent_folder(folder, problems)
         tools, env = [TOOLS, ORIGINALS / "tools"], {}
-        apps = Apps(ORIGINALS / "apps", APPS, tools, lambda name: APPS / name / "data")
+        apps = Apps(ORIGINALS / "apps", APPS, tools, lambda name: APPS / name / "data", watch)
     else:       # only what is built in runs, and what it saves is kept apart. Nothing in the agent's home is loaded or changed
         tools, env = [ORIGINALS / "tools"], {"NOVUM_RECOVERY": "1"}
-        apps = Apps(ORIGINALS / "apps", None, tools, lambda name: RECOVERY / recovery.id / name)
+        apps = Apps(ORIGINALS / "apps", None, tools, lambda name: RECOVERY / recovery.id / name, watch)
     for folder in [SHARED] if normal else [SHARED, RECOVERY / recovery.id]:
         make_folder(folder)
         shutil.chown(folder, USER, USER)
@@ -71,7 +72,9 @@ def main() -> None:
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
     layout = Layout(place / "layout.json", place / "style.css", CORE / "layout.json", apps)
-    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, logs, recovery)
+    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, logs, recovery, watch)
+    for folder in (place, RUN):         # the layout and the style, and the problems
+        watch.add(folder)
 
     def look() -> None:
         logs.cut()

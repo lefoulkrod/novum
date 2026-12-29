@@ -1,10 +1,13 @@
 import html
 import os
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from novum.watch import Watch
 
 
 @dataclass(frozen=True)
@@ -18,12 +21,18 @@ class App:
 class Apps:
     """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, built_in: Path, own: Path | None, tools: list[Path], data: Callable[[str], Path]) -> None:
+    def __init__(self, built_in: Path, own: Path | None, tools: list[Path], data: Callable[[str], Path], watch: Watch) -> None:
         """built_in has the apps that novum comes with, and own those of the agent. One in own runs instead of a built-in one with its name. In
         recovery mode there is no own. tools are folders of programs that a view may run too, and the first that has one counts. data(name) is where
         the app with that name keeps what it saves."""
         self._built_in, self._own, self._tools, self._data = built_in, own, tools, data
         self.locked = own is None       # the agent cannot have changed them
+        self._watch = watch
+        self._lock = threading.Lock()
+        self._seen: tuple[int, list[dict[str, Any]]] = (-1, [])     # the views, and the count of the watch when they were looked at
+        for folder in (built_in, own):
+            if folder:
+                watch.add(folder)
 
     def all(self) -> dict[str, App]:
         found = {}
@@ -37,11 +46,19 @@ class Apps:
         return found
 
     def views(self) -> list[dict[str, Any]]:
-        """Every view, those of novum's own apps first. An app with nothing to run or show is in it too, as a problem."""
+        """Every view, those of novum's own apps first. An app with nothing to run or show is in it too, as a problem. It looks at their files only
+        when something changed."""
+        with self._lock:
+            count = self._watch.count()
+            if count != self._seen[0]:
+                self._seen = (count, self._look())
+            return self._seen[1]
+
+    def _look(self) -> list[dict[str, Any]]:
         found = []
         for app in sorted(self.all().values(), key=lambda a: not a.built_in):
             try:
-                found += _views(app)
+                found += _views(app, self._watch)
             except OSError as e:
                 found.append(_view(app, app.name, "", problem=str(e)))
         return found
@@ -63,9 +80,11 @@ def _is_version(folder: Path) -> bool:
     return (folder / "start").exists() or (folder / "views").exists()
 
 
-def _views(app: App) -> list[dict[str, Any]]:
+def _views(app: App, watch: Watch) -> list[dict[str, Any]]:
+    watch.add(app.folder)
+    watch.add(app.folder / "views")
     pages = [p for p in sorted((app.folder / "views").glob("[!.]*.html")) if p.is_file()]
-    found = [_view(app, f"{app.name}/{p.stem}", f"views/{p.name}", title=_title(p), changed=_changed(app.folder, [o for o in pages if o != p])) for p in pages]
+    found = [_view(app, f"{app.name}/{p.stem}", f"views/{p.name}", title=_title(p), changed=_changed(app.folder, [o for o in pages if o != p], watch)) for p in pages]
     if not pages and not (app.folder / "start").exists():
         found.append(_view(app, app.name, "", problem="it needs a folder called views with pages in it, such as views/main.html, or a program called start"))
     return found
@@ -81,12 +100,14 @@ def _title(page: Path) -> str | None:
     return html.unescape(found[1])[:60] if found else None
 
 
-def _changed(folder: Path, others: list[Path]) -> str:
+def _changed(folder: Path, others: list[Path], watch: Watch) -> str:
     """When the pages and programs of a view last changed. Those in others are only for the app's other views. Data and other files do not count. A
     view follows data itself, and its own program can write files all the time, so loading the view again for that could go on forever."""
     last = 0
     for at, folders, files in os.walk(folder):
         folders[:] = [f for f in folders if f[0] not in "._" and f != "node_modules" and not (f == "data" and Path(at) == folder)]
+        for f in folders:
+            watch.add(Path(at, f))
         for f in files:
             if f[0] != "." and Path(at, f) not in others:
                 try:

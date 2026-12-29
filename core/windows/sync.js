@@ -10,6 +10,7 @@ export let views = [];         // what /api/views said last
 let version = null;     // of the layout file
 export let first = null;       // the layout that novum starts with
 let release;            // the version of novum that this page is of
+let mark = "", asking = null;   // what the server calls all that this page knows, and the request that waits for something else. See unsure
 let saves = 0, saving = Promise.resolve();      // how many saves are not done, and the last of them
 
 function understand(l) {                              // take what makes sense, and the first place of a view that is in it twice
@@ -50,14 +51,26 @@ export function save(smooth) {
   // One at a time, because each needs the version that the one before it made.
   saving = saving.then(async () => {
     const r = await post("/api/layout", { layout: JSON.parse(mine), version });
-    if (r.ok) version = (await r.json()).version; else version = null;      // the agent changed the file: take that one
-  }).catch(() => { version = null; }).finally(() => { saves--; });
+    if (r.ok) version = (await r.json()).version; else unsure();      // the agent changed the file: take that one
+  }).catch(unsure).finally(() => { saves--; });
 }
-export async function refresh() {
-  const began = version;
+function unsure() { version = null; mark = ""; asking?.abort(); }      // read the layout anew, now
+document.addEventListener("visibilitychange", () => { if (document.hidden) asking?.abort(); });
+export async function follow() {                      // for ever. The server answers when something changed
+  while (true) {
+    // Nobody sees this page. A browser has only 6 connections to novum for all its tabs, so this one gives its own back
+    while (document.hidden && state.layout) await new Promise(done => document.addEventListener("visibilitychange", done, { once: true }));
+    const mine = asking = new AbortController();
+    await refresh(AbortSignal.any([mine.signal, AbortSignal.timeout(30000)]));      // longer than the server lets it wait
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+export async function refresh(signal) {               // with a signal, it waits until there is something that this page does not know
+  const began = version, knew = signal ? mark : "";
   let now;
-  try { now = await (await fetch("/api/views")).json(); }
-  catch { $("#status").textContent = "novum is not answering. Trying again."; return; }
+  mark = "";                                          // until all of the answer is used
+  try { now = await (await fetch("/api/views" + (knew && "?after=" + knew), { signal })).json(); }
+  catch (e) { if (e.name !== "AbortError") $("#status").textContent = "novum is not answering. Trying again."; return; }
   try {
     if (drag || saves || began !== version) return;
     release ??= now.release;
@@ -77,11 +90,11 @@ export async function refresh() {
       for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
-    reload();
+    if (!reload()) mark = now.mark;
   } catch (e) { console.error(e); }
 }
 
-addEventListener("recovery", () => { version = null; });       // novum starts again: read the layout anew
+addEventListener("recovery", unsure);       // novum starts again
 function mode(on) {
   recovery.known = true;
   if (recovery.on !== on) { recovery.on = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); state.big = null; state.layout = null; version = null; was.clear(); }
@@ -101,7 +114,7 @@ export async function reset() {
   const r = await post("/api/layout/reset");
   if (!r.ok) throw Error("reset did not work");
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
-  frames.clear(); state.big = null; state.front = null; version = null; state.layout = null; was.clear(); restyle(null);
+  frames.clear(); state.big = null; state.front = null; unsure(); state.layout = null; was.clear(); restyle(null);
 }
 function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
   undo = on; $("#undo").hidden = !on;
@@ -113,7 +126,7 @@ export async function resetAll() {
   refresh();
 }
 export async function unreset() {
-  try { offer(false); await saving; await post("/api/layout/undo"); version = null; } catch { $("#status").textContent = "Undo did not work. Try again."; }
+  try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { $("#status").textContent = "Undo did not work. Try again."; }
   refresh();
 }
 recovery.also.push(() => state.layout?.fill && ["back", "Show all windows", () => { delete state.layout.fill; save(true); }]);       // in the menu of the recovery button
