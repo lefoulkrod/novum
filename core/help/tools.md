@@ -30,7 +30,7 @@ This is an example of `install`. It works in the same way in the folder of an ap
     python3 -m venv .venv && .venv/bin/pip install faster-whisper
 
 - Novum runs it when it is new or changed, and when the computer was rebuilt. It can run again when all is there already, so let it work then too. It starts in its folder.
-- Do not run it by hand, because it is already running. What it prints is in /run/novum/install/tools-transcribe.log, or apps-<name>.log, and the last line there is its exit code. If it fails you are told, and it is tried again now and then. Only one runs at a time. So keep it plain, without loops that try again, and let its output be seen. The tool is a command a second or two after you made the folder, but may not work before its install is done.
+- Do not run it by hand, because it is already running. What it prints is in /run/novum/install/tools-transcribe.log, or apps-<name>.log, and the last line there is its exit code. If it fails you are told, and it runs again when you change it or `touch` it. Only one runs at a time. So keep it plain, without loops that try again, and let its output be seen. The tool is a command a second or two after you made the folder, but may not work before its install is done.
 - Put packages of a language in the folder itself, such as in `.venv` or `node_modules`. Then two tools can use different versions. Packages of the system, from apt-get, are shared by all. If two need different ones of those, find another way for one of them.
 - `run` can be started from any folder. Its own is `$(dirname "$0")`.
 - What you installed in the shell works too, until the computer is rebuilt. If a tool or an app needs it, write it in its `install`.

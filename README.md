@@ -21,7 +21,7 @@ The agent can reach the internet, your local network and your Ollama. Keep that 
 
 ## How it fits together
 
-Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls to, so apps need no ports.
+Everything is a tool or an app. A tool is a command that runs and finishes. An app has windows on the page, called views, or a program that keeps running, or both. That program can have an API, which novum passes calls and WebSockets to, so apps need no ports. A terminal or a remote desktop can be an app too.
 
 | | |
 |---|---|

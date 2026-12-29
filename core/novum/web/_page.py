@@ -78,8 +78,7 @@ class Page(BaseHTTPRequestHandler):
             self.send({"error": f"what {name} needs is being installed"}, code=503)
         else:
             try:
-                call(self, self.site.runner.socket(name), m[2], self.call_headers)
-                self.site.problems.set(f"apps/{name}/api", None)
+                call(self, self.site.runner.socket(name), m[2], self.call_headers, lambda: self.site.problems.set(f"apps/{name}/api", None))
             except NoAnswerError as e:
                 self.site.problems.set(f"apps/{name}/api", f"it does not answer. {e}")
                 self.send({"error": f"{name} does not answer"}, code=502)
@@ -106,7 +105,7 @@ class Page(BaseHTTPRequestHandler):
             app, name = self.app()
             if app and self.may_show():
                 in_data = name.startswith("data/")
-                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name or "index.html")
+                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
             else:
                 self.send({"error": "not found"}, code=404)
 

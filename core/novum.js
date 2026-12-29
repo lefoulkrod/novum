@@ -13,7 +13,7 @@ const novum = (() => {
   const tell = message => { if (!alone) parent.postMessage({ novum: 1, ...message }, "*"); return true; };
 
   // An error in the view is written down, so that the agent is told. It is forgotten when the view loads again, or when its files change.
-  const view = /\/views\/([^/]+)\.html$/.test(location.pathname) ? `${app}/${decodeURIComponent(RegExp.$1)}` : app;
+  const view = `${app}/${decodeURIComponent(location.pathname.split("/").pop()).replace(/\.html$/, "")}`;      // as in the layout
   let wrong = false, reports = Promise.resolve();
   const report = problem => { reports = reports.then(() => post("/api/problems", { view, problem })).catch(() => {}); };      // one after the other
   const failed = text => { if (text && !wrong && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame
@@ -99,7 +99,7 @@ const novum = (() => {
     // The API of an app: what its program called start answers. You can also use fetch, at /apps/<app>/api/<path>.
     // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer.
     api: (path, value, other = app) => fetch(api.address(path, other), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
-    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, or to use fetch
+    address: (path, other = app) => `/apps/${encodeURIComponent(other)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
     // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.

@@ -10,22 +10,13 @@ let seen = {};          // versions of views that were seen once, and are loaded
 recall();
 
 function load(v) {
-  // An address of this page itself would let a view change the page.
-  const apart = v.url && new URL(v.url).origin === location.origin;
   const f = el("iframe", "", { title: v.title });
   f.dataset.name = v.name;
-  f.version = v.url + " " + v.changed;
+  f.version = v.changed;
   f.addEventListener("load", () => f.contentWindow && tell(f));     // novum.js also asks, but a view may do without it
-  if (!recovering) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox" + (apart ? "" : " allow-same-origin");
-  if (v.url) whenUp(v.url, f); else f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
+  if (!recovering) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
+  f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   return f;
-}
-async function whenUp(url, f) {                       // the app behind an address can start later than the page
-  for (let i = 0; !i || f.isConnected; i++) {
-    if (await fetch(url, { mode: "no-cors" }).then(() => true, () => false)) break;
-    await new Promise(r => setTimeout(r, 1000));
-  }
-  f.src = url;
 }
 function frameFor(name) {
   if (!frames.has(name)) { const f = load(ready(name)); frames.set(name, f); stage.append(f); }
@@ -33,7 +24,7 @@ function frameFor(name) {
 }
 function reload() {
   for (const [name, f] of frames) {
-    const v = ready(name), now = v && v.url + " " + v.changed;
+    const v = ready(name), now = v?.changed;
     if (!v || now === (f.next || f).version) { delete seen[name]; continue; }
     if (seen[name] !== now) { seen[name] = now; continue; }     // wait until the agent is done writing
     // Load the new one behind the old one, so that nothing flashes.
@@ -49,10 +40,10 @@ function reload() {
     stage.append(next);
   }
 }
-const tell = f => ready(f.dataset.name)?.url || f.contentWindow.postMessage({ novum: 1, shared, tokens }, "*");     // not to outside websites
+const tell = f => f.contentWindow.postMessage({ novum: 1, shared, tokens }, "*");
 addEventListener("message", e => {
   const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
-  if (!f || e.data?.novum !== 1 || ready(f.dataset.name)?.url) return;      // not from outside websites
+  if (!f || e.data?.novum !== 1) return;
   if (typeof e.data.share === "string") {
     shared = { ...shared, [e.data.share]: e.data.value };
     try { sessionStorage[recovering ? "recovery" : "shared"] = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
