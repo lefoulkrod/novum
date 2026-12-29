@@ -1,13 +1,13 @@
-import filecmp
 import json
-import os
 import secrets
 from pathlib import Path
 from typing import Any
 
+from chat.plugins import Tools
+from chat.problems import Problems
 from chat.programs import Programs
 
-TOOLS = "model-*"   # what a model tool is called. /core/help/models.md says what it does
+TOOLS = "model-"    # how the name of a model tool starts. /core/help/models.md says what it does
 REFUSED = 3         # the exit code that says that the model will not take these messages
 
 
@@ -19,16 +19,14 @@ class Model:
     """What answers in every chat: one model of one model tool. A file says which, as {"tool": "model-ollama", "model": "name"}. The picker
     writes it, and the agent can too. It is read before each step."""
 
-    def __init__(self, setting: Path, first: tuple[str, str], tools: Path, originals: Path, programs: Programs) -> None:
-        """first is the tool and the model when there is no setting. tools is the folder with the tools. originals has those that novum came with,
-        for when the agent breaks one."""
-        self._setting, self._first, self._tools, self._originals, self._programs = setting, first, tools, originals, programs
+    def __init__(self, setting: Path, first: tuple[str, str], tools: Tools, programs: Programs, problems: Problems) -> None:
+        """first is the tool and the model when there is no setting."""
+        self._setting, self._first, self._tools, self._programs, self._problems = setting, first, tools, programs, problems
         self._limits: dict[tuple[str, str], int] = {}
-        self.problems: dict[str, str] = {}      # what is wrong with the setting, or with a tool that the agent made or changed
 
     def tools(self) -> list[str]:
         """Every model tool there is."""
-        return sorted(f.name for f in self._tools.glob(TOOLS) if _runs(f))
+        return self._tools.names(TOOLS)
 
     def now(self) -> tuple[str, str]:
         """The tool and the model in use."""
@@ -41,9 +39,9 @@ class Model:
         except FileNotFoundError:
             tool, model = self._first
         except (OSError, ValueError, LookupError, TypeError) as e:
-            self.problems[key] = f"it cannot be used, so {' '.join(self._first)} answers. {type(e).__name__}: {e}"
+            self._problems.set(key, f"it cannot be used, so {' '.join(self._first)} answers. {type(e).__name__}: {e}")
             return self._first
-        self.problems.pop(key, None)
+        self._problems.set(key, None)
         return tool, model
 
     def pick(self, tool: str, model: str) -> None:
@@ -52,7 +50,7 @@ class Model:
     def models(self, tool: str) -> dict[str, Any]:
         """The names of the models of a tool, or why it cannot say."""
         try:
-            return {"models": self._run(self._find(tool), "--list").split("\n"), "problem": None}
+            return {"models": self._run(self._tools.find(tool), "--list").split("\n"), "problem": None}
         except (OSError, RefusedError) as e:
             return {"models": [], "problem": str(e)}
 
@@ -61,7 +59,7 @@ class Model:
         tool, model = now = self.now()
         if not self._limits.get(now):
             try:
-                self._limits[now] = int(json.loads(self._run(self._find(tool), "--about", model)).get("limit") or 0)
+                self._limits[now] = int(json.loads(self._run(self._tools.find(tool), "--about", model)).get("limit") or 0)
             except (OSError, ValueError, AttributeError, TypeError, RefusedError):
                 return 0
         return self._limits[now]
@@ -69,25 +67,19 @@ class Model:
     def ask(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
         """Its next message, and what that cost."""
         tool, model = self.now()
-        given, program, key = json.dumps({"messages": messages, "tools": tools}), self._find(tool), f"tools/{tool}"
-        if not self._is_original(tool, program):
+        given, program, key = json.dumps({"messages": messages, "tools": tools}), self._tools.find(tool), f"tools/{tool}"
+        if program != self._tools.built_in(tool):
             try:
                 reply = self._reply(program, model, given)
-                self.problems.pop(key, None)
+                self._problems.set(key, None)
                 return reply
-            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with an original, the agent can still work and repair its own
-                tool, model = (tool, model) if (self._originals / tool).exists() else self._first
-                program = self._originals / tool
-                self.problems[key] = f"it did not work, so {program} {model} was used. {e}"
+            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with a built-in one, the agent can still work and repair its own
+                tool, model = (tool, model) if self._tools.built_in(tool).exists() else self._first
+                program = self._tools.built_in(tool)
+                self._problems.set(key, f"it did not work, so {program} {model} was used. {e}")
+        else:
+            self._problems.set(key, None)       # its own was deleted
         return self._reply(program, model, given)
-
-    def _find(self, tool: str) -> Path:
-        own = self._tools / tool
-        return own if _runs(own) else self._originals / tool
-
-    def _is_original(self, tool: str, program: Path) -> bool:
-        original = self._originals / tool
-        return original.is_file() and filecmp.cmp(program, original, shallow=False)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
         reply = json.loads(self._run(program, model, given=given))
@@ -108,7 +100,3 @@ class Model:
         if proc.returncode:
             raise OSError(said or f"{program} ended with exit code {proc.returncode}")
         return proc.stdout.decode(errors="replace").strip()
-
-
-def _runs(program: Path) -> bool:
-    return program.is_file() and os.access(program, os.X_OK)

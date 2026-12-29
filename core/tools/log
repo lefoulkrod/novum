@@ -1,0 +1,25 @@
+#!/novum/bin/python3
+"""Writes in your log, and says what is wrong. Use: log TEXT, log --problem TEXT, or log --fixed ID
+
+--problem also puts it on the list of what is wrong now, and prints its id. --fixed takes it off. An app has a log of its own."""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+how = sys.argv[1] if sys.argv[1:2] in (["--problem"], ["--fixed"]) else ""
+text = " ".join(sys.argv[2 if how else 1:]).strip()
+if not text or how == "--fixed" and not text.isdecimal():
+    sys.exit("Use: log TEXT, log --problem TEXT, or log --fixed ID")
+said = {"fixed": int(text)} if how == "--fixed" else {"app": os.environ.get("NOVUM_APP"), "text": text, "problem": how == "--problem"}
+ask = urllib.request.Request("http://127.0.0.1:4100/api/log", json.dumps(said).encode(), {"Content-Type": "application/json"})
+try:
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(ask, timeout=10) as r:
+        answer = json.load(r)
+except urllib.error.HTTPError as e:
+    sys.exit(json.load(e)["error"])
+except OSError as e:
+    sys.exit(f"Novum does not answer, so this was not logged. {e}")
+if how == "--problem":
+    print(answer["id"])

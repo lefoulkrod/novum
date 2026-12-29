@@ -5,6 +5,7 @@ from typing import Any
 from chat.chats import Chats, DamagedError
 from chat.model import Model
 from chat.plugins import Plugins
+from chat.problems import Problems
 
 from ._briefing import Briefing
 from ._shell import Shell
@@ -27,10 +28,10 @@ def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[s
 
 class Agent:
     def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
-                 make_folders: Callable[[], None]) -> None:
+                 problems: Problems, make_folders: Callable[[], None]) -> None:
         """make_folders() is called before each step, because the agent may have deleted some."""
-        self._chats, self._shell, self._briefing, self._make_folders = chats, shell, briefing, make_folders
-        self._step = Step(chats, model, shell, briefing, plugins, self._notify)
+        self._chats, self._shell, self._problems, self._make_folders = chats, shell, problems, make_folders
+        self._step = Step(chats, model, shell, briefing, plugins, problems, self._notify)
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
         self._errors: dict[str, str] = {}       # chat id -> text of the last failure
@@ -40,10 +41,6 @@ class Agent:
 
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
-
-    def problems(self) -> dict[str, str]:
-        """What is wrong with the things the agent made."""
-        return self._briefing.problems()
 
     def say(self, cid: str, text: str, side_of: str | None = None) -> None:
         """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one."""
@@ -112,6 +109,7 @@ class Agent:
         """Keep going until the model answers without using the shell."""
         turn = self._turns[cid]
         try:
+            self._problems.set("the last turn", None)
             while True:
                 with self._lock:
                     self._chats.take_waiting(cid)
@@ -126,6 +124,9 @@ class Agent:
                 self._make_folders()
                 self._step.take(cid, turn)
         except Exception as e:
+            wrong = f"{type(e).__name__}: {e}"
+            if not isinstance(e, DamagedError):     # that is one already
+                self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:
-                self._errors[cid] = f"{type(e).__name__}: {e}"
+                self._errors[cid] = wrong
                 self._turns.pop(cid, None)

@@ -74,7 +74,7 @@ export async function refresh() {
     if (!now.layout) version = now.version;
     const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
     if (fresh.length && now.layout) {
-      for (const v of fresh) if (v.own) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
+      for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
     reload();
@@ -89,7 +89,8 @@ function mode(on) {
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
                                                       // An install that fails is for the agent to repair, so it is shown only for novum's own apps, because without them nobody can tell it
-  const open = state.layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => now.problems[`apps/${v.app}/start`] || v.own && now.problems[`apps/${v.app}/install`]);
+  const wrong = (v, what) => now.problems.some(p => p.in === `apps/${v.app}/${what}`);
+  const open = state.layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => wrong(v, "start") || v.built_in && wrong(v, "install"));
   return open ? `${open.app} does not run. If you cannot chat, use recovery mode` : "";
 }
 

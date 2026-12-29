@@ -1,13 +1,13 @@
 # /home/agent/tools/model-…: programs that ask a model
 
-A model tool is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These came with novum:
+A model tool is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These come with novum:
 
 | | |
 |---|---|
 | `model-ollama` | Models of Ollama, at $OLLAMA_URL |
 | `model-anthropic` | Claude. It finds its key with `keys`. One in /home/agent/keys/anthropic comes first |
 
-To add a service, make an executable program in /home/agent/tools whose name starts with `model-`. It is in the picker of Chat at once. If one that you made or changed fails, a built-in one is used and you are told.
+To add a service, make an executable program in /home/agent/tools whose name starts with `model-`. It is in the picker of Chat at once. If one of yours fails, a built-in one is used and you are told.
 
 ## What it does
 

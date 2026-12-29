@@ -9,19 +9,20 @@ from typing import Any
 from chat.agent import Agent
 from chat.chats import Chats, DamagedError
 from chat.model import Model
+from chat.problems import Problems
 
 
 class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model) -> None:
-        self.chats, self.agent, self.model = chats, agent, model
+    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> None:
+        self.chats, self.agent, self.model, self.problems = chats, agent, model, problems
         super().__init__(str(socket), _Api)
 
 
-def api_server(socket: Path, chats: Chats, agent: Agent, model: Model) -> socketserver.BaseServer:
-    return _Server(socket, chats, agent, model)
+def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> socketserver.BaseServer:
+    return _Server(socket, chats, agent, model, problems)
 
 
 class _Api(BaseHTTPRequestHandler):
@@ -73,7 +74,7 @@ class _Api(BaseHTTPRequestHandler):
         except (DamagedError, OSError) as e:
             messages, waiting, error = [], [], str(e)
         messages = [{k: v for k, v in m.items() if not k.startswith("model-")} for m in messages]      # not what a model tool keeps for itself
-        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "stats": chats.stats(cid), "problems": agent.problems()})
+        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "stats": chats.stats(cid), "problems": self.server.problems.now()})
 
     def _send_picture(self, cid: str, message: int, number: int) -> None:
         try:    # only pictures that a chat mentions

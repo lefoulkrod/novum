@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from novum.files import tail, write_json
+from novum.files import write_json
 from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
@@ -22,7 +22,7 @@ class Installs:
         self._apps, self._programs, self._problems, self._logs = apps, programs, problems, logs
         self._note, self._pid = run / "done.json", run / "pid"
         self._tried: dict[str, str] = {}                    # app -> the version that was started last
-        self._now: dict[str, Any] | None = None             # the one that runs: {"name", "version", "proc", "began"}
+        self._now: dict[str, Any] | None = None             # the one that runs: {"name", "version", "proc", "printed", "began"}
         run.mkdir(parents=True, exist_ok=True)
         try:
             self._done: dict[str, str] = dict(json.loads(self._note.read_text()))
@@ -42,7 +42,7 @@ class Installs:
         if self._apps.locked:
             return
         found = {}
-        for app in sorted(self._apps.all().values(), key=lambda a: not a.own):
+        for app in sorted(self._apps.all().values(), key=lambda a: not a.built_in):
             try:
                 found[app.name] = (app.folder / "install", _version(app.folder / "install"))
             except OSError:
@@ -61,13 +61,12 @@ class Installs:
     def _start(self, name: str, script: Path, version: str) -> None:
         self._tried[name] = version
         try:
-            file = self._logs.of_install(name)
-            file.unlink(missing_ok=True)
-            with file.open("ab") as log:
-                proc = self._programs.start([script], script.parent, log, log)
+            to, printed = self._logs.begin(self._logs.of_install(name))
+            with to:
+                proc = self._programs.start([script], script.parent, to, to, NOVUM_APP=name)
         except OSError as e:
             return self._failed(name, version, str(e))
-        self._now = {"name": name, "version": version, "proc": proc, "began": time.time()}
+        self._now = {"name": name, "version": version, "proc": proc, "printed": printed, "began": time.time()}
         self._pid.write_text(self._programs.note(proc))
 
     def _watch(self, now: dict[str, Any]) -> None:
@@ -78,10 +77,10 @@ class Installs:
             return
         self._now = None
         self._pid.unlink(missing_ok=True)
-        with log.open("a") as f:
-            f.write(f"\n[exit code {code}]\n")
+        end = now["printed"].end()
+        self._logs.finish(log, code)
         if code:
-            return self._failed(name, now["version"], f"ended with exit code {code}. All it printed is in {log}. The end of it: {tail(log)}")
+            return self._failed(name, now["version"], f"ended with exit code {code}. All it printed is in {log}. The end of it: {end}")
         self._done[name] = now["version"]
         write_json(self._note, self._done)
         self._problems.set(f"apps/{name}/install", None)

@@ -225,8 +225,8 @@ const first = text => String(text ?? "").trim().split("\n")[0];
 const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, "");      // a line of markdown without its signs
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
 const IDEAS = ["Make me a shopping list I can see next to this chat", "Show this week's weather in a view", "Make a notes view that saves what I type"];
-const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
-const forUser = problems => Object.fromEntries(Object.entries(problems).filter(([what]) => !/^(apps\/.+\/)?install$/.test(what)));      // an install that fails is told only to the agent, which repairs it
+const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
+const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && !(chat.error && p.problem.includes(chat.error)));      // an install that fails is told only to the agent, which repairs it
 
 // Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
 // A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
@@ -439,13 +439,13 @@ function pane(root, more) {
   function draw() {
     all = turnsOf(chat, more.from(chat));
     if (at !== null && at >= all.length - 1) at = null;
-    const i = at ?? all.length - 1, t = all[i], latest = at === null, wrong = latest ? [chat.error, more.problems ? forUser(chat.problems) : {}] : [];
+    const i = at ?? all.length - 1, t = all[i], latest = at === null, wrong = latest ? [chat.error, more.problems ? forUser(chat) : []] : [];
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [all.length, i, menu, menu && all.map(x => [x.asks[0], x.answer[0]?.title, x.running]), more.barKey()], () => t ? bar(i) : []);
     put("asked", [i, t?.asks, t?.pictures, t?.steps[0]?.title], () => t ? asked(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, t?.running && all[i - 1]?.answer, wrong, more.emptyKey()], () => [...(t ? said(t, i) : more.empty()),
-      ...(wrong[0] ? [el("div", "error", wrong[0])] : []), ...Object.entries(wrong[1] ?? {}).map(([k, v]) => el("div", "error", `Problem in ${k}: ${v}`))]);
+      ...(wrong[0] ? [el("div", "error", wrong[0])] : []), ...(wrong[1] ?? []).map(p => el("div", "error", `Problem in ${p.in}: ${p.problem}`))]);
     const where = `${chat.id} ${i} ${t?.answer.length}`;
     if (where !== top) { top = where; scroll.scrollTop = 0; }       // a new turn or a new answer is read from its start
     put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", first(m.content)))] : []; });

@@ -1,5 +1,6 @@
-"""The core of novum. It serves a page with windows, runs the agent's apps, and can start again with only the originals. The agent cannot change
-it. Everything else is an app or a tool, also the chat and the agent itself. The originals of those are in originals/. The agent runs and edits a copy.
+"""The core of novum. It serves a page with windows, runs the agent's apps, and can start again with only what is built in. The agent cannot change
+it. Everything else is an app or a tool, also the chat and the agent itself. The built-in ones are in originals/, and run from there. When the agent
+has its own version of one, that runs instead.
 
 This file reads the settings and connects the packages in novum/. They read no settings themselves."""
 import hashlib
@@ -17,7 +18,6 @@ from novum.apps import Apps, Installs, Runner
 from novum.files import make_folder
 from novum.layout import Layout
 from novum.logs import Logs
-from novum.originals import Originals
 from novum.problems import Problems
 from novum.programs import Programs
 from novum.recovery import Recovery
@@ -48,33 +48,30 @@ def release() -> str:
 
 def main() -> None:
     INTERNAL.mkdir(parents=True, exist_ok=True)
-    logs = Logs(RUN / "logs")
+    logs = Logs(RUN / "logs", INTERNAL / "pipes")
     problems = Problems(RUN / "problems.json", logs)
     # A moment later, so that whoever asked for it still gets an answer
     recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
     normal = not recovery.on
-    originals = Originals(ORIGINALS, HOME, HOME / ".originals.json", HOME / "replaced")
     if normal:
         for folder in (APPS, TOOLS):
             make_agent_folder(folder, problems)
-        for name, wrong in originals.update().items():
-            problems.set(f"the built-in {name}", wrong)
-        path, env = [TOOLS, CORE / "tools"], {}
-        apps = Apps(APPS, TOOLS, ORIGINALS / "apps")
-    else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed
-        path, env = [CORE / "tools", ORIGINALS / "tools"], {"NOVUM_RECOVERY": "1"}
-        apps = Apps(ORIGINALS / "apps", ORIGINALS / "tools", ORIGINALS / "apps", RECOVERY / recovery.id)
+        tools, env = [TOOLS, ORIGINALS / "tools"], {}
+        apps = Apps(ORIGINALS / "apps", APPS, tools, lambda name: APPS / name / "data")
+    else:       # only what is built in runs, and what it saves is kept apart. Nothing in the agent's home is loaded or changed
+        tools, env = [ORIGINALS / "tools"], {"NOVUM_RECOVERY": "1"}
+        apps = Apps(ORIGINALS / "apps", None, tools, lambda name: RECOVERY / recovery.id / name)
     for folder in [SHARED] if normal else [SHARED, RECOVERY / recovery.id]:
         make_folder(folder)
         shutil.chown(folder, USER, USER)
-    programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, path), os.environ["PATH"]]), **env})
+    programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, tools), str(CORE / "tools"), os.environ["PATH"]]), **env})
     installs = Installs(apps, INTERNAL / "install", programs, problems, logs)
     runner = Runner(apps, installs, INTERNAL, SHARED, programs, problems, logs)
     place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
     layout = Layout(place / "layout.json", place / "style.css", CORE / "layout.json", apps)
-    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, recovery)
+    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, logs, recovery)
 
     def look() -> None:
         logs.cut()
@@ -84,9 +81,6 @@ def main() -> None:
             problems.set("install", None)
         except OSError as e:
             problems.set("install", f"what apps need cannot be installed. {e}")
-        if normal:
-            for name, newer in originals.problems().items():
-                problems.set(f"new version of {name}", newer)
 
     try:
         layout.create()

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 from chat.files import append_line, read_lines
+from chat.problems import Problems
 
 
 class DamagedError(Exception):
@@ -15,9 +16,9 @@ class Chats:
     programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. A side chat is <id>_side_<letters>.jsonl. It
     starts as a copy of the other chat, then a system message with "side": "<id of the other chat>"."""
 
-    def __init__(self, folder: Path, log: Path) -> None:
-        self._folder, self._log = folder, log
-        self.problems: dict[str, str] = {}      # "chats/<id>" -> what is wrong with the file. It is kept, but left alone
+    def __init__(self, folder: Path, log: Path, problems: Problems) -> None:
+        self._folder, self._log, self._problems = folder, log, problems
+        self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
         self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
 
     def _steps(self) -> list[dict[str, Any]]:
@@ -43,9 +44,11 @@ class Chats:
         except OSError as e:
             messages, wrong = [], str(e)
         if wrong:
-            self.problems[key] = f"{self.file(cid)} is damaged, so this chat is left alone. Repair the file. {wrong}"
-            raise DamagedError(self.problems[key])
-        self.problems.pop(key, None)
+            wrong = f"{self.file(cid)} is damaged, so this chat is left alone. Repair the file. {wrong}"
+            self._damaged.add(cid)
+            self._problems.set(key, wrong)
+            raise DamagedError(wrong)
+        self._problems.set(key, None)
         return messages
 
     def append(self, cid: str, message: dict[str, Any]) -> None:
@@ -71,8 +74,9 @@ class Chats:
     def ids(self) -> list[str]:
         """Every chat, the latest first."""
         times = {p.stem: p.stat().st_mtime for ext in ("waiting", "jsonl") for p in self._folder.glob(f"*.{ext}")}
-        for key in [k for k in self.problems if k.removeprefix("chats/") not in times]:     # it was deleted
-            self.problems.pop(key, None)
+        for cid in self._damaged - {*times}:        # it was deleted
+            self._damaged.discard(cid)
+            self._problems.set(f"chats/{cid}", None)
         return sorted(times, key=times.__getitem__, reverse=True)
 
     def title(self, cid: str) -> str:

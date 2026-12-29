@@ -3,6 +3,7 @@ from pathlib import Path
 
 from novum.apps import Apps, Installs, Runner
 from novum.layout import Layout
+from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 from novum.recovery import Recovery
@@ -19,6 +20,7 @@ class Site:
     layout: Layout
     programs: Programs
     problems: Problems
+    logs: Logs
     recovery: Recovery
     _reported: dict[str, str] = field(default_factory=dict)      # view -> which version of it had an error in the browser
     _wrong: set[str] = field(default_factory=set)                # the views that are a problem now

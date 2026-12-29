@@ -23,7 +23,7 @@ def page_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 
 class Page(BaseHTTPRequestHandler):
-    """The page, the original views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
+    """The page, the built-in views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
     # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
     call_headers = {"Content-Security-Policy": "sandbox"}
@@ -112,7 +112,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|problems|recovery)", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|problems|log|recovery)", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -123,10 +123,25 @@ class Page(BaseHTTPRequestHandler):
         if self.path == "/api/problems":
             wrong = body.get("problem")
             self.site.report(str(body.get("view")), str(wrong)[:500] if wrong else None)
+        elif self.path == "/api/log":
+            return self.log(body)
         elif self.path == "/api/recovery":
             return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
+        self.send({"ok": True})
+
+    def log(self, body: dict[str, Any]) -> None:
+        """What the command log asks: {"app", "text", "problem": true or false}, or {"fixed": id}."""
+        if "fixed" in body:
+            found = self.site.problems.fix(body["fixed"])
+            return self.send({"ok": True} if found else {"error": f"There is no open problem {body['fixed']}."}, code=200 if found else 404)
+        app, text = body.get("app"), str(body.get("text"))
+        if app not in self.site.apps.all():
+            app = None
+        if body.get("problem"):
+            return self.send({"id": self.site.problems.report(app, text)})
+        self.site.logs.write(app, text)
         self.send({"ok": True})
 
     def other(self) -> None:

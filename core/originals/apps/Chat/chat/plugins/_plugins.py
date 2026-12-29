@@ -1,7 +1,9 @@
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 from chat.files import tail
+from chat.problems import Problems
 from chat.programs import Programs
 
 WAIT = 10           # seconds a script may take
@@ -9,7 +11,7 @@ SHOW = 20_000       # characters of what it prints that the model sees
 
 
 class Plugins:
-    """Folders in the folder plugins of this app, with scripts that run around each step, and text for the model. A plugin has any of these files:
+    """Folders in the folder plugins in the data of this app, with scripts that run around each step, and text for the model. A plugin has any of these files:
 
     - prompt.md: added to the instructions, in every chat.
     - before: runs before each step. What it prints is shown to the model for that step. It may edit the chat file.
@@ -18,9 +20,9 @@ class Plugins:
     The scripts are executable, in any language, run in their own folder, and have 10 seconds. They get CHAT_ID, CHAT_FILE, TOKENS_USED and
     TOKENS_LIMIT. The last two are the size of the last step and the most the model can take. A name that starts with a dot is off."""
 
-    def __init__(self, folder: Path, output: Path, programs: Programs) -> None:
-        self._folder, self._output, self._programs = folder, output, programs
-        self.problems: dict[str, str] = {}      # "plugins/<name>/<script>" -> what went wrong
+    def __init__(self, folder: Path, output: Path, programs: Programs, own: Mapping[str, str], problems: Problems) -> None:
+        """own is the environment that says which app they are of."""
+        self._folder, self._output, self._programs, self._own, self._problems = folder, output, programs, own, problems
 
     def _having(self, name: str) -> list[Path]:
         return [p / name for p in sorted(self._folder.glob("[!.]*")) if (p / name).is_file()]
@@ -35,7 +37,7 @@ class Plugins:
             key, out, err = f"plugins/{script.parent.name}/{name}", self._output / f"{cid}.out", self._output / f"{cid}.err"
             try:
                 with out.open("wb") as o, err.open("wb") as e:
-                    proc = self._programs.start([script], script.parent, o, e, CHAT_ID=cid, **env)
+                    proc = self._programs.start([script], script.parent, o, e, CHAT_ID=cid, **self._own, **env)
                 code = proc.wait(WAIT)
                 wrong = f"exit code {code}: {tail(err)}" if code else None
             except subprocess.TimeoutExpired:
@@ -43,9 +45,7 @@ class Plugins:
                 wrong = f"stopped, it took more than {WAIT} seconds"
             except OSError as e:
                 wrong = str(e)
-            if wrong:
-                self.problems[key] = wrong
-            else:
-                self.problems.pop(key, None)
+            self._problems.set(key, wrong)
+            if not wrong:
                 said.append(out.read_text(errors="replace")[:SHOW].strip())
         return [s for s in said if s]
