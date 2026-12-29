@@ -1,13 +1,13 @@
-# /root/tools/model-…: programs that ask a model
+# /home/agent/tools/model-…: programs that ask a model
 
 A model tool is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These came with novum:
 
 | | |
 |---|---|
 | `model-ollama` | Models of Ollama, at $OLLAMA_URL |
-| `model-anthropic` | Claude. It finds its key with `keys`. One in /root/keys/anthropic comes first |
+| `model-anthropic` | Claude. It finds its key with `keys`. One in /home/agent/keys/anthropic comes first |
 
-To add a service, make an executable program in /root/tools whose name starts with `model-`. It is in the picker of Chat at once. If one that you made or changed fails, an original is used and you are told.
+To add a service, make an executable program in /home/agent/tools whose name starts with `model-`. It is in the picker of Chat at once. If one that you made or changed fails, an original is used and you are told.
 
 ## What it does
 
@@ -33,7 +33,7 @@ It is an object with `messages`, and `tools` if the model may use any. This form
   {"role": "user", "content": "What is in this folder?"},
   {"role": "assistant", "content": "I will look.", "thinking": "A simple question.",
    "tool_calls": [{"id": "call_1", "function": {"name": "shell", "arguments": {"command": "ls"}}}]},
-  {"role": "tool", "tool_call_id": "call_1", "tool_name": "shell", "content": "cat.png", "images": ["/root/cat.png"]},
+  {"role": "tool", "tool_call_id": "call_1", "tool_name": "shell", "content": "cat.png", "images": ["/home/agent/cat.png"]},
   {"role": "system", "content": "A note from a plugin."}
  ],
  "tools": [{"type": "function", "function": {"name": "shell", "description": "Runs a command", "parameters": {"type": "object"}}}]}

@@ -1,4 +1,4 @@
 """Reading and writing files."""
-from ._files import tail, write_json
+from ._files import hand_over, make_folder, tail, write_json
 
-__all__ = ["tail", "write_json"]
+__all__ = ["hand_over", "make_folder", "tail", "write_json"]

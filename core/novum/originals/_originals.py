@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from novum.files import write_json
+from novum.files import hand_over, make_folder, write_json
 
 DATA = "data"       # what an app saves in its folder. It is never a part of the original
 NEWER = ("novum has a new version of it. The agent's own has changes, so it was left alone. Compare it with {original}. Take over what is useful and "
@@ -73,9 +73,9 @@ class Originals:
         own, aside = self._home / name, self._replaced / f"{Path(name).name}.{int(time.time())}"
         there = os.path.lexists(own)
         if there:
-            aside.parent.mkdir(parents=True, exist_ok=True)
+            make_folder(aside.parent)
             if own.is_dir() and not own.is_symlink():       # one by one, so that an app that saves something meanwhile still can
-                aside.mkdir()
+                make_folder(aside)
                 for part in own.iterdir():
                     if part.name != DATA:
                         shutil.move(part, aside / part.name)
@@ -92,10 +92,11 @@ class Originals:
     def _copy(self, name: str, to: Path) -> None:
         for file in self._now[name]:
             target = to / file
-            target.parent.mkdir(parents=True, exist_ok=True)
+            make_folder(target.parent)
             making = target.with_name(f".{target.name}.new")
             shutil.copyfile(self._folder / name / file, making)
             shutil.copymode(self._folder / name / file, making)
+            hand_over(making)
             making.replace(target)
 
     def _copied(self) -> dict[str, Any]:

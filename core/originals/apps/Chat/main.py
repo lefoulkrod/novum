@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-APP, HOME, RUN, CORE = Path(__file__).resolve().parent, Path("/root"), Path("/run/novum"), Path("/core")
+APP, HOME, RUN, CORE = Path(__file__).resolve().parent, Path("/home/agent"), Path("/run/novum"), Path("/core")
 DATA = Path(os.environ.get("NOVUM_DATA", APP / "data"))
 sys.path.insert(0, str(APP))
 
@@ -43,7 +43,7 @@ def main() -> None:
     # Not what is only for this program. Without it, a copy that the agent tries leaves the chats of this one alone.
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")})
     chats = Chats(DATA / "chats", DATA / "steps.jsonl")
-    plugins = Plugins(APP / "plugins", RUN / "internal", programs)
+    plugins = Plugins(APP / "plugins", RUN / "internal" / "agent", programs)
     model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs)
     shell = Shell(tools / "shell", CORE / "tools" / "recovery", HOME, DATA / "background", bool(recovery), programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], RUN / "problems.json", Tools(tools), plugins, chats, model)

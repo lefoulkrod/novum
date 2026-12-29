@@ -3,7 +3,7 @@
 //   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front. One with minimized: true is only a button in the bar on top
 //   closed:  names of views that do not open by themselves
 //   fill:    the name of a view that is the whole page, without tabs and without the bar on top
-// A file with a mistake in it changes nothing. /root/style.css is added to this page, if there is one.
+// A file with a mistake in it changes nothing. /home/agent/style.css is added to this page, if there is one.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
 
 const stage = $("#stage");

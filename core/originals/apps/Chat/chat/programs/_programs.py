@@ -1,3 +1,4 @@
+import contextlib
 import os
 import signal
 import subprocess
@@ -29,7 +30,8 @@ class Programs:
         return subprocess.run(command, input=given.encode(errors="replace"), capture_output=True, env=dict(self._env), check=False)
 
     def kill(self, proc: subprocess.Popen[bytes]) -> None:
-        try:
+        """The second time as root, for what it started with sudo."""
+        with contextlib.suppress(OSError):
             os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        with contextlib.suppress(OSError):
+            self.run(["sudo", "-n", "kill", "-KILL", "--", f"-{proc.pid}"], "")

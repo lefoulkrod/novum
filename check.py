@@ -47,7 +47,7 @@ def check_given(file, tree):
         if getattr(node, "id", "") == "__file__":
             say(file, node, "only core.py and main.py know folders and addresses. Pass this in")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node not in documentation:
-            if re.search(r"/(root|core|run/novum)\b|https?://\w", node.value):
+            if re.search(r"/(home|core|run/novum)\b|https?://\w", node.value):
                 say(file, node, "only core.py and main.py know folders and addresses. Pass this in")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in taken and node.func.id[0].isupper():
             say(file, node, f"only core.py and main.py make a {node.func.id}. Pass it in")

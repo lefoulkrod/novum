@@ -1,4 +1,4 @@
-# /root/apps: windows, and programs that keep running
+# /home/agent/apps: windows, and programs that keep running
 
 An app is a folder. It has views, which are windows on the user's page, or a program that keeps running, or both. Keep all it needs in its folder, so that it works in another novum when the folder is copied there. A name that starts with a dot is off.
 
@@ -13,7 +13,7 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 A view opens by itself, and loads again by itself when you change its pages or the app's programs. A change in `data` does not do that.
 
 ```bash
-mkdir -p /root/apps/Disk/views && cd /root/apps/Disk
+mkdir -p /home/agent/apps/Disk/views && cd /home/agent/apps/Disk
 cat > start <<'EOF_START'
 #!/novum/bin/python3
 # Notes the free space every minute, and answers GET /space with all it noted.
@@ -30,7 +30,7 @@ class Answer(http.server.BaseHTTPRequestHandler):
 class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): daemon_threads = True
 threading.Thread(target=Server(os.environ["NOVUM_SOCKET"], Answer).serve_forever, daemon=True).start()
 while True:
-    noted.append({"time": time.time(), "free": shutil.disk_usage("/root").free})
+    noted.append({"time": time.time(), "free": shutil.disk_usage("/home/agent").free})
     time.sleep(60)
 EOF_START
 chmod +x start
@@ -66,7 +66,7 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
     #!/bin/sh
     set -e
-    apt-get update && apt-get install -y ffmpeg python3-venv
+    sudo apt-get update && sudo apt-get install -y ffmpeg python3-venv
     python3 -m venv .venv && .venv/bin/pip install faster-whisper
 
 - Novum runs it when it is new or changed, and when the computer was rebuilt. It can run again when all is there already, so let it work then too. It starts in its folder.
@@ -84,13 +84,13 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
 ## Chat
 
-Chat came with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. Change it where it is, in /root/apps/Chat. Its views load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
+Chat came with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. Change it where it is, in /home/agent/apps/Chat. Its views load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
 
-    NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /root/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
+    NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /home/agent/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
 
-Then run `touch /root/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
+Then run `touch /home/agent/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
 
-`original restore Chat` puts the original back. Your version goes to /root/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
+`original restore Chat` puts the original back. Your version goes to /home/agent/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
 
 Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. So keep what a plugin needs out of it. If that is missing after a rebuild, you are told that the plugin fails, and can install it again.
 

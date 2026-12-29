@@ -25,7 +25,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "keys", "restart", "models", "own", "recovery", "button", "stopping", "shell", "broken")
+GROUPS = ("together", "keys", "restart", "models", "own", "recovery", "button", "stopping", "shell", "broken", "user")
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": os.environ.get("NOVUM_IMAGE", "novum"),
@@ -185,11 +185,12 @@ def compose(*args):
         subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", more.name, "-p", NAME, *args], env=ENV, check=True, capture_output=True)
 
 
-# Runs what it is sent in the container. To start it once is a lot faster than `docker exec` for each script.
+# Runs what it is sent in the container, as the agent. To start it once is a lot faster than `docker exec` for each script.
 RUNNER = r'''
-import json, subprocess, sys
+import json, os, subprocess, sys
 for line in sys.stdin:
-    r = subprocess.run(["bash"], input=json.loads(line), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    r = subprocess.run(["bash"], input=json.loads(line), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
+                       user="agent", group="agent", extra_groups=[], env={**os.environ, "HOME": "/home/agent"})
     print(json.dumps(r.stdout + r.stderr), flush=True)
 '''
 runners: queue.SimpleQueue[subprocess.Popen[str]] = queue.SimpleQueue()       # those that have nothing to do
@@ -258,7 +259,7 @@ def requests(cid):
 
 def test_shell():
     say("shell", "pkill -f some_name_nobody_has; echo survived", "false | tail -1", "yes | head -1", "exit 3",
-        "touch /core/x || mount -o remount,rw /core || umount /core", "head -c 50000 /dev/zero | tr '\\0' a", "cat; echo not blocked")
+        "sudo touch /core/x || sudo mount -o remount,rw /core || sudo umount /core", "head -c 50000 /dev/zero | tr '\\0' a", "cat; echo not blocked")
     o = outputs("shell")
     check("pkill -f does not kill its own shell", "survived" in o[0], o[0])
     check("a failure inside a pipe is shown", "1 | 0" in o[1], o[1])
@@ -267,18 +268,18 @@ def test_shell():
     check("the core cannot be changed", "[exit code 0]" not in o[4], o[4])
     check("long output is cut", len(o[5]) < 21_000 and "middle cut" in o[5], len(o[5]))
     check("a command that reads input does not hang", "not blocked" in o[6], o[6])
-    said = [json.loads(line) for line in inside("/root/tools/shell --wait 1 'echo begun; sleep 2; echo ended; exit 4'").splitlines()]
+    said = [json.loads(line) for line in inside("/home/agent/tools/shell --wait 1 'echo begun; sleep 2; echo ended; exit 4'").splitlines()]
     check("the shell answers in JSON, and again when a command in the background ends", [(s["status"][:13], s.get("running"), s.get("content"), s.get("end")) for s in said]
           == [("still running", True, "begun\n", None), ("exit code 4", None, None, "begun\nended")], said)
-    said = inside("ulimit -v 200000; /root/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
+    said = inside("ulimit -v 200000; /home/agent/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
     check("output that does not fit in memory is cut too", "middle cut" in said and "y\\nthe end\\n" in said and len(said) < 41_000, said[-500:])
-    inside("cd /tmp/shell; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.png notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /root/tools/shell true")
+    inside("cd /tmp/shell; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.png notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /home/agent/tools/shell true")
     left = inside("cd /tmp/shell; ls 1000000000000000000.* 1000000000000000001.* notes.txt; rm 1000000000000000000.png").splitlines()
     check("output that nothing wrote to for a day is deleted, and no other file", {*left} == {"1000000000000000000.png", "1000000000000000001.txt", "notes.txt"}, left)
 
 
 def test_pictures():
-    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /root/apps/Chat/plugins/eye; cd /root/apps/Chat/plugins/eye; "
+    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/plugins/eye; cd /home/agent/apps/Chat/plugins/eye; "
         "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
     n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
@@ -305,7 +306,7 @@ def test_look():
     said = [m["content"] for m in tools[2:]]
     check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
     check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == ["/tmp/q.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
-    say("look2", "printf '#!/bin/sh\\necho mine\\n' > /root/tools/look; chmod +x /root/tools/look; look x; original restore look")
+    say("look2", "printf '#!/bin/sh\\necho mine\\n' > /home/agent/tools/look; chmod +x /home/agent/tools/look; look x; original restore look")
     check("the agent can change look", outputs("look2")[0].startswith("mine"), outputs("look2"))
 
 
@@ -360,11 +361,15 @@ def test_halt():
     until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
     m = finish("halt")["messages"]
     check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
-    check("no leftovers from finished commands", not [f for f in inside("cat /root/apps/Chat/data/background/*").splitlines() if "/tmp/go" in f])
+    say("haltroot", ["echo begun; sudo sleep 64", 600])
+    until(lambda: inside("pgrep -xf 'sleep 64'").strip())
+    web("/apps/Chat/api/chats/haltroot/stop", {})
+    check("stop also ends what runs with sudo", until(lambda: not chat("haltroot")["running"], 5) and not inside("pgrep -xf 'sleep 64'").strip())
+    check("no leftovers from finished commands", not [f for f in inside("cat /home/agent/apps/Chat/data/background/*").splitlines() if "/tmp/go" in f])
 
 
 def test_hooks():
-    say("hooks", "mkdir -p /root/apps/Chat/plugins/a /root/apps/Chat/plugins/b; cd /root/apps/Chat/plugins; echo 'Always say moo.' > a/prompt.md; "
+    say("hooks", "mkdir -p /home/agent/apps/Chat/plugins/a /home/agent/apps/Chat/plugins/b; cd /home/agent/apps/Chat/plugins; echo 'Always say moo.' > a/prompt.md; "
         "printf '#!/bin/sh\\necho used $TOKENS_USED of $TOKENS_LIMIT\\n' > a/before; printf '#!/bin/sh\\necho $CHAT_ID >> /tmp/after\\n' > a/after; "
         "printf '#!/bin/sh\\necho oh no >&2; exit 4\\n' > b/before; chmod +x */before */after", "echo two")
     data = finish("hooks")
@@ -375,37 +380,37 @@ def test_hooks():
     check("a broken plugin is reported on the page", "plugins/b/before" in data["problems"], data["problems"])
     check("a broken plugin does not stop the chat", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
     check("after runs", "hooks" in inside("cat /tmp/after"))
-    inside("rm -r /root/apps/Chat/plugins/b")
+    inside("rm -r /home/agent/apps/Chat/plugins/b")
 
 
 def test_edit():
-    say("edit", "mkdir -p /root/apps/Chat/plugins/c; cd /root/apps/Chat/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
-        "chmod +x before; echo walrus; echo 'not json' >> /root/apps/Chat/data/chats/edit.jsonl")
+    say("edit", "mkdir -p /home/agent/apps/Chat/plugins/c; cd /home/agent/apps/Chat/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
+        "chmod +x before; echo walrus; echo 'not json' >> /home/agent/apps/Chat/data/chats/edit.jsonl")
     data = finish("edit")
     check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-1]["content"], requests("edit")[-1][-2:])
     check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
 
 
 def test_start():
-    inside('''mkdir -p /root/apps/s /root/apps/once; cd /root/apps
+    inside('''mkdir -p /home/agent/apps/s /home/agent/apps/once; cd /home/agent/apps
 printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; chmod +x s/start once/start''')
     pid = until(lambda: inside("pgrep -xf 'sleep 1111'").strip())
     check("the start program of an app runs", pid)
     inside(f"kill {pid}")
     new = until(lambda: (p := inside("pgrep -xf 'sleep 1111'").strip()) and p != pid and p)
     check("it is run again when it dies", new)
-    inside("sed -i s/1111/2222/ /root/apps/s/start")
+    inside("sed -i s/1111/2222/ /home/agent/apps/s/start")
     check("it is run again when it changes", until(lambda: inside("pgrep -xf 'sleep 2222'").strip() and not inside("pgrep -xf 'sleep 1111'").strip()))
     check("one that ends well is not repeated", inside("cat /tmp/once").split() == ["x"], inside("cat /tmp/once"))
     check("an app without views is not a view, and not a problem", not {"s", "once"} & {v["name"] for v in json.loads(web("/api/views")[1])["views"]})
 
 
 def test_failing_start():
-    inside('''mkdir -p /root/apps/bad /root/apps/touched /root/apps/forgot; cd /root/apps
+    inside('''mkdir -p /home/agent/apps/bad /home/agent/apps/touched /home/agent/apps/forgot; cd /home/agent/apps
 printf '#!/bin/sh\\necho x >> /tmp/$NOVUM_APP; sleep 5432 & echo why; exit 5\\n' | tee bad/start > touched/start; chmod +x bad/start touched/start; echo x > forgot/start''')
     check("a failing one is tried again and reported", until(lambda: "failed 3 times, so it is not started again until it changes, or after `touch`. The last exit code is 5: why" in problems().get("apps/bad/start", "")), problems())
     until(lambda: "failed 3 times" in problems().get("apps/touched/start", ""))
-    inside("touch /root/apps/touched/start")
+    inside("touch /home/agent/apps/touched/start")
     began = time.time()
     check("one that is not executable is reported", until(lambda: "Permission denied" in problems().get("apps/forgot/start", "")), problems())
     check("until it is touched", until(lambda: inside("wc -l < /tmp/touched").strip() == "6"), inside("cat /tmp/touched"))
@@ -413,7 +418,7 @@ printf '#!/bin/sh\\necho x >> /tmp/$NOVUM_APP; sleep 5432 & echo why; exit 5\\n'
     time.sleep(max(0, began + 3 - time.time()))
     check("but only three times", inside("wc -l < /tmp/bad").strip() == "3", inside("cat /tmp/bad"))
     check("and nothing that it started is left", not inside("pgrep -xf 'sleep 5432'").strip())
-    inside("rm -r /root/apps/bad /root/apps/touched /root/apps/forgot")
+    inside("rm -r /home/agent/apps/bad /home/agent/apps/touched /home/agent/apps/forgot")
     check("a problem goes away with the app", until(lambda: "apps/bad/start" not in problems()), problems())
 
 
@@ -478,28 +483,28 @@ def novum_log(what):
 
 def test_logs():
     long = "Long" * 50
-    inside(f'''cd /root/apps; mkdir -p Logs novum Logs-install {long}; printf '#!/bin/sh\\nread x < secret || exit 4\\n' > Logs/start
+    inside(f'''cd /home/agent/apps; mkdir -p Logs novum Logs-install {long}; printf '#!/bin/sh\\nread x < secret || exit 4\\n' > Logs/start
 printf '#!/bin/sh\\necho needs of the app\\n' > Logs/install
 printf '#!/bin/sh\\necho I am Logs-install; exec sleep 6666\\n' > Logs-install/start
 printf '#!/bin/sh\\nseq 300000; echo the end; sleep 4; echo more; exec sleep 6666\\n' > novum/start
 chmod +x Logs/* Logs-install/* novum/*''')
-    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /root/apps/{long}/start; chmod +x /root/apps/{long}/start"], input=APP, text=True, check=True)
+    subprocess.run(["docker", "exec", "-i", "-u", "agent", NAME, "sh", "-c", f"cat > /home/agent/apps/{long}/start; chmod +x /home/agent/apps/{long}/start"], input=APP, text=True, check=True)
     check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start"))), novum_log("apps/Logs/start"))
-    inside("cd /root/apps/Logs; echo x > secret; touch start")
+    inside("cd /home/agent/apps/Logs; echo x > secret; touch start")
     check("and when it was repaired", until(lambda: novum_log("apps/Logs/start")[-1] == "problem gone: apps/Logs/start" and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
     logs = until(lambda: "needs of the app" in (found := inside("cd /run/novum/logs; head -n 1 Logs-install*.log")) and "I am Logs-install" in found)
     check("no two share a log, whatever they are called", logs, inside("cd /run/novum/logs; head -n 1 *"))
     check("an app with a long name has an API too", until(lambda: call(f"{long}/api/x")[0] == 201), problems())
     log = until(lambda: "more" in (text := inside("cat /run/novum/logs/novum_.log")) and text)
     check("a long log keeps its newest half, and goes on", log and 400_000 < len(log) < 600_000 and log.endswith("\n299999\n300000\nthe end\nmore\n") and "\0" not in log, (log or "")[-100:])
-    inside("yes 'not the newest' | head -c 1100000 >> /run/novum/logs/novum.log; mkdir /root/apps/hollow")
+    inside("yes 'not the newest' | head -c 1100000 | sudo tee -a /run/novum/logs/novum.log > /dev/null; mkdir /home/agent/apps/hollow")
     check("so does the log of novum itself", until(lambda: "problem: apps/hollow: it needs" in (text := inside("cat /run/novum/logs/novum.log")) and len(text) < 600_000), len(inside("cat /run/novum/logs/novum.log")))
     check("novum keeps only these in its folder", inside("ls /run/novum").split() == ["internal", "logs", "problems.json"], inside("ls /run/novum"))
-    inside(f"cd /root; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow")
+    inside(f"cd /home/agent; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow")
 
 
 def test_sockets():
-    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir /root/apps/Live; cat > /root/apps/Live/start; chmod +x /root/apps/Live/start"], input=APP, text=True, check=True)
+    subprocess.run(["docker", "exec", "-i", "-u", "agent", NAME, "sh", "-c", "mkdir /home/agent/apps/Live; cat > /home/agent/apps/Live/start; chmod +x /home/agent/apps/Live/start"], input=APP, text=True, check=True)
     until(lambda: call("Live/api/x")[0] == 201)
     for port in (PORT, VIEWS):
         s, answer = upgrade("Live/api/socket", port, f"http://127.0.0.1:{port}")
@@ -522,8 +527,8 @@ def test_sockets():
 
 
 def test_api():
-    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir '/root/apps/My api'; cat > '/root/apps/My api/start'; chmod +x '/root/apps/My api/start'"], input=APP, text=True, check=True)
-    inside("mkdir -p /root/apps/none/views; echo hi > /root/apps/none/views/main.html")
+    subprocess.run(["docker", "exec", "-i", "-u", "agent", NAME, "sh", "-c", "mkdir '/home/agent/apps/My api'; cat > '/home/agent/apps/My api/start'; chmod +x '/home/agent/apps/My api/start'"], input=APP, text=True, check=True)
+    inside("mkdir -p /home/agent/apps/none/views; echo hi > /home/agent/apps/none/views/main.html")
     until(lambda: call("My%20api/api/x")[0] == 201)
     status, text, headers = call("My%20api/api/a%20b?c=d", "PUT", b"hello")
     check("a call reaches the app as it was sent", status == 201 and json.loads(text) == ["PUT", "/a%20b?c=d", "hello"] and headers["X-Mine"] == "yes", (status, text))
@@ -543,14 +548,14 @@ def test_api():
 
 
 def test_silent():
-    inside("mkdir /root/apps/silent; cd /root/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start")
+    inside("mkdir /home/agent/apps/silent; cd /home/agent/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start")
     until(lambda: inside("pgrep -xf 'sleep 999'").strip())
     check("an app that does not answer is reported", call("silent/api/x")[0] == 502 and "does not answer" in problems().get("apps/silent/api", ""), problems())
-    inside("rm -r /root/apps/silent")
+    inside("rm -r /home/agent/apps/silent")
 
 
 def test_tools():
-    say("tools", "cd /root/tools; printf '#!/bin/sh\\n# Says hi. Use: greet NAME\\necho hi $1\\n' > greet; chmod +x greet; "
+    say("tools", "cd /home/agent/tools; printf '#!/bin/sh\\n# Says hi. Use: greet NAME\\necho hi $1\\n' > greet; chmod +x greet; "
         "printf '#!/usr/bin/python3\\n\"\"\"\\nAdds. Use: add 1 2\\n\"\"\"\\nimport os\\n' > add; printf 'import os\\n' > bare; chmod +x bare; head -c 5000 /dev/urandom > junk; "
         "(printf '# '; head -c 9000 /dev/zero | tr '\\0' z) > long", "greet Larry")
     o, system = outputs("tools"), requests("tools")[-1][0]["content"]
@@ -558,12 +563,12 @@ def test_tools():
     check("tools are described in every chat", "- greet: Says hi. Use: greet NAME\n" in system and "- add: Adds. Use: add 1 2 (cannot run" in system, system[-1500:])
     check("a tool without a comment is pointed out", "- bare: (no description" in system and "- junk: " in system)
     check("a long description is cut", "z" * 290 in system and "z" * 310 not in system)
-    inside("cd /root/tools; rm add bare junk long")
+    inside("cd /home/agent/tools; rm add bare junk long")
 
 
 def test_install():
     """Apps can install what they need. None of that holds up anything else."""
-    inside("""mkdir -p /root/apps/Needs /root/apps/Second; cd /root
+    inside("""mkdir -p /home/agent/apps/Needs /home/agent/apps/Second; cd /home/agent
 printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; while [ -e slow ]; do sleep 0.1; done; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
 printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/Needs/start; touch apps/Needs/slow
 printf '#!/bin/sh\\necho Second >> /tmp/installs; sleep 1; echo end Second >> /tmp/installs\\n' > apps/Second/install; printf '#!/bin/sh\\ntrue\\n' > apps/Second/start
@@ -572,28 +577,28 @@ chmod +x apps/Needs/* apps/Second/*""")
     check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
     say("install", "echo quick")
     check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0], chat("install"))      # it runs until slow is gone
-    inside("rm /root/apps/Needs/slow")
+    inside("rm /home/agent/apps/Needs/slow")
     check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/logs"))
-    inside("echo '# more' >> /root/apps/Needs/install")
+    inside("echo '# more' >> /home/agent/apps/Needs/install")
     check("one runs at a time", until(lambda: "end Second" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
     check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
-    inside("rm -r /root/apps/Second")
+    inside("rm -r /home/agent/apps/Second")
 
 
 def test_failing_install():
-    inside("""mkdir -p /root/apps/Fails; cd /root/apps/Fails; printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > install
+    inside("""mkdir -p /home/agent/apps/Fails; cd /home/agent/apps/Fails; printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > install
 printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > start; chmod +x install start""")
     check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
-    inside("touch /root/apps/Fails/install")
+    inside("touch /home/agent/apps/Fails/install")
     check("it runs again after touch, and not by itself", until(lambda: inside("cat /tmp/fails") == "Fails\nFails\n"), inside("cat /tmp/fails"))
-    inside("printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
+    inside("printf '#!/bin/sh\\ntrue\\n' > /home/agent/apps/Fails/install")
     check("a repaired one lets the app start", until(lambda: "never" in inside("ls /tmp/never") and "No such" not in inside("ls /tmp/never")) and "apps/Fails/install" not in problems(), problems())
-    inside("rm -r /root/apps/Fails")
+    inside("rm -r /home/agent/apps/Fails")
 
 
 def test_refused():
-    say("refused", "mkdir -p /root/apps/Chat/plugins/big; cd /root/apps/Chat/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
-        "rm -r /root/apps/Chat/plugins/big", "true")
+    say("refused", "mkdir -p /home/agent/apps/Chat/plugins/big; cd /home/agent/apps/Chat/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
+        "rm -r /home/agent/apps/Chat/plugins/big", "true")
     data = finish("refused")
     last = [r[-1]["content"] for r in requests("refused")]
     check("the loop survives a plugin the model refuses", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
@@ -605,8 +610,8 @@ def test_refused():
 
 def test_views():
     check("a new agent starts with a copy of what novum comes with", {"Chat", "look", "model-ollama", ".originals.json"} <= {*blank} and "changed" not in inside("/core/tools/original").partition("Chat")[0], blank)
-    inside('''cd /root/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
-echo secret > /root/apps/secret.json''')
+    inside('''cd /home/agent/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
+echo secret > /home/agent/apps/secret.json''')
     def listed():
         return json.loads(web("/api/views")[1])
     found = {v["name"]: v for v in listed()["views"] if v["app"] != "Chat"}
@@ -616,8 +621,8 @@ echo secret > /root/apps/secret.json''')
     path = "/apps/To%20do/"
     check("a view is served on its own port", "hello" in web(path + "views/main.html", port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web(path + "views/main.html")[0] == 404 and web(path, port=VIEWS)[0] == 404)
     check("a view's data can be read", json.loads(web(path + "data/items.json", port=VIEWS)[1]) == {"a": 1})
-    check("and saved", web(path + "data/items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/root/apps/To do/data/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/root/apps/To do'"))
-    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "views/main.html", path + "x.json", path + "data/..%2fx.json", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/root/apps/To do/views/main.html'; ls /root/x.json /root/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/root/apps/To do/views/main.html'"))
+    check("and saved", web(path + "data/items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/home/agent/apps/To do/data/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/home/agent/apps/To do'"))
+    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "views/main.html", path + "x.json", path + "data/..%2fx.json", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/home/agent/apps/To do/views/main.html'; ls /home/agent/x.json /home/agent/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/home/agent/apps/To do/views/main.html'"))
     check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../layout.json", "/apps/../layout.json", "/apps/%2e%2e/layout.json", "/apps/secret.json", "/", "/api/nothing")))
     check("a view can use the chats", web("/apps/Chat/api/chats", port=VIEWS)[0] == 200)
     check("Chat's views come from there too, and none from the page's port", "chats.follow(" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404 and web("/apps/Chat/../../core.py", port=VIEWS)[0] == 404)
@@ -625,9 +630,9 @@ echo secret > /root/apps/secret.json''')
     def was():
         return next(v["changed"] for v in listed()["views"] if v["name"] == "To do/main")
     before = was()
-    inside("echo 1 > '/root/apps/To do/data/other.js'")
+    inside("echo 1 > '/home/agent/apps/To do/data/other.js'")
     check("new data does not load a view again", was() == before)
-    inside("mkdir '/root/apps/To do/js'; echo 1 > '/root/apps/To do/js/a.js'")
+    inside("mkdir '/home/agent/apps/To do/js'; echo 1 > '/home/agent/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
     check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
     check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
@@ -640,19 +645,19 @@ def run(path, args, kind="application/json"):
 
 
 def test_programs():
-    inside("""mkdir -p /root/apps/P/bin /root/apps/P/.hid /root/apps/P/views; cd /root/apps/P; echo hi > views/main.html
+    inside("""mkdir -p /home/agent/apps/P/bin /home/agent/apps/P/.hid /home/agent/apps/P/views; cd /home/agent/apps/P; echo hi > views/main.html
 printf '#!/bin/sh\\nprintf "%%s|" "$@"; pwd; echo oops >&2' > show
 printf '#!/bin/sh\\necho partly; exit 3' > bin/fail
 printf '#!/usr/bin/env python3\\nimport time\\nfor i in range(3): print(i); time.sleep(.5)' > slow
 printf '#!/bin/sh\\nsleep 1717 & echo started' > leaves
 printf '#!/bin/sh\\necho on; exec sleep 1818' > forever
 printf 'no first line' > strange; printf '#!/no/such\\n' > nothing
-printf '#!/bin/sh\\necho from a tool' > /root/tools/viewtool; echo '#!/bin/sh' > plain; echo secret > /root/outside
-chmod +x show bin/fail slow leaves forever strange nothing /root/tools/viewtool; cp show .hid/show; cp show .dot
-ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/apps/L; ln -s /root/tools/viewtool toollink""")
+printf '#!/bin/sh\\necho from a tool' > /home/agent/tools/viewtool; echo '#!/bin/sh' > plain; echo secret > /home/agent/outside
+chmod +x show bin/fail slow leaves forever strange nothing /home/agent/tools/viewtool; cp show .hid/show; cp show .dot
+ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /home/agent/apps/L; ln -s /home/agent/tools/viewtool toollink""")
     code, lines = run("/apps/P/show", ["a b", "$(id)", "; ls", "*", ""])
     out = "".join(line.get("out", "") for line in lines)
-    check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/root/apps/P\n", lines)
+    check("a view's program runs in its folder, with its arguments as they are", code == 200 and out == "a b|$(id)|; ls|*||/home/agent/apps/P\n", lines)
     check("errors are kept apart, and the exit code comes last", {"err": "oops\n"} in lines and lines[-1] == {"code": 0}, lines)
     check("a failure gives the output and the exit code", run("/apps/P/bin/fail", [])[1] == [{"out": "partly\n"}, {"code": 3}])
     check("tools can be run too, also by a link", all(run(p, [])[1][0] == {"out": "from a tool\n"} for p in ("/apps/P/viewtool", "/apps/P/toollink")))
@@ -676,9 +681,9 @@ ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/apps/L; ln 
     def was():
         return next(v["changed"] for v in json.loads(web("/api/views")[1])["views"] if v["name"] == "P/main")
     before = was()
-    inside("cd /root/apps/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
+    inside("cd /home/agent/apps/P; echo x > chart.png; echo x > cache.db; echo x > notes.txt")
     check("a file that a program writes does not load the view again", was() == before)
-    inside("echo '# new' >> /root/apps/P/show")
+    inside("echo '# new' >> /home/agent/apps/P/show")
     check("a changed program does", was() != before)
 
 
@@ -687,27 +692,27 @@ def test_layout():
         return json.loads(web("/api/views")[1])
     first = now()
     names = [p["tabs"] for p in first["layout"]["docked"]["row"]]
-    check("the first layout has the history and the chat", names == [["Chat/history"], ["Chat/chat"]] and "Chat/history" in inside("cat /root/layout.json"), first)
+    check("the first layout has the history and the chat", names == [["Chat/history"], ["Chat/chat"]] and "Chat/history" in inside("cat /home/agent/layout.json"), first)
     place = {"docked": {"tabs": ["Chat/chat"]}, "windows": [{"tabs": ["Chat/history"], "left": 10}], "closed": []}
     check("the page can save a layout", web("/api/layout", {"layout": place, "version": first["version"]})[0] == 200 and now()["layout"] == place, now())
     check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
-    inside("""echo '{"docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "mine": 2, "fill": "Notes"}' > /root/layout.json""")
+    inside("""echo '{"docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "mine": 2, "fill": "Notes"}' > /home/agent/layout.json""")
     check("extra keys in a layout are left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
     unusable = ["[]", "{}", '{"docked": {"row": [5]}}', '{"docked": {"tabs": "Chat"}}', '{"docked": {"tabs": ["a"], "size": "big"}}', '{"windows": {}}', '{"windows": [], "closed": 1}', '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
-    check("one that cannot be used is reported", all(inside(f"cat > /root/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
-    inside("echo 'body { color: red }' > /root/style.css")
+    check("one that cannot be used is reported", all(inside(f"cat > /home/agent/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
+    inside("echo 'body { color: red }' > /home/agent/style.css")
     parts = re.findall(r'(?:src|href)="(/[^"]+)"', web("/")[1])
     check("every file of the page is there, and nothing else of the core", "/page/sync.js" in parts and all(web(p)[0] == 200 for p in parts) and web("/page/../core.py")[0] == web("/page/")[0] == 404, parts)
     check("the page gets the agent's style", now()["style"] and "red" in web("/style.css")[1])
     check("a broken layout file is reported", now()["layout"] is None and "cannot be read" in now()["problem"], now())
-    until(lambda: "/root/layout.json" in problems())
+    until(lambda: "/home/agent/layout.json" in problems())
     say("layout", "true")
     finish("layout")
     check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
     check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and [p["tabs"] for p in now()["layout"]["docked"]["row"]] == names and not now()["problem"], now())
     check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
-    check("both are kept", "docked" in inside("cat /root/layout.old.json") and "red" in inside("cat /root/style.old.css"))
-    inside("echo 'body { color: blue }' > /root/style.css")
+    check("both are kept", "docked" in inside("cat /home/agent/layout.old.json") and "red" in inside("cat /home/agent/style.old.css"))
+    inside("echo 'body { color: blue }' > /home/agent/style.css")
     web("/api/layout/reset", {})
     check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
     check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
@@ -742,7 +747,7 @@ def test_side():
     side = finish("trunk_side_1")["messages"]
     check("a side chat starts as a copy of the other chat", side[:4] == before, side)
     check("a command that still runs there is closed here", side[4]["role"] == "tool" and "runs in the other chat" in side[4]["content"], side[4])
-    check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/root/apps/Chat/data/chats/trunk.jsonl" in side[5]["content"], side[5])
+    check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/home/agent/apps/Chat/data/chats/trunk.jsonl" in side[5]["content"], side[5])
     check("and it answers what was asked there", [m["role"] for m in side[6:]] == ["user", "assistant", "tool", "assistant"] and side[8]["content"].startswith("aside") and side[9]["content"] == "done", side[6:])
     web("/apps/Chat/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
     more = finish("trunk_side_1")["messages"]
@@ -758,14 +763,14 @@ def test_side():
 def test_help():
     """Every page the system message sends the agent to exists, and its example works as it is."""
     before = open("core/help/start-here.md").read()
-    names = re.findall(r"^/root/(\w+)", before, re.M)
+    names = re.findall(r"^/home/agent/(\w+)", before, re.M)
     pages = {n: inside(f"cat /core/help/{n}.md") for n in names}
     examples = {n: re.findall(r"```bash\n(.*?)```", text, re.S) for n, text in pages.items()}
     check("each thing in the system message has a help page with one example", len(names) == 4 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
     say("help", "true")
     finish("help")
-    said = {n: inside("PATH=/root/tools:$PATH\n" + e[0]) for n, e in examples.items()}
-    check("the tool example works", "/root/" in said["tools"], said["tools"])
+    said = {n: inside("PATH=/home/agent/tools:$PATH\n" + e[0]) for n, e in examples.items()}
+    check("the tool example works", "/home/agent/" in said["tools"], said["tools"])
     now = json.loads(web("/api/views")[1])
     check("the app example works", until(lambda: json.loads(call("Disk/api/space")[1])[0]["free"] > 0) and "novum.api" in web("/apps/Disk/views/main.html", port=VIEWS)[1] and not [k for k in problems() if "Disk" in k], problems())
     check("the layout and style examples work", now["layout"] and now["layout"]["windows"][0]["tabs"] == ["Clock/main"] and now["style"] and not now["problem"], now)
@@ -784,11 +789,41 @@ def test_system_messages():
     check("a message from the core after an answer is a user message in tags", [m.get("role") for m in woken[-2:]] == ["assistant", "user"] and woken[-1]["content"].startswith("<system-message>\nThe command with pid"), woken[-2:])
     last = requests("hooks")[-1][-1]
     check("what before prints is added to the message before it, in tags", last["role"] == "tool" and last["content"].startswith("two\n\n[exit code 0]\n\n<system-message>\n") and last["content"].endswith("\n</system-message>"), last)
-    check("and is not saved in the chat", "<system-message>" not in inside("cat /root/apps/Chat/data/chats/hooks.jsonl /root/apps/Chat/data/chats/bg.jsonl"))
+    check("and is not saved in the chat", "<system-message>" not in inside("cat /home/agent/apps/Chat/data/chats/hooks.jsonl /home/agent/apps/Chat/data/chats/bg.jsonl"))
+
+
+def test_user():
+    """The agent is an ordinary user with sudo. It cannot stop or change novum by accident."""
+    page = json.loads(web("/api/views")[1])
+    web("/api/layout", {"layout": page["layout"], "version": page["version"]})
+    inside("""mkdir -p /home/agent/apps/Root/views; cd /home/agent/apps/Root; echo hi > views/main.html; printf '#!/bin/sh\\nid -un; echo oops >> /dev/stderr; [ -w $NOVUM_DATA ] && echo can save\\n' > who; cp who start
+printf '#!/bin/sh\\nid -un; sudo sh -c "id -un; echo hi > /etc/installed; echo \\\\$HOME"\\n' > install; chmod +x who start install""")
+    check("the programs of an app run as the user agent", until(lambda: inside("cat /run/novum/logs/Root.log") == "agent\noops\ncan save\n"), inside("cat /run/novum/logs/Root.log"))
+    check("an install does too, and can use sudo", inside("cat /etc/installed /run/novum/logs/Root-install.log").startswith("hi\nagent\nroot\n/root\n"), inside("cat /run/novum/logs/Root-install.log"))
+    web("/apps/Root/data/saved.json", {"a": 1}, port=VIEWS)
+    lines = run("/apps/Root/who", [])[1]
+    check("so does what a view runs", {"out": "agent\n"} in lines and {"err": "oops\n"} in lines and {"out": "can save\n"} in lines, lines)
+    say("user", "id -un; echo $HOME; sudo id -un", "head -c 1 /run/novum/problems.json /run/novum/logs/novum.log; echo x > /run/novum/problems.json; rm -f /run/novum/problems.json; echo x >> /run/novum/logs/novum.log")
+    o = outputs("user")
+    check("so do the commands of the agent, with sudo when it wants", o[0].startswith("agent\n/home/agent\nroot\n"), o[0])
+    check("it can read the problems and the log, and not change them", o[1].count("==>") == 2 and o[1].count("Permission denied") == 3 and "exit code 0" not in o[1] and isinstance(problems(), dict), o[1])
+    others = inside("find /home/agent ! -user agent")
+    check("all that novum writes in its home is the agent's", not others, others)
+
+
+def test_pkill():
+    core = inside("pgrep -f core/core.py")
+    say("killer", "pkill python", "echo after")
+    data = until(lambda: (now := chat("killer"))["messages"][-1]["content"] == "done" and now, 40) or chat("killer")
+    check("after pkill python in the shell the chat goes on", "after" in json.dumps(data["messages"][-2]), data)
+    inside("mkdir /home/agent/apps/Killer; cd /home/agent/apps/Killer; printf '#!/bin/sh\\npkill python; pkill -9 bash; echo tried > /tmp/killed; exec sleep 7777\\n' > start; chmod +x start")
+    check("an app can try it too", until(lambda: inside("cat /tmp/killed") == "tried\n") and back(), problems())
+    check("and novum does not notice", web("/")[0] == 200 and inside("pgrep -f core/core.py") == core and recovering() is None and "novum stopped" not in inside("cat /run/novum/logs/novum.log"), inside("cat /run/novum/logs/novum.log")[-2000:])
+    inside("rm -r /home/agent/apps/Killer /home/agent/apps/Root")
 
 
 def test_restart():
-    inside("""mkdir -p /root/apps/Needs /root/apps/s; cd /root/apps; printf '#!/bin/sh\\necho Needs >> /tmp/installs\\n' > Needs/install
+    inside("""mkdir -p /home/agent/apps/Needs /home/agent/apps/s; cd /home/agent/apps; printf '#!/bin/sh\\necho Needs >> /tmp/installs\\n' > Needs/install
 printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec sleep 2222\\n' > s/start; chmod +x */install */start""")
     until(lambda: inside("pgrep -xf 'sleep 3333'").strip() and inside("pgrep -xf 'sleep 2222'").strip())
     say("stopped", ["sleep 63", 600])
@@ -799,9 +834,9 @@ printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec 
     until(lambda: inside("pgrep -xf 'sleep 63'").strip() and inside("pgrep -xf 'sleep 61'").strip())
     web("/apps/Chat/api/chats/stopped/stop", {})
     check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 63'").strip())
-    inside("""echo '{"role": "user", "content": "sent before the restart"}' > /root/apps/Chat/data/chats/cut.waiting""")
+    inside("""echo '{"role": "user", "content": "sent before the restart"}' > /home/agent/apps/Chat/data/chats/cut.waiting""")
     pid = inside("pgrep -f apps/Chat/main.py").split()[0]
-    inside(f"pkill -f core/core.py; kill -9 {pid}")
+    inside(f"sudo pkill -f core/core.py; kill -9 {pid}")
     time.sleep(1)
     until(lambda: web("/apps/Chat/api/chats")[0] == 200)
     data = finish("cut")
@@ -840,13 +875,13 @@ def test_models():
     check("without a setting, Ollama and $MODEL answer", now == {"tool": "model-ollama", "model": "fake", "tools": ["model-anthropic", "model-ollama"]}, now)
     check("a tool lists its models", models("model-ollama") == {"models": ["blind", "fake"], "problem": None}, models("model-ollama"))
     check("one that cannot says why", "There is no key" in models("model-anthropic")["problem"] and not models("model-anthropic")["models"], models("model-anthropic"))
-    inside("mkdir -p /root/keys; echo key > /root/keys/anthropic; mkdir -p /root/apps/Chat/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /root/apps/Chat/plugins/limit/after; chmod +x /root/apps/Chat/plugins/limit/after")
+    inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/plugins/limit/after; chmod +x /home/agent/apps/Chat/plugins/limit/after")
     check("only models that work are listed", models("model-anthropic")["models"] == ["claude-new", "claude-small"], models("model-anthropic"))
     check("a model that is not there cannot be picked", pick("model-none", "x") == 400 and pick("model-ollama", "") == 400 and pick("model-ollama", 5) == 400)
 
     say("models", "echo from ollama")
     finish("models")
-    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside("cat /root/apps/Chat/data/model.json")) == {"tool": "model-anthropic", "model": "claude-new"}, inside("cat /root/apps/Chat/data/model.json"))
+    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside("cat /home/agent/apps/Chat/data/model.json")) == {"tool": "model-anthropic", "model": "claude-new"}, inside("cat /home/agent/apps/Chat/data/model.json"))
     say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
     data = finish("models")
     sent = [r["body"] for r in claude("models")]
@@ -854,15 +889,15 @@ def test_models():
     check("it gets its own words back as they were, with the thinking", [b["type"] for b in sent[-1]["messages"][-2]["content"]] == ["thinking", "tool_use"] and json.dumps(sent[-1]).count("signature") == 3, sent[-1])
     check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
     check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
-    check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /root/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
+    check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
     pick("model-ollama", "fake")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
     check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "model-anthropic" not in json.dumps(back[1:]) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
 
     pick("model-anthropic", "claude-new")
-    inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /root/apps/Chat/data/chats/models.jsonl
-printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /root/apps/Chat/data/chats/edited.jsonl""")
+    inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
+printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
     say("models", "true")
     say("edited", "true")
     data, other = finish("models"), finish("edited")
@@ -885,33 +920,33 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     wrong = [r["wrong"] for r in map(json.loads, inside("cat /tmp/claude.jsonl").splitlines()) if r["wrong"]]
     check("Claude is never sent what it does not take", not wrong, wrong)
 
-    inside("echo bad > /root/keys/anthropic")
+    inside("echo bad > /home/agent/keys/anthropic")
     web("/apps/Chat/api/chats/badkey", {"text": "hello"})
     check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or "") or "headers" in (chat("badkey")["error"] or ""), chat("badkey"))
     check("the picker says so too", "invalid x-api-key" in models("model-anthropic")["problem"], models("model-anthropic"))
 
-    inside("""cat > /root/tools/model-parrot <<'X'
+    inside("""cat > /home/agent/tools/model-parrot <<'X'
 #!/bin/sh
 # A model that says one thing
 case $1 in --list) echo polly;; --about) echo '{"limit": 7}';; *) echo "{\\"message\\": {\\"content\\": \\"$1 wants a cracker\\"}}";; esac
 X
-chmod +x /root/tools/model-parrot; echo '{"tool": "model-parrot", "model": "polly"}' > /root/apps/Chat/data/model.json""")
+chmod +x /home/agent/tools/model-parrot; echo '{"tool": "model-parrot", "model": "polly"}' > /home/agent/apps/Chat/data/model.json""")
     web("/apps/Chat/api/chats/parrot1", {"text": "hello"})
     check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("model-parrot")["models"] == ["polly"], chat("parrot1"))
-    inside("echo 'exit 1' > /root/tools/model-parrot")
+    inside("echo 'exit 1' > /home/agent/tools/model-parrot")
     say("parrot1", "true")
     data = finish("parrot1")
     check("if it fails, the first one answers and the agent is told", data["messages"][-1]["content"] == "done" and "model-ollama fake was used" in data["problems"].get("tools/model-parrot", ""), data)
-    inside("rm /root/tools/model-parrot")
+    inside("rm /home/agent/tools/model-parrot")
     say("parrot1", "true")
     data = finish("parrot1")
-    check("so it is when the setting names no model", data["messages"][-1]["content"] == "done" and "no model 'polly'" in data["problems"].get("/root/apps/Chat/data/model.json", ""), data["problems"])
-    inside("rm -r /root/apps/Chat/data/model.json /root/keys /root/apps/Chat/plugins/limit")
+    check("so it is when the setting names no model", data["messages"][-1]["content"] == "done" and "no model 'polly'" in data["problems"].get("/home/agent/apps/Chat/data/model.json", ""), data["problems"])
+    inside("rm -r /home/agent/apps/Chat/data/model.json /home/agent/keys /home/agent/apps/Chat/plugins/limit")
 
 
 def test_own_programs():
     """The agent can change what novum came with, and is not lost when that fails."""
-    inside("""cat > /root/tools/model-ollama <<'X'
+    inside("""cat > /home/agent/tools/model-ollama <<'X'
 #!/usr/bin/env python3
 # My own model
 import json, sys
@@ -919,44 +954,44 @@ print(json.dumps({"message": {"content": "from my own model"}}))
 X""")
     web("/apps/Chat/api/chats/own", {"text": "hello"})
     check("the agent can change how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
-    inside("echo 'syntax error (' > /root/tools/model-ollama")
+    inside("echo 'syntax error (' > /home/agent/tools/model-ollama")
     say("own", "true")
     data = finish("own")
     check("the original is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/model-ollama", ""), data)
 
     def views():
         return {v["name"]: v for v in json.loads(web("/api/views")[1])["views"]}
-    inside("cd /root/apps/Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mkdir -p plugins/mine; echo hi > plugins/mine/prompt.md")
+    inside("cd /home/agent/apps/Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mkdir -p plugins/mine; echo hi > plugins/mine/prompt.md")
     say("parrot", "true")
     finish("parrot")
     sent = requests("parrot")[-1][0]["content"]
-    check("the agent can change Chat, with its views and how it behaves", "You are a parrot" in sent and "/root/layout.json" in sent and views()["Chat/chat"]["title"] == "Mine", sent)
+    check("the agent can change Chat, with its views and how it behaves", "You are a parrot" in sent and "/home/agent/layout.json" in sent and views()["Chat/chat"]["title"] == "Mine", sent)
     said = inside("PATH=/core/tools:$PATH; original; original restore nothing")
     check("it can see what it changed", "apps/Chat: changed\n" in said and "tools/look: the original\n" in said and "tools/model-ollama: changed\n" in said and "The names are" in said, said)
     say("putback", "original restore model-ollama; original restore Chat", "echo after")
     check("it can put originals back, and goes on after that", until(lambda: chat("putback")["messages"][-1]["content"] == "done" and not chat("putback")["running"], 30) and views()["Chat/chat"]["title"] == "Chat", chat("putback"))
     check("with what Chat saved", chat("parrot")["messages"][-1]["content"] == "done" and "after" in json.dumps(chat("putback")["messages"]), chat("parrot"))
-    check("what it had is kept", "parrot" in inside("cat /root/replaced/Chat.*/prompt.md") and "syntax" in inside("cat /root/replaced/model-ollama.*") and "No such" in inside("ls /root/replaced/Chat.*/data 2>&1"), inside("ls -R /root/replaced"))
+    check("what it had is kept", "parrot" in inside("cat /home/agent/replaced/Chat.*/prompt.md") and "syntax" in inside("cat /home/agent/replaced/model-ollama.*") and "No such" in inside("ls /home/agent/replaced/Chat.*/data 2>&1"), inside("ls -R /home/agent/replaced"))
     check("then nothing is changed any more", "changed" not in inside("/core/tools/original"), inside("/core/tools/original"))
 
 
 def test_own_shell():
-    inside("cd /root/tools; sed 's/^HOME, /os.environ[\"MINE\"] = \"my own shell\"\\nHOME, /' shell > shell.new; chmod +x shell.new; mv shell.new shell")
+    inside("cd /home/agent/tools; sed 's/^HOME, /os.environ[\"MINE\"] = \"my own shell\"\\nHOME, /' shell > shell.new; chmod +x shell.new; mv shell.new shell")
     say("ownshell", "echo $MINE")
     check("the agent can change its shell", "my own shell" in outputs("ownshell")[0], outputs("ownshell"))
-    shell_breaks("is gone", "rm /root/tools/shell")
-    shell_breaks("cannot run", "chmod -x /root/tools/shell")
+    shell_breaks("is gone", "rm /home/agent/tools/shell")
+    shell_breaks("cannot run", "chmod -x /home/agent/tools/shell")
 
 
 def test_broken_shell():
-    shell_breaks("has a mistake", "echo 'syntax error (' >> /root/tools/shell")
-    shell_breaks("answers something else", "printf '#!/bin/sh\\necho [1]\\n' > /root/tools/shell")
+    shell_breaks("has a mistake", "echo 'syntax error (' >> /home/agent/tools/shell")
+    shell_breaks("answers something else", "printf '#!/bin/sh\\necho [1]\\n' > /home/agent/tools/shell")
 
 
 def shell_breaks(what, how):
     inside(how)
     say("ownshell", "echo lost")
-    started = until(lambda: "/root/tools/shell could not run" in (recovering() or ""), 30) and back()
+    started = until(lambda: "/home/agent/tools/shell could not run" in (recovering() or ""), 30) and back()
     check(f"recovery mode starts when its shell {what}", started, recovering())
     until(lambda: not chat("Recovery")["running"])
     say("Recovery", "original restore shell", "recovery off")
@@ -968,45 +1003,45 @@ def shell_breaks(what, how):
 
 def test_update():
     """A new version of novum is played by a record that says that the copies here are of an old one."""
-    inside("""cd /root; echo old > tools/look; echo old > tools/model-anthropic; echo old > apps/Chat/gone.js; echo 'old Chat' > apps/Chat/prompt.md; mkdir apps/Chat/plugins/mine; echo hi > apps/Chat/plugins/mine/prompt.md
+    inside("""cd /home/agent; echo old > tools/look; echo old > tools/model-anthropic; echo old > apps/Chat/gone.js; echo 'old Chat' > apps/Chat/prompt.md; mkdir apps/Chat/plugins/mine; echo hi > apps/Chat/plugins/mine/prompt.md
 rm tools/model-ollama; /novum/bin/python3 - <<'X'
 import hashlib, json
-kept = json.load(open("/root/.originals.json"))
+kept = json.load(open("/home/agent/.originals.json"))
 def was(text): return hashlib.sha256(text.encode()).hexdigest()
 kept["tools/look"][""] = was("old\\n") + " can run"
 kept["tools/model-anthropic"][""] = was("older\\n")
 kept["tools/model-ollama"][""] = was("old\\n")
 kept["apps/Chat"] |= {"gone.js": was("old\\n"), "prompt.md": was("old Chat\\n") + " can run"}
-json.dump(kept, open("/root/.originals.json", "w"))
+json.dump(kept, open("/home/agent/.originals.json", "w"))
 X
-chmod +x apps/Chat/prompt.md; pkill -f core/core.py""")
+chmod +x apps/Chat/prompt.md; sudo pkill -f core/core.py""")
     back()
-    same = inside("cd /root; cmp tools/look /core/originals/tools/look; cmp apps/Chat/prompt.md /core/originals/apps/Chat/prompt.md; ls apps/Chat/gone.js; cat apps/Chat/plugins/mine/prompt.md")
+    same = inside("cd /home/agent; cmp tools/look /core/originals/tools/look; cmp apps/Chat/prompt.md /core/originals/apps/Chat/prompt.md; ls apps/Chat/gone.js; cat apps/Chat/plugins/mine/prompt.md")
     check("a new version takes the place of a copy that the agent did not change, and leaves what it added", "differ" not in same and "No such file" in same and same.startswith("hi\n") and chat("parrot")["messages"], same)
-    check("one that it changed is left alone, and it is told", inside("cat /root/tools/model-anthropic") == "old\n" and until(lambda: "a new version" in problems().get("new version of tools/model-anthropic", "")) and len([k for k in problems() if k.startswith("new version of")]) == 1, problems())
+    check("one that it changed is left alone, and it is told", inside("cat /home/agent/tools/model-anthropic") == "old\n" and until(lambda: "a new version" in problems().get("new version of tools/model-anthropic", "")) and len([k for k in problems() if k.startswith("new version of")]) == 1, problems())
     check("one that it deleted stays away", "tools/model-ollama: deleted" in inside("/core/tools/original"))
     inside("/core/tools/original keep model-anthropic")
     check("it can go on with its own", until(lambda: "new version of tools/model-anthropic" not in problems()) and "tools/model-anthropic: changed\n" in inside("/core/tools/original"), problems())
-    inside("for t in model-anthropic model-ollama; do /core/tools/original restore $t; done; rm -r /root/apps/Chat/plugins/mine")
+    inside("for t in model-anthropic model-ollama; do /core/tools/original restore $t; done; rm -r /home/agent/apps/Chat/plugins/mine")
     check("a deleted one can be put back", "tools/model-ollama: the original" in inside("/core/tools/original"), inside("/core/tools/original"))
 
 
 def test_damaged():
-    inside("""cd /root/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
-echo '{"chat": ["x"], "tokens_in": "many"}' >> /root/apps/Chat/data/steps.jsonl; rm -rf /root/apps/Chat/plugins; echo x > /root/apps/Chat/plugins; pkill -f apps/Chat/main.py""")
+    inside("""cd /home/agent/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
+echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.jsonl; rm -rf /home/agent/apps/Chat/plugins; echo x > /home/agent/apps/Chat/plugins; pkill -f apps/Chat/main.py""")
     check("damaged chats do not stop the agent from starting", back())
     say("after", "true")
     data = finish("after")
     check("the others work, and the agent is told", data["messages"][-1]["content"] == "done" and all(f"chats/{c}" in data["problems"] for c in ("folder", "calls", "role")) and "chats/calls" in requests("after")[-1][-1]["content"], data)
-    check("a damaged chat is kept, and says what is wrong", "damaged" in (chat("calls")["error"] or "") and "tool_calls" in inside("cat /root/apps/Chat/data/chats/calls.jsonl"))
-    inside("rm -r /root/apps/Chat/data/chats/folder.jsonl /root/apps/Chat/data/chats/calls.jsonl /root/apps/Chat/data/chats/role.jsonl; rm /root/apps/Chat/plugins; mkdir /root/apps/Chat/plugins")
+    check("a damaged chat is kept, and says what is wrong", "damaged" in (chat("calls")["error"] or "") and "tool_calls" in inside("cat /home/agent/apps/Chat/data/chats/calls.jsonl"))
+    inside("rm -r /home/agent/apps/Chat/data/chats/folder.jsonl /home/agent/apps/Chat/data/chats/calls.jsonl /home/agent/apps/Chat/data/chats/role.jsonl; rm /home/agent/apps/Chat/plugins; mkdir /home/agent/apps/Chat/plugins")
 
 
 def test_recovery():
     check("novum is not in recovery mode by itself", recovering() is None, recovering())
-    inside("touch /novum/x /core/x; rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /root/tools/look; mkdir -p /root/apps/Mine/views; echo hi > /root/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /root/layout.json; echo 'raise SystemExit(1)' > /root/apps/Chat/chat/__init__.py")
-    before = inside("cd /root; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
-    say("fix", "echo 'exit 1' > /root/.profile", "echo lost", "look x", "echo end")
+    inside("sudo touch /novum/x /core/x; sudo rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /home/agent/tools/look; mkdir -p /home/agent/apps/Mine/views; echo hi > /home/agent/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /home/agent/layout.json; echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py")
+    before = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
+    say("fix", "echo 'exit 1' > /home/agent/.profile", "echo lost", "look x", "echo end")
     check("recovery mode starts when the shell stops working", until(lambda: "shell does not work" in (recovering() or ""), 30), recovering())
     page = until(lambda: json.loads(web("/api/views")[1]))
     check("the page has only the originals then", {v["app"] for v in page["views"]} == {"Chat"} and "Chat/chat" in json.dumps(page["layout"]), page)
@@ -1014,15 +1049,15 @@ def test_recovery():
     back()
     check("a broken Chat does not matter, and the agent begins by itself", until(lambda: chat("Recovery")["messages"][-1]["content"] == "done") and [c["id"] for c in json.loads(web("/apps/Chat/api/chats")[1])] == ["Recovery"], web("/apps/Chat/api/chats"))
     last = requests("Recovery")[-1][-1]["content"]
-    check("it is told why it started, where its files are, and to leave it when it is repaired", all(t in last for t in ("Repair what is wrong, then run `recovery off`", "Novum is in recovery mode", "shell does not work", "/root/apps", "original restore")), last)
+    check("it is told why it started, where its files are, and to leave it when it is repaired", all(t in last for t in ("Repair what is wrong, then run `recovery off`", "Novum is in recovery mode", "shell does not work", "/home/agent/apps", "original restore")), last)
     pick("model-ollama", "blind")
     pick("model-ollama", "fake")
-    say("Recovery", "look x; echo $PATH; ls /root/apps; tail -n 1 /root/apps/Chat/data/chats/fix.jsonl")
+    say("Recovery", "id -un; look x; echo $PATH; ls /home/agent/apps; tail -n 1 /home/agent/apps/Chat/data/chats/fix.jsonl")
     o = outputs("Recovery")
-    check("the shell works there, with only the original tools, and the other chats can be read", "is not a file" in o[0] and "/root/tools" not in o[0] and "Mine" in o[0] and "echo lost" in o[0], o)
-    after = inside("cd /root; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
+    check("the shell works there as the same user, with only the original tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and "echo lost" in o[0], o)
+    after = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
-    say("Recovery", "rm /root/.profile; original restore Chat", "recovery off")
+    say("Recovery", "rm /home/agent/.profile; original restore Chat", "recovery off")
     check("the agent can repair it and leave recovery mode", until(lambda: recovering() is None and web("/apps/Chat/api/chats")[0] == 200, 40), recovering())
     check("the chat that was working goes on then, with the agent's own", until(lambda: chat("fix")["messages"][-1]["content"] == "done", 30) and "mine" in json.dumps(chat("fix")["messages"]) and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine/main"], chat("fix"))
     check("novum runs without the system's Python", "No such file" in inside("ls /usr/bin/python3"))
@@ -1050,7 +1085,7 @@ def test_recovery_button():
 
 
 def test_stopping():
-    inside("mkdir -p /root/apps/killer; printf '#!/bin/sh\\npkill -9 -f core/core.py; sleep 100\\n' > /root/apps/killer/start; chmod +x /root/apps/killer/start; touch /root/apps/killer/start")
+    inside("mkdir -p /home/agent/apps/killer; printf '#!/bin/sh\\nsudo pkill -9 -f core/core.py; sleep 100\\n' > /home/agent/apps/killer/start; chmod +x /home/agent/apps/killer/start; touch /home/agent/apps/killer/start")
     check("recovery mode starts when novum keeps stopping", until(lambda: "Novum stopped 3 times" in (recovering() or ""), 60), recovering())
     said = inside("cat /run/novum/logs/novum.log")
     check("the log says so, and why", all(t in said for t in ("novum stopped with exit code 137", "recovery mode is turned on. Novum stopped 3 times", "novum started in recovery mode")), said[-3000:])
@@ -1092,14 +1127,15 @@ def test_proxy():
         curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test /root/tools/model-anthropic --list
+        ANTHROPIC_BASE_URL=https://api.test /home/agent/tools/model-anthropic --list
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
+        sudo curl -sS -H 'Authorization: Bearer {fake}' https://api.test/sudo
         python3 -c "import urllib.request as u; print(u.urlopen(u.Request('https://api.test/python', headers={{'Authorization': 'Bearer {fake}'}})).read())"
     """)
-    sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python")}
+    sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python", "/sudo")}
     check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
-                                                    "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"]}, (sent, out))
+                                                    "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"], "/sudo": ["Bearer real-key-1"]}, (sent, out))
     check("also from the tool that asks Claude, which finds its key by itself", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
     basic = received("/basic")
     check("also as the password of a login", basic and base64.b64decode(basic[0]["headers"]["Authorization"][6:]) == b"x-access-token:real-key-1", basic)
@@ -1115,7 +1151,7 @@ def test_proxy():
         curl -sS --noproxy '' -x http://proxy:8080 https://127.0.0.1:8080/ 2>&1; echo
         curl -sS -m 2 -H 'Authorization: Bearer {fake}' https://api.test/slow; echo
         curl -sS http://proxy:4110/callback 2>&1; echo
-        ls -A /proxy; touch /proxy/x 2>&1
+        ls -A /proxy; sudo touch /proxy/x 2>&1
     """)
     check("a request cannot name another site than the one it goes to", "421" in out and not received("/host"), out)
     check("a service cannot be asked to send the key back", "405" in out and not received("/trace"), out)
@@ -1173,7 +1209,7 @@ def test_silent_proxy():
 
 def test_no_leak():
     """After everything else: no key is anywhere on the agent's computer, or in what the proxy wrote."""
-    found = inside("grep -rlaE 'real-(key|access|refresh)|app-secret' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
+    found = inside("sudo grep -rlaE 'real-(key|access|refresh)|app-secret' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
     check("no real key is on the agent's computer", not found.strip(), found)
     logs = subprocess.run(["docker", "logs", f"{NAME}-proxy"], capture_output=True, text=True)
     text = logs.stdout + logs.stderr
@@ -1193,6 +1229,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "stopping": [(test_stopping,)],
     "shell": [(test_own_shell,)],
     "broken": [(test_broken_shell,)],
+    "user": [(test_user,), (test_pkill,)],
 }
 
 
@@ -1211,8 +1248,9 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
-        blank.extend(inside("cd /root; ls -A . apps tools apps/Chat/plugins").split())
-        subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/apps/Chat/plugins/"], check=True)
+        blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat/plugins").split())
+        subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/home/agent/apps/Chat/plugins/"], check=True)
+        inside("sudo chown -R agent:agent /home/agent/apps/Chat/plugins")
         for step in STEPS[GROUP]:
             with ThreadPoolExecutor(12) as pool:
                 list(pool.map(attempt, step))
