@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from chat.files import read_lines
-from chat.programs import Programs
+from chat.programs import Programs, program_of
 
 from ._turn import Turn
 
@@ -19,11 +19,11 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 
 
 class Shell:
-    """The one tool the model has. It is a program in the core, and it is always run by its full path."""
+    """The one tool the model has. It is a tool like the others, so the agent can change it."""
 
-    def __init__(self, program: Path, recovery: Path, home: Path, output: Path, repairing: bool, programs: Programs) -> None:
+    def __init__(self, tool: Path, recovery: Path, home: Path, output: Path, repairing: bool, programs: Programs) -> None:
         """home is where commands run. recovery is the program that starts recovery mode. repairing says that it is already on. output gets a note of what runs in the background."""
-        self._program, self._recovery, self._home, self._output, self._repairing, self._programs = program, recovery, home, output, repairing, programs
+        self._tool, self._recovery, self._home, self._output, self._repairing, self._programs = tool, recovery, home, output, repairing, programs
 
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
@@ -46,20 +46,28 @@ class Shell:
             wait = WAIT if wait is None else float(wait)
         except (TypeError, ValueError):
             wait = WAIT
-        proc = self._start(command, wait)
-        began, first = time.monotonic(), _Line(proc)
+        try:
+            proc = self._start(command, wait)
+        except OSError as e:        # it is gone, or it is not executable
+            self._check(None)
+            return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}, False
+        began, first = time.monotonic(), _first(proc)
         hurried = False
         while not first.ready(0.02):
+            if time.monotonic() - began > wait + TRY:       # it hangs
+                break
             if turn.stop:
                 proc.send_signal(signal.SIGTERM)
             elif turn.hurry and not hurried and time.monotonic() - began > 1:       # the user sent a message. Let quick commands finish
                 hurried = True
                 proc.send_signal(signal.SIGUSR1)
         said = first.value
-        if not said or said["status"] != "exit code 0" and not turn.stop:       # find out if it is the command or the shell that does not work
-            self._check(said)
         if not said:
+            self._programs.kill(proc)
+            self._check(None)
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell stopped with exit code {proc.wait()}, the result is not known]"}, False
+        if said["status"] != "exit code 0" and not turn.stop:       # find out if it is the command or the shell that does not work
+            self._check(said)
         status = said["status"]
         if said["running"]:
             why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn.hurry and wait > 0 else ""
@@ -76,20 +84,25 @@ class Shell:
         return result, said["running"] and wait > 0
 
     def _start(self, command: str, wait: float) -> subprocess.Popen[bytes]:
-        return self._programs.start([self._program, "--json", "--wait", str(wait)], self._program.parent, subprocess.PIPE, given=command)
+        program = program_of(self._tool)
+        return self._programs.start([program, "--json", "--wait", str(wait)], program.parent, subprocess.PIPE, given=command)
 
     def _check(self, said: dict[str, Any] | None) -> None:
         """Without a shell the agent can repair nothing. If it does not even run echo, novum starts again in recovery mode."""
         if self._repairing or (said and said["running"] and said["content"].strip()):
             return
-        proc = self._start("echo ok", TRY)
-        line = _Line(proc)
-        line.ready(TRY + 10)
-        if not line.value or line.value["content"].strip() != "ok":
+        try:
+            proc = self._start("echo ok", TRY)
+            line = _first(proc)
+            line.ready(TRY + 10)
+            if line.value and line.value["content"].strip() == "ok":
+                return
             self._programs.kill(proc)
-            why = f"The shell does not work any more. It could not run `echo ok`: {json.dumps(line.value)[:500]}"
-            self._programs.run([self._recovery, "on", why], "")
-            time.sleep(TRY)     # novum ends this program now. Until then, no more steps without a shell
+            wrong = f"It printed {line.text[:500]!r}"
+        except OSError as e:
+            wrong = str(e)
+        self._programs.run([self._recovery, "on", f"The shell does not work any more. {self._tool} could not run `echo ok`. {wrong}"], "")
+        time.sleep(TRY)     # novum ends this program now. Until then, no more steps without a shell
 
     def report_lost(self, notify: Notify) -> None:
         """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""
@@ -103,24 +116,34 @@ class Shell:
 class _Line:
     """The next line of JSON that a program prints, read without holding anything up."""
 
-    def __init__(self, proc: subprocess.Popen[bytes]) -> None:
-        self.value: dict[str, Any] | None = None        # None if it printed none
+    def __init__(self, proc: subprocess.Popen[bytes], **parts: type) -> None:
+        """parts are what must be in it."""
+        self.text = ""
+        self.value: dict[str, Any] | None = None        # None if it printed none, or one without those parts
+        self._parts = parts
         self._thread = threading.Thread(target=self._read, args=(proc,), daemon=True)
         self._thread.start()
 
     def _read(self, proc: subprocess.Popen[bytes]) -> None:
         try:
-            self.value = json.loads(proc.stdout.readline() if proc.stdout else b"")
+            self.text = proc.stdout.readline().decode(errors="replace") if proc.stdout else ""
+            value = json.loads(self.text)
         except ValueError:
-            pass
+            return
+        if isinstance(value, dict) and all(isinstance(value.get(k), kind) for k, kind in self._parts.items()):
+            self.value = value
 
     def ready(self, wait: float) -> bool:
         self._thread.join(wait)
         return not self._thread.is_alive()
 
 
+def _first(proc: subprocess.Popen[bytes]) -> _Line:
+    return _Line(proc, running=bool, pid=int, output=str, content=str, status=str, images=list)
+
+
 def _report(cid: str, proc: subprocess.Popen[bytes], said: dict[str, Any], job: Path, command: str, notify: Notify) -> None:
-    last = _Line(proc)
+    last = _Line(proc, status=str, end=str, images=list)
     while not last.ready(60):
         pass
     proc.wait()

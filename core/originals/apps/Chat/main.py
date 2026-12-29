@@ -44,7 +44,7 @@ def main() -> None:
     chats = Chats(DATA / "chats", DATA / "steps.jsonl")
     plugins = Plugins(APP / "plugins", RUN, programs)
     model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs)
-    shell = Shell(CORE / "tools" / "shell", CORE / "tools" / "recovery", HOME, output, bool(recovery), programs)
+    shell = Shell(tools / "shell", CORE / "tools" / "recovery", HOME, output, bool(recovery), programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], RUN / "problems.json", Tools(tools), plugins, chats, model)
     agent = Agent(chats, model, shell, briefing, plugins, make_folders)
     if "NOVUM_APP" in os.environ:

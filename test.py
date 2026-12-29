@@ -852,6 +852,22 @@ X""")
     check("what it had is kept", "parrot" in inside("cat /root/replaced/Chat.*/prompt.md") and "syntax" in inside("cat /root/replaced/model-ollama.*") and "No such" in inside("ls /root/replaced/Chat.*/data 2>&1"), inside("ls -R /root/replaced"))
     check("then nothing is changed any more", "changed" not in inside("/core/tools/original"), inside("/core/tools/original"))
 
+    inside("cd /root/tools; sed 's/^HOME, /os.environ[\"MINE\"] = \"my own shell\"\\nHOME, /' shell > shell.new; chmod +x shell.new; mv shell.new shell")
+    say("ownshell", "echo $MINE")
+    check("the agent can change its shell", "my own shell" in outputs("ownshell")[0], outputs("ownshell"))
+    for what, how in (("is gone", "rm /root/tools/shell"), ("cannot run", "chmod -x /root/tools/shell"), ("has a mistake", "echo 'syntax error (' >> /root/tools/shell"),
+                      ("answers something else", "printf '#!/bin/sh\\necho [1]\\n' > /root/tools/shell")):
+        inside(how)
+        say("ownshell", "echo lost")
+        started = until(lambda: "/root/tools/shell could not run" in (recovering() or ""), 30) and back()
+        check(f"recovery mode starts when its shell {what}", started, recovering())
+        until(lambda: not chat("Recovery")["running"])
+        say("Recovery", "original restore shell", "recovery off")
+        check("and the agent can put the original back there", until(lambda: recovering() is None, 30) and back() and "tools/shell: the original" in inside("/core/tools/original"), inside("/core/tools/original"))
+        finish("ownshell")
+        say("ownshell", "echo works again")
+        check("then its shell works", "works again" in outputs("ownshell")[-1], outputs("ownshell"))
+
 
 def test_update():
     """A new version of novum is played by a record that says that the copies here are of an old one."""
