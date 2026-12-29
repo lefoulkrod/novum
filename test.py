@@ -26,11 +26,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "keys", "restart", "models", "own", "recovery", "button", "stopping", "user")
+GROUPS = ("together", "secrets", "restart", "models", "own", "recovery", "button", "stopping", "user")
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": os.environ.get("NOVUM_IMAGE", "novum"),
-       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_KEYS": str(PORT + 11)}
+       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
 # A command can be [command, wait, why], and {"together": [...]} is several in one step.
 FAKE = r'''
@@ -162,7 +162,7 @@ threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
 serve(443, "cert").serve_forever()
 '''
 AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}}}
-MORE = {"services": AGENT} if GROUP != "keys" else {"services": {
+MORE = {"services": AGENT} if GROUP != "secrets" else {"services": {
     **AGENT,
     "service": {"image": ENV["NOVUM_IMAGE"], "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
                 "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
@@ -1166,16 +1166,16 @@ def received(path):
 
 
 def test_proxy():
-    check("without keys, the list says so", "There are no keys yet" in inside("/core/tools/keys"), inside("/core/tools/keys"))
+    check("without keys, the list says so", "There are no secrets yet" in inside("/core/tools/secrets"), inside("/core/tools/secrets"))
     said = proxy("add", "one", "api.test", answers="real-key-1\n")
     fake = fake_token(said)
     check("a saved key gives a fake token", fake.startswith("novum-one-") and "real-key" not in said, said)
     other = fake_token(proxy("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
-    listed = json.loads(inside("/core/tools/keys --json"))
+    listed = json.loads(inside("/core/tools/secrets --json"))
     check("the agent gets a list of the fake tokens, with nothing else in it", listed == [{"name": "one", "hosts": ["api.test"], "header": "Authorization", "fake": fake}, {"name": "two", "hosts": ["api.test"], "header": "X-Api-Key", "fake": other}], listed)
-    said = inside("/core/tools/keys; /core/tools/keys one; /core/tools/keys three")
-    check("the tool shows them, and gives one by its name", f"one: {fake}\n    for api.test" in said and f"\n{fake}\n" in said and "no key called three. There is one, two." in said, said)
-    check("only programs that know the proxy by its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://proxy:8080/keys", "-X POST http://proxy:8080/keys", "http://proxy:4110/keys")))
+    said = inside("/core/tools/secrets; /core/tools/secrets one; /core/tools/secrets three")
+    check("the tool shows them, and gives one by its name", f"one: {fake}\n    for api.test" in said and f"\n{fake}\n" in said and "no secret called three. There is one, two." in said, said)
+    check("only programs that know the proxy by its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://proxy:8080/secrets", "-X POST http://proxy:8080/secrets", "http://proxy:4110/secrets")))
     out = inside(f"""
         curl -sS -H 'Authorization: Bearer {fake}' https://api.test/bearer
         curl -sS -H 'Authorization: token {fake}' https://api.test/word
@@ -1230,9 +1230,9 @@ def test_proxy():
     check("a removed key is not used again", received("/removed")[0]["headers"]["Authorization"] == f"Bearer {fake}", received("/removed"))
 
 
-def test_keys_page():
-    """What the Keys window calls. The agent can call it too, and say that it is a browser."""
-    port, new = PORT + 11, {"name": "page", "hosts": ["api.test"], "header": "X-Api-Key", "key": "real-key-4"}
+def test_secrets_page():
+    """What the Secrets window calls. The agent can call it too, and say that it is a browser."""
+    port, new = PORT + 11, {"name": "page", "hosts": ["api.test"], "header": "X-Api-Key", "secret": "real-key-4"}
 
     def ask(method, path, body=None, **headers):
         req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body else None, {k.replace("_", "-"): v for k, v in headers.items()}, method=method)
@@ -1242,16 +1242,16 @@ def test_keys_page():
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(), e.headers
     parts = re.findall(r'(?:src|href)="(/[^"]+)"', ask("GET", "/")[1])
-    check("the Keys window has all its files", len(parts) == 3 and all(ask("GET", p)[0] == 200 for p in [*parts, "/services.json"]), parts)
+    check("the Secrets window has all its files", len(parts) == 3 and all(ask("GET", p)[0] == 200 for p in parts), parts)
     check("no page can have it in a frame", "frame-ancestors 'none'" in ask("GET", "/")[2]["Content-Security-Policy"])
     others = [{"Origin": f"http://127.0.0.1:{VIEWS}"}, {"Origin": f"http://127.0.0.1:{PORT}", "Sec_Fetch_Site": "same-site"}, {"Host": f"evil.test:{port}", "Origin": f"http://evil.test:{port}"}]
-    check("views and other websites cannot use it", [ask("POST", "/keys", new, **o)[0] for o in others] == [403] * 3 and '"page"' not in ask("GET", "/keys")[1])
-    code, said, _ = ask("POST", "/keys", new, Origin=f"http://127.0.0.1:{port}", Sec_Fetch_Site="same-origin")
-    check("a key can be added", code == 200 and "real-key" not in said and json.loads(said) in json.loads(inside("/core/tools/keys --json")), said)
-    agent = "curl -s -H 'Host: localhost:4111' http://proxy:4111/keys"
-    said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "key": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"key": "real-key-5'; {agent}""")
+    check("views and other websites cannot use it", [ask("POST", "/secrets", new, **o)[0] for o in others] == [403] * 3 and '"page"' not in ask("GET", "/secrets")[1])
+    code, said, _ = ask("POST", "/secrets", new, Origin=f"http://127.0.0.1:{port}", Sec_Fetch_Site="same-origin")
+    check("a key can be added", code == 200 and "real-key" not in said and json.loads(said) in json.loads(inside("/core/tools/secrets --json")), said)
+    agent = "curl -s -H 'Host: localhost:4111' http://proxy:4111/secrets"
+    said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "secret": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"secret": "real-key-5'; {agent}""")
     check("the agent cannot read it there, or have it sent to another host", "already" in said and "real-key" not in said and "other.test" not in said and '"hosts":["api.test"]' in said, said)
-    check("a key can be removed", ask("DELETE", "/keys/page")[0] == 200 and ask("DELETE", "/keys/page")[0] == 400 and '"page"' not in ask("GET", "/keys")[1])
+    check("a key can be removed", ask("DELETE", "/secrets/page")[0] == 200 and ask("DELETE", "/secrets/page")[0] == 400 and '"page"' not in ask("GET", "/secrets")[1])
 
 
 def test_sign_in():
@@ -1272,7 +1272,7 @@ def test_sign_in():
     # The first key ends within a minute, so it is renewed. Many programs ask at once, and the old one works only once.
     out = inside(f"for i in 1 2 3 4 5 6; do curl -sS -H 'Authorization: Bearer {fake}' https://other.test/mail & done; wait")
     got = [r["headers"]["Authorization"] for r in received("/mail")]
-    listed_now = inside("/core/tools/keys; /core/tools/keys --json; curl -s http://proxy:8080/keys; curl -s http://proxy:8080/keys?all=1")
+    listed_now = inside("/core/tools/secrets; /core/tools/secrets --json; curl -s http://proxy:8080/secrets; curl -s http://proxy:8080/secrets?all=1")
     check("the list never has a real key, a refresh token or a secret", listed_now.count(fake) == 4 and not re.search(r"real-|app-secret|app-id|refresh|token_url", listed_now), listed_now)
     check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
     subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-proxy"], check=True, capture_output=True)
@@ -1283,7 +1283,7 @@ def test_sign_in():
 
 def test_silent_proxy():
     subprocess.run(["docker", "pause", f"{NAME}-proxy"], check=True, capture_output=True)
-    silent = inside("/core/tools/keys")
+    silent = inside("/core/tools/secrets")
     subprocess.run(["docker", "unpause", f"{NAME}-proxy"], check=True, capture_output=True)
     check("without the proxy, the list says that it does not answer", "does not answer" in silent, silent)
 
@@ -1301,7 +1301,7 @@ def test_no_leak():
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
-    "keys": [(test_proxy, test_help), (test_keys_page,), (test_sign_in,), (test_no_leak,)],
+    "secrets": [(test_proxy, test_help), (test_secrets_page,), (test_sign_in,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_proxy)],
     "models": [(test_models, test_failing_install)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],

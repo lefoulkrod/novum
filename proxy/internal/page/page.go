@@ -1,6 +1,6 @@
-// Package page is the website where the user adds and removes keys. Novum's page opens it in a window of its own.
+// Package page is the website where the user adds and removes secrets. Novum's page opens it in a window of its own.
 //
-// The agent can call it too, with any header it likes. So it never gives out a key, and a saved key cannot be changed: to send it to another
+// The agent can call it too, with any header it likes. So it never gives out a secret, and a saved one cannot be changed: to send it to another
 // host, somebody has to enter it again.
 package page
 
@@ -34,9 +34,9 @@ func New(store *connections.Store, files map[string]string, log *log.Logger) htt
 	for address, file := range files {
 		mux.HandleFunc("GET "+address, func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, file) })
 	}
-	mux.HandleFunc("GET /keys", p.list)
-	mux.HandleFunc("POST /keys", p.add)
-	mux.HandleFunc("DELETE /keys/{name}", p.remove)
+	mux.HandleFunc("GET /secrets", p.list)
+	mux.HandleFunc("POST /secrets", p.add)
+	mux.HandleFunc("DELETE /secrets/{name}", p.remove)
 	inside := http.NewCrossOriginProtection().Handler(mux) // other websites and the agent's views cannot change anything through the user's browser
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Another name means that a website made its own name point here, to be taken for this one.
@@ -55,7 +55,7 @@ func (p *page) list(w http.ResponseWriter, _ *http.Request) {
 	list, err := p.store.List()
 	if err != nil {
 		p.log.Print(err)
-		answer(w, http.StatusInternalServerError, problem{"The proxy cannot read its keys."})
+		answer(w, http.StatusInternalServerError, problem{"The proxy cannot read its secrets."})
 		return
 	}
 	shown := []connections.Shown{}
@@ -70,13 +70,13 @@ func (p *page) add(w http.ResponseWriter, r *http.Request) {
 		Name   string   `json:"name"`
 		Hosts  []string `json:"hosts"`
 		Header string   `json:"header"`
-		Key    string   `json:"key"`
+		Secret string   `json:"secret"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, most)).Decode(&asked); err != nil {
-		answer(w, http.StatusBadRequest, problem{"this is not JSON, or it is too long"}) // the reason could quote a key
+		answer(w, http.StatusBadRequest, problem{"this is not JSON, or it is too long"}) // the reason could quote a secret
 		return
 	}
-	added, err := p.store.Add(connections.Connection{Name: asked.Name, Hosts: asked.Hosts, Header: asked.Header, Key: asked.Key})
+	added, err := p.store.Add(connections.Connection{Name: asked.Name, Hosts: asked.Hosts, Header: asked.Header, Key: asked.Secret})
 	if err != nil {
 		answer(w, http.StatusBadRequest, problem{err.Error()})
 		return

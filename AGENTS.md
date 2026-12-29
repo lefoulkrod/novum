@@ -17,5 +17,5 @@ Every pull request adds a file to `core/changes`, such as `2026-12-29-rename-loo
 - The core runs as root, and the agent's programs as `agent`. What the core makes in the agent's home it gives to the agent, with `make_folder` or `write_json` of `novum.files`.
 - The core knows nothing about chats, and Chat knows nothing about a service that has models.
 - The recovery button and `/?recovery` use only what is in `core/index.html`, so that they work when the rest of the page is broken.
-- The user types a key only in what the proxy serves, which is `core/keys`, or in its terminal commands. That page is never in a frame, because a view beside it can take the focus and with it the key. The agent can call all that the browser can, so nothing there gives out a key or changes a saved one.
-- No key may leave the proxy: not to the agent, a log or an error message.
+- The user types a secret only in what the proxy serves, which is `core/secrets`, or in its terminal commands. That page is never in a frame, because a view beside it can take the focus and with it the secret. The agent can call all that the browser can, so nothing there gives out a secret or changes a saved one.
+- No secret may leave the proxy: not to the agent, a log or an error message.

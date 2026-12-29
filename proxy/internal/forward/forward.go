@@ -76,7 +76,7 @@ func New(self string, store *connections.Store, keys Keys, authority *certs.Auth
 // ServeHTTP answers a program that asks to be connected to a host, or for the list of fake tokens.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The right name shows that it is not a website that made its own name point here.
-	if r.Method == http.MethodGet && r.Host == p.self && r.URL.Path == "/keys" {
+	if r.Method == http.MethodGet && r.Host == p.self && r.URL.Path == "/secrets" {
 		p.show(w)
 		return
 	}
@@ -163,7 +163,7 @@ func (p *Proxy) swap(next http.Handler) http.Handler {
 						continue
 					}
 					if r.Method == http.MethodTrace {
-						http.Error(w, "TRACE sends a key back, so it is not allowed.", http.StatusMethodNotAllowed)
+						http.Error(w, "TRACE sends a secret back, so it is not allowed.", http.StatusMethodNotAllowed)
 						return
 					}
 					key, err := p.keys.Key(r.Context(), c)

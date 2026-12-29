@@ -125,7 +125,7 @@ func (s *Store) Add(c Connection) (Connection, error) {
 		return c, err
 	}
 	if !visible.MatchString(c.Key) {
-		return c, errors.New("the key is empty, or has a character in it that a key cannot have")
+		return c, errors.New("the secret is empty, or has a space or another character in it that it cannot have")
 	}
 	c.Fake = "novum-" + c.Name + "-" + rand.Text()
 	return c, s.change(func(list []Connection) ([]Connection, error) {
@@ -141,7 +141,7 @@ func (s *Store) Remove(name string) error {
 	return s.change(func(list []Connection) ([]Connection, error) {
 		left := slices.DeleteFunc(slices.Clone(list), func(c Connection) bool { return c.Name == name })
 		if len(left) == len(list) {
-			return nil, fmt.Errorf("there is no connection called %s", name)
+			return nil, fmt.Errorf("there is no secret called %s", name)
 		}
 		return left, nil
 	})
@@ -221,7 +221,7 @@ func taken(list []Connection, name string) bool {
 }
 
 func errTaken(name string) error {
-	return fmt.Errorf("there is already a connection called %s. Remove it first", name)
+	return fmt.Errorf("there is already a secret called %s. Remove it first", name)
 }
 
 func check(c *Connection) error {
@@ -229,7 +229,7 @@ func check(c *Connection) error {
 		return errors.New("a name has only small letters, digits and dashes")
 	}
 	if len(c.Hosts) == 0 {
-		return errors.New("say which hosts the key is for, such as api.github.com")
+		return errors.New("say which hosts the secret is for, such as api.github.com")
 	}
 	c.Hosts = slices.Clone(c.Hosts)
 	for i, h := range c.Hosts {

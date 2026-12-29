@@ -8,7 +8,7 @@ services:
     environment:
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL: ${MODEL:-deepseek-v4.1-flash:cloud}
-      HTTPS_PROXY: http://proxy:8080            # it puts real keys in place of fake ones
+      HTTPS_PROXY: http://proxy:8080            # it puts real secrets in place of fake ones
       https_proxy: http://proxy:8080
       NO_PROXY: localhost,127.0.0.1,host.docker.internal
       no_proxy: localhost,127.0.0.1,host.docker.internal
@@ -26,12 +26,12 @@ services:
       - python:/novum:ro        # the Python that novum runs on. Docker fills it from the image
       - certificate:/proxy:ro   # what makes this computer trust the proxy
     depends_on: [proxy]
-    cap_drop: [NET_RAW]         # with it, sudo could take what others in this network send each other, such as a key on its way to the proxy
+    cap_drop: [NET_RAW]         # with it, sudo could take what others in this network send each other, such as a secret on its way to the proxy
     shm_size: 1gb
     mem_limit: 8g
     restart: unless-stopped
 
-  proxy:                        # holds the keys, out of the agent's reach
+  proxy:                        # holds the secrets, out of the agent's reach
     build: proxy
     image: ${NOVUM_IMAGE:-novum}-proxy
     container_name: ${NOVUM_NAME:-novum}-proxy
@@ -39,10 +39,10 @@ services:
       RETURN_URL: http://localhost:${NOVUM_SIGN_IN:-4110}/callback
     ports:
       - "127.0.0.1:${NOVUM_SIGN_IN:-4110}:4110"         # answers only while you sign in to a service
-      - "127.0.0.1:${NOVUM_KEYS:-4111}:4111"            # the Keys window, 11 above the page. What you type there goes past the agent's container
+      - "127.0.0.1:${NOVUM_SECRETS:-4111}:4111"            # the Secrets window, 11 above the page. What you type there goes past the agent's container
     volumes:
       - ./core:/core:ro
-      - keys:/data
+      - keys:/data             # the secrets. It has its first name, so that they are kept in an update
       - certificate:/public
     read_only: true
     cap_drop: [ALL]

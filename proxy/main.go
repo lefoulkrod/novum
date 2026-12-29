@@ -1,5 +1,5 @@
-// The proxy holds the keys that the agent may use but never see. The agent has a fake token for each. When it sends one to
-// the service it belongs to, the proxy puts the real key in its place.
+// The proxy holds the secrets that the agent may use but never see. The agent has a fake token for each. When it sends one to
+// the service it belongs to, the proxy puts the real one in its place.
 //
 // This file reads the settings and connects the packages in internal/. They read no settings themselves.
 package main
@@ -35,20 +35,20 @@ const (
 	port      = ":8080"
 	self      = "proxy" + port // its address in compose.yaml
 	returns   = ":4110"        // open only while you sign in
-	window    = ":4111"        // the Keys window of novum
+	window    = ":4111"        // the Secrets window of novum
 	core      = "/core/"       // of novum. The agent cannot change it either
 )
 
-// What the Keys window is made of.
+// What the Secrets window is made of.
 var files = map[string]string{
-	"/{$}": core + "keys/index.html", "/keys.js": core + "keys/keys.js", "/keys.css": core + "keys/keys.css",
-	"/services.json": core + "keys/services.json", "/novum.css": core + "novum.css",
+	"/{$}": core + "secrets/index.html", "/secrets.js": core + "secrets/secrets.js", "/secrets.css": core + "secrets/secrets.css",
+	"/novum.css": core + "novum.css",
 }
 
-const help = `The proxy holds keys for the agent. The agent gets a list with a fake token for each.
+const help = `The proxy holds secrets for the agent. The agent gets a list with a fake token for each.
 
   add [--header NAME] NAME HOST...
-      Save a key. It works only for these hosts. Most services take it in the Authorization header.
+      Save a secret, such as a key or a password. It works only for these hosts. Most services take it in the Authorization header.
       --header names another one, such as X-Api-Key.
         add github api.github.com github.com uploads.github.com
 
@@ -61,7 +61,7 @@ const help = `The proxy holds keys for the agent. The agent gets a list with a f
       Show the connections and their fake tokens.
 
   remove NAME
-      Forget a connection and its key.
+      Forget a connection and its secret.
 `
 
 func main() {
@@ -126,13 +126,13 @@ func serve(store *connections.Store, signIns *signin.SignIns) error {
 
 func add(store *connections.Store, ask *asker, args []string) error {
 	flags := flag.NewFlagSet("add", flag.ExitOnError)
-	header := flags.String("header", "", "another header for the key")
+	header := flags.String("header", "", "another header for the secret")
 	flags.Parse(args)
 	c, err := target(store, flags, *header)
 	if err != nil {
 		return err
 	}
-	c.Key, err = ask.hidden("The key for " + c.Name + ": ")
+	c.Key, err = ask.hidden("The secret for " + c.Name + ": ")
 	if err != nil {
 		return err
 	}
@@ -185,10 +185,10 @@ func list(store *connections.Store) error {
 		return err
 	}
 	if len(all) == 0 {
-		fmt.Println("There are no connections yet.")
+		fmt.Println("There are no secrets yet.")
 	}
 	for _, c := range all {
-		kind := "key"
+		kind := "secret"
 		if c.SignIn != nil {
 			kind = "sign-in"
 		}
@@ -205,7 +205,7 @@ func remove(store *connections.Store, args []string) error {
 	if err := store.Remove(args[0]); err != nil {
 		return err
 	}
-	fmt.Println("Removed. The key still works at the service until you end it there.")
+	fmt.Println("Removed. It still works at the service until you end it there.")
 	return nil
 }
 

@@ -2,8 +2,8 @@
 # Runs everything for this repo in containers. Only Docker is needed.
 #
 #   ./dev up            build and start novum, or bring it up to date
-#   ./dev down          stop it. It keeps what the agent made and your keys
-#   ./dev proxy ...     add, list or remove the keys that the proxy holds. ./dev proxy help says how
+#   ./dev down          stop it. It keeps what the agent made and your secrets
+#   ./dev proxy ...     add, list or remove the secrets that the proxy holds. ./dev proxy help says how
 #   ./dev check         check the rules in AGENTS.md
 #   ./dev test          check the rules, then test novum in throwaway containers
 #   ./dev format        format the Go code
