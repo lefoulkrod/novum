@@ -43,11 +43,12 @@ type Shown struct {
 	Hosts  []string `json:"hosts"` // without the port if it is the usual one
 	Header string   `json:"header"`
 	Fake   string   `json:"fake"`
+	SignIn bool     `json:"sign_in,omitempty"` // it renews itself, and is not a secret that the user typed
 }
 
 // Show gives what the agent may know of the connection.
 func (c Connection) Show() Shown {
-	shown := Shown{Name: c.Name, Hosts: slices.Clone(c.Hosts), Header: c.Header, Fake: c.Fake}
+	shown := Shown{Name: c.Name, Hosts: slices.Clone(c.Hosts), Header: c.Header, Fake: c.Fake, SignIn: c.SignIn != nil}
 	for i, h := range shown.Hosts {
 		shown.Hosts[i] = strings.TrimSuffix(h, ":443")
 	}
@@ -121,11 +122,8 @@ func (s *Store) Check(c Connection) error {
 
 // Add saves a new connection and gives it a fake token.
 func (s *Store) Add(c Connection) (Connection, error) {
-	if err := check(&c); err != nil {
+	if err := complete(&c); err != nil {
 		return c, err
-	}
-	if !visible.MatchString(c.Key) {
-		return c, errors.New("the secret is empty, or has a space or another character in it that it cannot have")
 	}
 	c.Fake = "novum-" + c.Name + "-" + rand.Text()
 	return c, s.change(func(list []Connection) ([]Connection, error) {
@@ -134,6 +132,27 @@ func (s *Store) Add(c Connection) (Connection, error) {
 		}
 		return append(list, c), nil
 	})
+}
+
+// Replace puts a new connection in the place of the one with its name. Only the fake token stays, so that what the agent made with it still works.
+func (s *Store) Replace(c Connection) (Connection, error) {
+	if err := complete(&c); err != nil {
+		return c, err
+	}
+	err := s.change(func(list []Connection) ([]Connection, error) {
+		i := slices.IndexFunc(list, func(old Connection) bool { return old.Name == c.Name })
+		if i < 0 {
+			return nil, fmt.Errorf("there is no secret called %s", c.Name)
+		}
+		if list[i].SignIn != nil { // it may be renewed at this moment, which would undo this
+			return nil, fmt.Errorf("%s is a sign-in. Remove it first", c.Name)
+		}
+		c.Fake = list[i].Fake
+		list = slices.Clone(list)
+		list[i] = c
+		return list, nil
+	})
+	return c, err
 }
 
 // Remove forgets a connection and its key.
@@ -221,7 +240,17 @@ func taken(list []Connection, name string) bool {
 }
 
 func errTaken(name string) error {
-	return fmt.Errorf("there is already a secret called %s. Remove it first", name)
+	return fmt.Errorf("there is already a secret called %s. Replace it, or remove it first", name)
+}
+
+func complete(c *Connection) error {
+	if err := check(c); err != nil {
+		return err
+	}
+	if !visible.MatchString(c.Key) {
+		return errors.New("the secret is empty, or has a space or another character in it that it cannot have")
+	}
+	return nil
 }
 
 func check(c *Connection) error {
