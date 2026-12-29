@@ -6,8 +6,17 @@ FROM golang:1.27-trixie
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 COPY --from=uv /usr/local/bin/uv /usr/local/bin/uv
-RUN GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@latest
+RUN --mount=type=tmpfs,target=/root/.cache --mount=type=tmpfs,target=/go/pkg GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@latest
+# What a browser without a screen needs. Playwright can install it too, but takes a lot more, such as fonts for all languages.
+# One library wants the drivers for graphics cards, which are large and never used here.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      -o DPkg::Options::="--path-exclude=/usr/lib/*/libLLVM*" -o DPkg::Options::="--path-exclude=/usr/lib/*/libgallium*" \
+      fonts-liberation libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libgbm1 libnss3 libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 && \
+    rm -rf /var/lib/apt/lists/*
 COPY pyproject.toml uv.lock /tools/
 RUN cd /tools && UV_PYTHON_INSTALL_DIR=/python UV_PROJECT_ENVIRONMENT=/venv uv sync -q --frozen
+# The browser, in the version that this Playwright knows
+ENV PLAYWRIGHT_BROWSERS_PATH=/browsers
+RUN /venv/bin/playwright install --only-shell chromium
 RUN mkdir -m 777 /cache
 ENV PATH=/venv/bin:$PATH HOME=/cache GOCACHE=/cache/go GOMODCACHE=/cache/mod PYTHONDONTWRITEBYTECODE=1

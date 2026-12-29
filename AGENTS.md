@@ -6,6 +6,8 @@ Run `./dev check` after every change. `./dev test` runs it too. Both need only D
 
 Test at public API boundaries: HTTP, commands, files, or what a package exports. Do not write classic unit tests that mock the internals of things. If something outside has to be replaced, such as a model service, run a fake one.
 
+`tests/test.py` runs all tests and has those of the core. `tests/harness.py` starts novum and talks to it, `tests/fakes.py` has the fake services, and `tests/test_secrets.py` tests Secrets, also its window in a real browser. When you change Secrets, `./dev test secrets window` is enough until you are done. Call every real secret in a test `real-…`, so that `test_no_leak` finds it where it must not be.
+
 ## Changes
 
 Every pull request adds a file to `core/changes`, such as `2026-12-29-rename-look.md`, and the check fails without one. The agent reads these when its user asks it to look for updates, so write it for the agent: what is different for it, and what it has to do. The first line is `added`, `changed`, `fixed`, `removed` or `internal`, a colon, and what it is in one line. `internal` is for what the agent would not notice, also not in its own version of Chat or a tool.

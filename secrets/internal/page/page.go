@@ -1,12 +1,13 @@
 // Package page is the website where the user adds and removes secrets. Novum's page opens it in a window of its own.
 //
-// The agent can call it too, with any header it likes. So it never gives out a secret, and a saved one cannot be changed: to send it to another
-// host, somebody has to enter it again.
+// The agent can call it too, with any header it likes. So it never gives out a secret, and where a saved one goes cannot be changed: for another
+// host, somebody has to enter the secret again.
 package page
 
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -58,15 +59,10 @@ func New(store *connections.Store, look string, log *log.Logger) http.Handler {
 }
 
 func (p *page) list(w http.ResponseWriter, _ *http.Request) {
-	list, err := p.store.List()
+	shown, err := p.store.Shown()
 	if err != nil {
-		p.log.Print(err)
-		answer(w, http.StatusInternalServerError, problem{"The saved secrets cannot be read."})
+		p.refuse(w, err)
 		return
-	}
-	shown := []connections.Shown{}
-	for _, c := range list {
-		shown = append(shown, c.Show())
 	}
 	answer(w, http.StatusOK, shown)
 }
@@ -92,7 +88,7 @@ func (p *page) save(w http.ResponseWriter, r *http.Request, how func(connections
 	}
 	saved, err := how(connections.Connection{Name: asked.Name, Hosts: asked.Hosts, Header: asked.Header, Key: asked.Secret})
 	if err != nil {
-		answer(w, http.StatusBadRequest, problem{err.Error()})
+		p.refuse(w, err)
 		return
 	}
 	answer(w, http.StatusOK, saved.Show())
@@ -100,10 +96,20 @@ func (p *page) save(w http.ResponseWriter, r *http.Request, how func(connections
 
 func (p *page) remove(w http.ResponseWriter, r *http.Request) {
 	if err := p.store.Remove(r.PathValue("name")); err != nil {
-		answer(w, http.StatusBadRequest, problem{err.Error()})
+		p.refuse(w, err)
 		return
 	}
 	answer(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// refuse says what is wrong with what was asked, or that the store does not work.
+func (p *page) refuse(w http.ResponseWriter, err error) {
+	if wrong, ok := errors.AsType[connections.Mistake](err); ok {
+		answer(w, http.StatusBadRequest, problem{wrong.Error()})
+		return
+	}
+	p.log.Print(err)
+	answer(w, http.StatusInternalServerError, problem{"the saved secrets cannot be read or changed"})
 }
 
 func answer(w http.ResponseWriter, code int, value any) {

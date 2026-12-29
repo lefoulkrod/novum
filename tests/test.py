@@ -5,8 +5,6 @@ and all groups run at the same time.
   ./dev test models recovery    only these groups. They are at the end of this file
   ./dev test keep ...           leave the containers running
 """
-import base64
-import http.client
 import json
 import os
 import queue
@@ -15,7 +13,6 @@ import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -23,245 +20,42 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
-from urllib.parse import parse_qs, urlparse
 
-GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "recovery", "button", "stopping", "user")
-NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
-VIEWS = PORT + 9
-ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": os.environ.get("NOVUM_IMAGE", "novum"),
-       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
-# A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
-# A command can be [command, wait, why], and {"together": [...]} is several in one step.
-FAKE = r'''
-import json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-class H(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}]}')
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/api/show":
-            out = {"model_info": {"fake.context_length": 1000}, "capabilities": [] if body["model"] == "blind" else ["vision"]}
-        else:
-            open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
-            if "TOO-BIG" in json.dumps(body["messages"]):
-                self.send_response(400); self.end_headers(); self.wfile.write(b"prompt too long"); return
-            todo, ran = [], 0
-            for m in body["messages"]:
-                if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
-                elif m["role"] == "tool": ran += 1
-            m = {"role": "assistant", "content": "done"}
-            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
-            out = {"message": m, "prompt_eval_count": 100, "eval_count": 10}
-        data = json.dumps(out).encode()
-        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
-    def log_message(self, *a): pass
-ThreadingHTTPServer(("127.0.0.1", 9999), H).serve_forever()
-'''
-# The API of Claude, as strict as the real one about what is sent. It signs its thinking, and sends an answer in parts. A script works as above.
-# What the user says can also ask for an answer that is cut off, refused or broken on the way.
-CLAUDE = r"""
-import hashlib, json
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-broken = []
-def wrong(body, headers):
-    seen, waits = set(), []
-    if headers["X-Api-Key"] != "key" or headers["anthropic-version"] != "2026-10-21": return "headers"
-    if body["thinking"].get("block_binding") and "thinking-binding-controls-2026-08-01" not in headers["anthropic-beta"]: return "block_binding: Extra inputs are not permitted"
-    if len([b for m in body["messages"] for b in m["content"] if "cache_control" in b]) + 1 > 4: return "too much cache_control"
-    for n, m in enumerate(body["messages"]):
-        kinds = [b["type"] for b in m["content"]]
-        if m["role"] != ("user", "assistant")[n % 2] or not kinds: return f"messages.{n}: wrong role or empty"
-        if any(b["type"] == "text" and not b["text"].strip() for b in m["content"]): return f"messages.{n}: text content blocks must be non-empty"
-        results = [b["tool_use_id"] for b in m["content"] if b["type"] == "tool_result"]
-        if sorted(results) != sorted(waits) or kinds[:len(results)] != ["tool_result"] * len(results): return f"messages.{n}: tool_use without tool_result, or not first"
-        waits = [b["id"] for b in m["content"] if b["type"] == "tool_use"]
-        if seen & set(waits): return "tool_use ids must be unique"
-        seen |= set(waits)
-        for b in m["content"]:
-            if b["type"] == "thinking" and b["signature"] != hashlib.sha256(b["thinking"].encode()).hexdigest(): return "Invalid signature in thinking block"
-    return "the last message must be of the user" if m["role"] != "user" or waits else None
-class H(BaseHTTPRequestHandler):
-    def answer(self, status, out, kind="application/json"):
-        self.send_response(status); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(out.encode())
-    def do_GET(self):
-        def model(name, adaptive=True): return {"id": name, "lifecycle": "active", "max_input_tokens": 200000, "capabilities": {"image_input": {"supported": True}, "thinking": {"types": {"adaptive": {"supported": adaptive}}}}}
-        if self.headers["X-Api-Key"] != "key": self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
-        elif self.path.startswith("/v1/models?"): self.answer(200, json.dumps({"data": [model("claude-new"), model("claude-small"), model("claude-old", False)]}))
-        else: self.answer(200, json.dumps(model(self.path.split("/")[-1])))
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        why = wrong(body, self.headers)
-        open("/tmp/claude.jsonl", "a").write(json.dumps({"body": body, "wrong": why}) + "\n")
-        if why: return self.answer(400, json.dumps({"error": {"message": why}}))
-        todo, ran, said = [], 0, ""
-        for m in body["messages"]:
-            for b in m["content"]:
-                if m["role"] == "user" and b["type"] == "text":
-                    if b["text"].startswith("<system-message>"): continue
-                    said = b["text"]
-                    if said.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(said)[0], 0
-                elif b["type"] == "tool_result": ran += 1
-        thought, blocks, end = f"thought {len(body['messages'])}", [], "end_turn"
-        if ran < len(todo): end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps({"command": todo[ran]}))]
-        else: blocks = [("text", {"text": ""}, "text_delta", "text", "claude is done")]
-        if "CUT" in said: end = "max_tokens"; blocks.append(("tool_use", {"id": "toolu_cut", "name": "shell", "input": {}}, "input_json_delta", "partial_json", '{"command": "touch /tmp/cu'))
-        if "REFUSE" in said: end, blocks = "refusal", []
-        events = [{"type": "message_start", "message": {"usage": {"input_tokens": 5, "cache_read_input_tokens": 95, "output_tokens": 1}}}, {"type": "ping"},
-                  {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}},
-                  {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": thought}},
-                  {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": hashlib.sha256(thought.encode()).hexdigest()}}]
-        for n, (kind, more, delta, field, text) in enumerate(blocks, 1):
-            events += [{"type": "content_block_start", "index": n, "content_block": {"type": kind, **more}}, *({"type": "content_block_delta", "index": n, "delta": {"type": delta, field: p}} for p in (text[:9], text[9:]))]
-        events += [{"type": "message_delta", "delta": {"stop_reason": end}, "usage": {"output_tokens": 10}}, {"type": "message_stop"}]
-        if "BREAK" in said and not broken: broken.append(1); events[4:] = [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]
-        self.answer(200, "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events), "text/event-stream")
-    def log_message(self, *a): pass
-ThreadingHTTPServer(("127.0.0.1", 9998), H).serve_forever()
-"""
-# A service on the internet, with a site that is not the agent's friend beside it. It writes down all it is sent.
-# To sign in, the code is the challenge from the link, so that only the program that made the link can use it.
-SERVICE = r'''
-import base64, hashlib, json, ssl, subprocess, time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
-subprocess.run("""cd /service && openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 2 -subj /CN=test \\
-  -addext subjectAltName=DNS:api.test,DNS:other.test && cp cert.pem trusted.pem && cat /etc/ssl/certs/ca-certificates.crt >> trusted.pem
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout wrong-key.pem -out wrong.pem -days 2 -subj /CN=wrong -addext subjectAltName=DNS:wrong.test""", shell=True, check=True, capture_output=True)
-refresh, given = ["first"], [0]
-class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    def answer(self):
-        body = self.rfile.read(int(self.headers["Content-Length"] or 0)).decode()
-        with open("/service/requests.jsonl", "a") as f: f.write(json.dumps({"line": self.requestline, "headers": dict(self.headers), "body": body}) + "\n")
-        out, status, more = b"hello", 200, {}
-        if self.path == "/token":
-            form = {k: v[0] for k, v in parse_qs(body).items()}
-            made = base64.urlsafe_b64encode(hashlib.sha256(form.get("code_verifier", "").encode()).digest()).decode().rstrip("=")
-            if form.get("client_secret") != "app-secret" or (form["code"] != made if form["grant_type"] == "authorization_code" else form["refresh_token"] != refresh[0]):
-                out, status = b'{"error": "invalid_grant"}', 400
-            else:
-                time.sleep(0.3); given[0] += 1; refresh[0] = f"real-refresh-{given[0]}"
-                out = json.dumps({"access_token": f"real-access-{given[0]}", "refresh_token": refresh[0], "expires_in": 60 if given[0] == 1 else 3600}).encode()
-        elif self.path == "/moved": out, status, more = b"", 302, {"Location": "https://other.test/stolen"}
-        elif self.path == "/slow":
-            self.send_response(200); self.send_header("Content-Length", "10"); self.end_headers()
-            self.wfile.write(b"first"); self.wfile.flush(); time.sleep(3); self.wfile.write(b"later"); return
-        self.send_response(status); self.send_header("Content-Length", str(len(out)))
-        for k, v in more.items(): self.send_header(k, v)
-        self.end_headers(); self.wfile.write(out)
-    do_GET = do_POST = do_TRACE = answer
-    def log_message(self, *a): pass
-def serve(port, name):
-    s = ThreadingHTTPServer(("0.0.0.0", port), H); s.daemon_threads = True
-    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(f"/service/{name}.pem", "/service/key.pem" if name == "cert" else "/service/wrong-key.pem")
-    s.socket = c.wrap_socket(s.socket, server_side=True); return s
-import threading
-threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
-serve(443, "cert").serve_forever()
-'''
-AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}}}
-MORE = {"services": AGENT} if GROUP != "secrets" else {"services": {
-    **AGENT,
-    "service": {"image": ENV["NOVUM_IMAGE"], "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
-                "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
-                "healthcheck": {"test": ["CMD", "curl", "-sk", "https://127.0.0.1/"], "interval": "1s", "retries": 30}},
-    "secrets": {"environment": {"SSL_CERT_FILE": "/service/trusted.pem"}, "volumes": ["service:/service:ro"], "depends_on": {"service": {"condition": "service_healthy"}}}},
-    "volumes": {"service": {}}}
-failed: list[str] = []
-blank: list[str] = []        # what a new agent has
-
-
-def check(what, ok, detail=""):
-    print(("ok    " if ok else "FAIL  ") + what + ("" if ok else f"\n      {detail}"), flush=True)
-    if not ok:
-        failed.append(what)
-
-
-def compose(*args):
-    with tempfile.NamedTemporaryFile("w", suffix=".json") as more:
-        json.dump(MORE, more)
-        more.flush()
-        subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", more.name, "-p", NAME, *args], env=ENV, check=True, capture_output=True)
-
-
-# Runs what it is sent in the container, as the agent. To start it once is a lot faster than `docker exec` for each script.
-RUNNER = r'''
-import json, os, subprocess, sys
-for line in sys.stdin:
-    r = subprocess.run(["bash"], input=json.loads(line), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace",
-                       user="agent", group="agent", extra_groups=[], env={**os.environ, "HOME": "/home/agent"})
-    print(json.dumps(r.stdout + r.stderr), flush=True)
-'''
-runners: queue.SimpleQueue[subprocess.Popen[str]] = queue.SimpleQueue()       # those that have nothing to do
-
-
-def inside(script):
-    try:
-        while (runner := runners.get_nowait()).poll() is not None:      # it ended with the container
-            pass
-    except queue.Empty:
-        runner = subprocess.Popen(["docker", "exec", "-i", NAME, "/novum/bin/python3", "-c", RUNNER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    assert runner.stdin and runner.stdout
-    print(json.dumps(script), file=runner.stdin, flush=True)
-    said = json.loads(runner.stdout.readline())
-    runners.put(runner)
-    return said
-
-
-def web(path, body=None, kind="application/json", port=PORT):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, {"Content-Type": kind})
-    try:
-        with urllib.request.urlopen(req, timeout=10) as r:
-            return r.status, r.read().decode(errors="replace")
-    except urllib.error.HTTPError as e:
-        return e.code, ""
-
-
-def until(test, wait=20):
-    end = time.time() + wait
-    while time.time() < end:
-        try:
-            if value := test():
-                return value
-        except (OSError, ValueError, http.client.HTTPException):
-            pass
-        time.sleep(0.05)
-    return None
-
-
-def problems():
-    """What is wrong now, as the core writes it down."""
-    return by_place(json.loads(inside("cat /run/novum/problems.json")))
-
-
-def by_place(found):
-    """What each thing has wrong. Chat says itself what it is that is wrong, such as plugins/x/before."""
-    return dict(p["problem"].split(": ", 1) if p["in"] == "apps/Chat" else (p["in"], p["problem"]) for p in found)
-
-
-def chat(cid):
-    found = json.loads(web(f"/apps/Chat/api/chats/{cid}")[1])
-    return {**found, "problems": by_place(found["problems"])}
-
-
-def say(cid, *commands):
-    web(f"/apps/Chat/api/chats/{cid}", {"text": json.dumps(commands)})
-
-
-def finish(cid, wait=40):
-    until(lambda: not chat(cid)["running"], wait)
-    return chat(cid)
-
-
-def outputs(cid):
-    return [m["content"] for m in finish(cid)["messages"] if m["role"] == "tool"]
-
-
-def requests(cid):
-    """What the model was sent in this chat."""
-    return [r for r in map(json.loads, inside("cat /tmp/requests.jsonl").splitlines()) if f"/chats/{cid}.jsonl" in r[0]["content"]]
+from fakes import CLAUDE, FAKE
+from harness import (
+    GROUP,
+    GROUPS,
+    IMAGE,
+    NAME,
+    PORT,
+    VIEWS,
+    blank,
+    chat,
+    check,
+    compose,
+    failed,
+    finish,
+    inside,
+    outputs,
+    problems,
+    requests,
+    say,
+    until,
+    web,
+)
+from test_secrets import (
+    test_carried,
+    test_fake_tokens,
+    test_hosts,
+    test_no_leak,
+    test_rebuilt,
+    test_renewed,
+    test_saved,
+    test_secrets_page,
+    test_sign_in,
+    test_silent_secrets,
+    test_window,
+)
 
 
 def test_shell():
@@ -1140,165 +934,12 @@ def test_stopping():
     check("recovery mode stays on after a restart of the container", back() and recovering() is True, recovering())
 
 
-def secrets(*args, answers=""):
-    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True)
-    return r.stdout + r.stderr
-
-
-def fake_token(text):
-    return (re.findall(r"^\s*(novum-\S+)$", text, re.M) or ["none"])[-1]
-
-
-def received(path):
-    """What the service was sent."""
-    text = subprocess.run(["docker", "exec", f"{NAME}-service", "cat", "/service/requests.jsonl"], capture_output=True, text=True).stdout
-    return [r for r in map(json.loads, text.splitlines()) if f" {path} " in r["line"]]
-
-
-def test_fake_tokens():
-    check("without keys, the list says so", "There are no secrets yet" in inside("/core/tools/secrets"), inside("/core/tools/secrets"))
-    said = secrets("add", "one", "api.test", answers="real-key-1\n")
-    fake = fake_token(said)
-    check("a saved key gives a fake token", fake.startswith("novum-one-") and "real-key" not in said, said)
-    other = fake_token(secrets("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
-    listed = json.loads(inside("/core/tools/secrets --json"))
-    check("the agent gets a list of the fake tokens, with nothing else in it", listed == [{"name": "one", "hosts": ["api.test"], "header": "Authorization", "fake": fake}, {"name": "two", "hosts": ["api.test"], "header": "X-Api-Key", "fake": other}], listed)
-    said = inside("/core/tools/secrets; /core/tools/secrets one; /core/tools/secrets three")
-    check("the tool shows them, and gives one by its name", f"one: {fake}\n    for api.test" in said and f"\n{fake}\n" in said and "no secret called three. There is one, two." in said, said)
-    check("only programs that know its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://secrets:8080/secrets", "-X POST http://secrets:8080/secrets", "http://secrets:4110/secrets")))
-    out = inside(f"""
-        curl -sS -H 'Authorization: Bearer {fake}' https://api.test/bearer
-        curl -sS -H 'Authorization: token {fake}' https://api.test/word
-        curl -sS -u 'x-access-token:{fake}' https://api.test/basic
-        curl -sS -H 'X-Api-Key: {other}' https://api.test/header
-        curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
-        curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
-        curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test /core/built-in/tools/model-anthropic --list
-        curl -sS -H 'Authorization: Bearer mine' https://api.test/own
-        curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
-        sudo curl -sS -H 'Authorization: Bearer {fake}' https://api.test/sudo
-        python3 -c "import urllib.request as u; print(u.urlopen(u.Request('https://api.test/python', headers={{'Authorization': 'Bearer {fake}'}})).read())"
-    """)
-    sent = {p: [r["headers"].get("Authorization") or r["headers"].get("X-Api-Key") for r in received(p)] for p in ("/bearer", "/word", "/header", "/own", "/old", "/python", "/sudo")}
-    check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
-                                                    "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"], "/sudo": ["Bearer real-key-1"]}, (sent, out))
-    check("also from the tool that asks Claude, which finds its key by itself", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
-    basic = received("/basic")
-    check("also as the password of a login", basic and base64.b64decode(basic[0]["headers"]["Authorization"][6:]) == b"x-access-token:real-key-1", basic)
-    rest = [r for r in received(f"/elsewhere?a={fake}&b=1;2")]
-    check("a fake token in any other place stays fake", len(rest) == 1 and "real-key" not in json.dumps(rest) and json.dumps(rest).count(fake) == 5, rest)
-    check("traffic to another site is not opened", "certificate" in inside("curl -sS https://other.test/unopened 2>&1"))      # it shows its own, which nobody trusts
-    away = received("/other") + received("/stolen")
-    check("another site never gets a real key", len(away) == 2 and "real-key" not in json.dumps(away), away)
-
-    out = inside(f"""
-        curl -sS -w '%{{http_code}}' -H 'Host: other.test' -H 'Authorization: Bearer {fake}' https://api.test/host; echo
-        curl -sS -w '%{{http_code}}' -X TRACE -H 'Authorization: Bearer {fake}' https://api.test/trace; echo
-        curl -sS --noproxy '' -x http://secrets:8080 https://127.0.0.1:8080/ 2>&1; echo
-        curl -sS -m 2 -H 'Authorization: Bearer {fake}' https://api.test/slow; echo
-        curl -sS http://secrets:4110/callback 2>&1; echo
-        ls -A /secrets; sudo touch /secrets/x 2>&1
-    """)
-    check("a request cannot name another site than the one it goes to", "421" in out and not received("/host"), out)
-    check("a service cannot be asked to send the key back", "405" in out and not received("/trace"), out)
-    check("the agent cannot reach the inside of the secrets container", "response 502" in out, out)
-    check("an answer comes through as it is sent", "first" in out and "later" not in out, out)
-    check("nothing listens for a sign-in when there is none", "Failed to connect" in out or "Could not connect" in out, out)
-    check("the agent has only the certificate, and cannot change it", "certificate.pem\n" in out and "Read-only" in out, out)
-
-    bad = fake_token(secrets("add", "bad", "wrong.test:8443", answers="real-key-3\n"))
-    out = inside(f"curl -sS -H 'Authorization: Bearer {bad}' https://wrong.test:8443/bad")
-    check("a site with a wrong certificate gets nothing", "cannot reach wrong.test" in out and not received("/bad"), out)
-
-    listed = secrets("list")
-    check("the list shows no key", fake in listed and "real-key" not in listed, listed)
-    check("a name is used once, and bad input is refused", "already" in secrets("add", "one", "api.test", answers="x\n") and "not a host" in secrets("add", "x", "https://api.test/", answers="x\n")
-          and "empty" in secrets("add", "x", "api.test", answers="\n") and "small letters" in secrets("add", "X y", "api.test", answers="x\n"), listed)
-    secrets("remove", "one")
-    inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://api.test/removed")
-    check("a removed key is not used again", received("/removed")[0]["headers"]["Authorization"] == f"Bearer {fake}", received("/removed"))
-
-
-def test_secrets_page():
-    """What the Secrets window calls. The agent can call it too, and say that it is a browser."""
-    port, new = PORT + 11, {"name": "page", "hosts": ["api.test"], "header": "X-Api-Key", "secret": "real-key-4"}
-
-    def ask(method, path, body=None, **headers):
-        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body else None, {k.replace("_", "-"): v for k, v in headers.items()}, method=method)
-        try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                return r.status, r.read().decode(), r.headers
-        except urllib.error.HTTPError as e:
-            return e.code, e.read().decode(), e.headers
-    parts = re.findall(r'(?:src|href)="(/[^"]+)"', ask("GET", "/")[1])
-    check("the Secrets window has all its files", len(parts) == 3 and all(ask("GET", p)[0] == 200 for p in parts), parts)
-    check("no page can have it in a frame", "frame-ancestors 'none'" in ask("GET", "/")[2]["Content-Security-Policy"])
-    others = [{"Origin": f"http://127.0.0.1:{VIEWS}"}, {"Origin": f"http://127.0.0.1:{PORT}", "Sec_Fetch_Site": "same-site"}, {"Host": f"evil.test:{port}", "Origin": f"http://evil.test:{port}"}]
-    check("views and other websites cannot use it", [ask("POST", "/secrets", new, **o)[0] for o in others] == [403] * 3 and '"page"' not in ask("GET", "/secrets")[1])
-    code, said, _ = ask("POST", "/secrets", new, Origin=f"http://127.0.0.1:{port}", Sec_Fetch_Site="same-origin")
-    check("a key can be added", code == 200 and "real-key" not in said and json.loads(said) in json.loads(inside("/core/tools/secrets --json")), said)
-    agent = "curl -s -H 'Host: localhost:4111' http://secrets:4111/secrets"
-    said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "secret": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"secret": "real-key-5'; {agent}""")
-    check("the agent cannot read it there, or have it sent to another host", "already" in said and "real-key" not in said and "other.test" not in said and '"hosts":["api.test"]' in said, said)
-    before = json.loads(ask("GET", "/secrets")[1])
-    code, said, _ = ask("PUT", "/secrets/page", {"hosts": ["other.test"], "header": "", "secret": "real-key-6"})
-    check("it can be replaced, with all of it, and the fake token stays", code == 200 and "real-key" not in said and json.loads(said) == {**next(s for s in before if s["name"] == "page"), "hosts": ["other.test"], "header": "Authorization"}, said)
-    inside(f"curl -sSk -H 'Authorization: Bearer {json.loads(said)['fake']}' https://other.test/replaced")
-    check("the service gets the new one", [r["headers"]["Authorization"] for r in received("/replaced")] == ["Bearer real-key-6"], received("/replaced"))
-    now = ask("GET", "/secrets")[1]
-    check("not without a secret or addresses, or if it is not there", [ask("PUT", f"/secrets/{n}", b)[0] for n, b in (("page", {"hosts": ["api.test"]}), ("page", {"secret": "x"}), ("nope", {"hosts": ["api.test"], "secret": "x"}))] == [400] * 3 and ask("GET", "/secrets")[1] == now)
-    check("a key can be removed", ask("DELETE", "/secrets/page")[0] == 200 and ask("DELETE", "/secrets/page")[0] == 400 and '"page"' not in ask("GET", "/secrets")[1])
-
-
-def test_sign_in():
-    args = ["login", "--auth", "https://api.test/authorize?prompt=consent", "--token", "https://api.test/token", "--scope", "read write", "mail", "other.test"]
-    p = subprocess.Popen(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    assert p.stdin and p.stdout
-    p.stdin.write("app-id\napp-secret\n")
-    p.stdin.flush()
-    link = next((line.strip() for line in p.stdout if line.startswith("https://")), "")
-    q = {k: v[0] for k, v in parse_qs(urlparse(link).query).items()}
-    check("signing in gives a link", q.get("prompt") == "consent" and q.get("scope") == "read write" and q.get("client_id") == "app-id" and "app-secret" not in link, link)
-    back = urlparse(q["redirect_uri"])
-    check("an answer that is not ours is refused", web(f"{back.path}?code=x&state=wrong", port=back.port)[0] == 403)
-    web(f"{back.path}?code={q['code_challenge']}&state={q['state']}", port=back.port)
-    said = p.communicate(timeout=20)[0]
-    fake = fake_token(said)
-    check("signing in gives a fake token", fake.startswith("novum-mail-") and "real-" not in said, said)
-    # The first key ends within a minute, so it is renewed. Many programs ask at once, and the old one works only once.
-    out = inside(f"for i in 1 2 3 4 5 6; do curl -sS -H 'Authorization: Bearer {fake}' https://other.test/mail & done; wait")
-    got = [r["headers"]["Authorization"] for r in received("/mail")]
-    listed_now = inside("/core/tools/secrets; /core/tools/secrets --json; curl -s http://secrets:8080/secrets; curl -s http://secrets:8080/secrets?all=1")
-    check("the list never has a real key, a refresh token or a secret", listed_now.count(fake) == 4 and not re.search(r"real-|app-secret|app-id|refresh|token_url", listed_now), listed_now)
-    check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
-    subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-secrets"], check=True, capture_output=True)
-    until(lambda: "hello" in inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://other.test/again"))
-    again = received("/again")
-    check("keys and certificate survive a restart of their container", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
-
-
-def test_silent_secrets():
-    subprocess.run(["docker", "pause", f"{NAME}-secrets"], check=True, capture_output=True)
-    silent = inside("/core/tools/secrets")
-    subprocess.run(["docker", "unpause", f"{NAME}-secrets"], check=True, capture_output=True)
-    check("when nothing answers, the list says that it does not answer", "does not answer" in silent, silent)
-
-
-def test_no_leak():
-    """After everything else: no key is anywhere on the agent's computer, or in what its container wrote."""
-    found = inside("sudo grep -rlaE 'real-(key|access|refresh)|app-secret' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
-    check("no real key is on the agent's computer", not found.strip(), found)
-    logs = subprocess.run(["docker", "logs", f"{NAME}-secrets"], capture_output=True, text=True)
-    text = logs.stdout + logs.stderr
-    check("no key is in the log of the secrets container", "wrong.test" in text and not re.search(r"real-(key|access|refresh)|app-secret|novum-one", text), text)
-
-
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
-    "secrets": [(test_fake_tokens, test_help), (test_secrets_page,), (test_sign_in,), (test_no_leak,)],
+    "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
+    "window": [(test_window,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
     "models": [(test_models, test_failing_install)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
@@ -1348,6 +989,8 @@ def run_groups(names, keep):
             if group.poll() is None:
                 group.send_signal(signal.SIGINT)
                 group.wait()
+        if not keep:
+            subprocess.run(["docker", "image", "rm", "-f", IMAGE, f"{IMAGE}-secrets"], check=False, capture_output=True)
     print(f"\nfailed: {', '.join(failed)}" if failed else "\nall passed")
 
 
