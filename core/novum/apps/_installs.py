@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from novum.files import tail, write_json
+from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 
@@ -17,10 +18,10 @@ class Installs:
     """Runs the program called install in the folder of an app or a tool. It runs when this container has not run it yet, and when it changed. One
     that fails runs again only then. Only one runs at a time, because most package managers want that. Nothing waits for it but the app itself."""
 
-    def __init__(self, apps: Apps, tools: Tools, run: Path, programs: Programs, problems: Problems) -> None:
-        """run is a folder that is new when the container is. It gets what the programs print, and a note of which are done."""
-        self._apps, self._tools, self._programs, self._problems = apps, tools, programs, problems
-        self._run, self._note, self._pid = run, run / "done.json", run / "pid"
+    def __init__(self, apps: Apps, tools: Tools, run: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
+        """run is a folder that is new when the container is. It gets a note of which are done."""
+        self._apps, self._tools, self._programs, self._problems, self._logs = apps, tools, programs, problems, logs
+        self._note, self._pid = run / "done.json", run / "pid"
         self._tried: dict[str, str] = {}                    # "apps/<name>" or "tools/<name>" -> the version that was started last
         self._now: dict[str, Any] | None = None             # the one that runs: {"name", "version", "proc", "began"}
         run.mkdir(parents=True, exist_ok=True)
@@ -61,7 +62,9 @@ class Installs:
     def _start(self, name: str, script: Path, version: str) -> None:
         self._tried[name] = version
         try:
-            with self._log(name).open("wb") as log:
+            file = self._logs.of_install(name)
+            file.unlink(missing_ok=True)
+            with file.open("ab") as log:
                 proc = self._programs.start([script], script.parent, log, log, NOVUM_INSTALL=name)
         except OSError as e:
             return self._failed(name, version, str(e))
@@ -69,7 +72,7 @@ class Installs:
         self._pid.write_text(str(proc.pid))
 
     def _watch(self, now: dict[str, Any]) -> None:
-        name, code, log = now["name"], now["proc"].poll(), self._log(now["name"])
+        name, code, log = now["name"], now["proc"].poll(), self._logs.of_install(now["name"])
         if code is None:
             if time.time() - now["began"] > SLOW and name in self._tried:
                 self._problems.set(f"{name}/install", f"it still runs after {SLOW // 60} minutes, and the others wait for it. Its pid is {now['proc'].pid}, and it prints in {log}")
@@ -94,9 +97,6 @@ class Installs:
             return b"NOVUM_INSTALL=" in Path(f"/proc/{int(self._pid.read_text())}/environ").read_bytes()
         except (OSError, ValueError):
             return False
-
-    def _log(self, name: str) -> Path:
-        return self._run / f"{name.replace('/', '-')}.log"
 
 
 def _version(script: Path) -> str:

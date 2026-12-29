@@ -1,3 +1,4 @@
+import hashlib
 import os
 import signal
 import time
@@ -6,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from novum.files import tail
+from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
 
@@ -20,12 +22,13 @@ class Runner:
     """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API, and
     the folder for what it saves in NOVUM_DATA."""
 
-    def __init__(self, apps: Apps, installs: Installs, run: Path, programs: Programs, problems: Problems) -> None:
-        """run is a folder for the sockets and for what the programs print."""
-        self._apps, self._installs, self._run, self._programs, self._problems = apps, installs, run, programs, problems
+    def __init__(self, apps: Apps, installs: Installs, run: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
+        """run is a folder for the sockets, and for a note of what runs."""
+        self._apps, self._installs, self._run, self._programs, self._problems, self._logs = apps, installs, run, programs, problems, logs
 
     def socket(self, app: str) -> Path:
-        return self._run / f"{app}.sock"
+        """The path of a socket has at most 107 bytes, and the name of an app can be longer."""
+        return self._run / f"{hashlib.sha256(os.fsencode(app)).hexdigest()[:16]}.sock"
 
     def keep_running(self, also: Callable[[], None]) -> None:
         """Look after them for ever. also() is called every second."""
@@ -61,7 +64,7 @@ class Runner:
 
     def _look_after(self, app: App, s: dict[str, Any]) -> None:
         name, script = app.name, app.folder / "start"
-        key, log, now = f"apps/{name}/start", self._run / f"{name}.log", time.time()
+        key, log, now = f"apps/{name}/start", self._logs.of_app(name), time.time()
         changed, installed = script.stat().st_ctime, self._installs.done(app)
         if installed is None:               # what it needs is being installed. One that runs already goes on until then
             return

@@ -21,9 +21,9 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 class Shell:
     """The one tool the model has. It is a tool like the others, so the agent can change it."""
 
-    def __init__(self, tool: Path, recovery: Path, home: Path, output: Path, repairing: bool, programs: Programs) -> None:
-        """home is where commands run. recovery is the program that starts recovery mode. repairing says that it is already on. output gets a note of what runs in the background."""
-        self._tool, self._recovery, self._home, self._output, self._repairing, self._programs = tool, recovery, home, output, repairing, programs
+    def __init__(self, tool: Path, recovery: Path, home: Path, background: Path, repairing: bool, programs: Programs) -> None:
+        """home is where commands run. recovery is the program that starts recovery mode. repairing says that it is already on. background is a folder for a note of each command that runs there."""
+        self._tool, self._recovery, self._home, self._background, self._repairing, self._programs = tool, recovery, home, background, repairing, programs
 
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
@@ -72,7 +72,7 @@ class Shell:
         if said["running"]:
             why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn.hurry and wait > 0 else ""
             status += f". {why}You get a message when it ends, so do not wait for it or check on it."
-            job = self._output / f"{Path(said['output']).stem}.job"
+            job = self._background / f"{Path(said['output']).stem}.job"
             job.parent.mkdir(parents=True, exist_ok=True)
             job.write_text(json.dumps({"chat": cid, "pid": said["pid"], "command": command, "output": said["output"]}))
             threading.Thread(target=_report, args=(cid, proc, said, job, command, notify), daemon=True).start()
@@ -106,7 +106,7 @@ class Shell:
 
     def report_lost(self, notify: Notify) -> None:
         """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""
-        for file in self._output.glob("*.job"):
+        for file in self._background.glob("*.job"):
             for job in read_lines(file, "chat"):
                 notify(str(job["chat"]), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
                                          f"Its output is in {job.get('output')}.", [])
