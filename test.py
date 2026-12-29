@@ -167,7 +167,7 @@ MORE = {"services": AGENT} if GROUP != "secrets" else {"services": {
     "service": {"image": ENV["NOVUM_IMAGE"], "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
                 "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
                 "healthcheck": {"test": ["CMD", "curl", "-sk", "https://127.0.0.1/"], "interval": "1s", "retries": 30}},
-    "proxy": {"environment": {"SSL_CERT_FILE": "/service/trusted.pem"}, "volumes": ["service:/service:ro"], "depends_on": {"service": {"condition": "service_healthy"}}}},
+    "secrets": {"environment": {"SSL_CERT_FILE": "/service/trusted.pem"}, "volumes": ["service:/service:ro"], "depends_on": {"service": {"condition": "service_healthy"}}}},
     "volumes": {"service": {}}}
 failed: list[str] = []
 blank: list[str] = []        # what a new agent has
@@ -1150,8 +1150,8 @@ def test_stopping():
     check("recovery mode stays on after a restart of the container", back() and recovering() is True, recovering())
 
 
-def proxy(*args, answers=""):
-    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-proxy", "/proxy", *args], input=answers, capture_output=True, text=True)
+def secrets(*args, answers=""):
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True)
     return r.stdout + r.stderr
 
 
@@ -1165,17 +1165,17 @@ def received(path):
     return [r for r in map(json.loads, text.splitlines()) if f" {path} " in r["line"]]
 
 
-def test_proxy():
+def test_fake_tokens():
     check("without keys, the list says so", "There are no secrets yet" in inside("/core/tools/secrets"), inside("/core/tools/secrets"))
-    said = proxy("add", "one", "api.test", answers="real-key-1\n")
+    said = secrets("add", "one", "api.test", answers="real-key-1\n")
     fake = fake_token(said)
     check("a saved key gives a fake token", fake.startswith("novum-one-") and "real-key" not in said, said)
-    other = fake_token(proxy("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
+    other = fake_token(secrets("add", "--header", "X-Api-Key", "two", "api.test", answers="real-key-2\n"))
     listed = json.loads(inside("/core/tools/secrets --json"))
     check("the agent gets a list of the fake tokens, with nothing else in it", listed == [{"name": "one", "hosts": ["api.test"], "header": "Authorization", "fake": fake}, {"name": "two", "hosts": ["api.test"], "header": "X-Api-Key", "fake": other}], listed)
     said = inside("/core/tools/secrets; /core/tools/secrets one; /core/tools/secrets three")
     check("the tool shows them, and gives one by its name", f"one: {fake}\n    for api.test" in said and f"\n{fake}\n" in said and "no secret called three. There is one, two." in said, said)
-    check("only programs that know the proxy by its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://proxy:8080/secrets", "-X POST http://proxy:8080/secrets", "http://proxy:4110/secrets")))
+    check("only programs that know its name get the list", all("novum-one" not in inside(f"curl -s {how}") for how in ("-H 'Host: evil.test' http://secrets:8080/secrets", "-X POST http://secrets:8080/secrets", "http://secrets:4110/secrets")))
     out = inside(f"""
         curl -sS -H 'Authorization: Bearer {fake}' https://api.test/bearer
         curl -sS -H 'Authorization: token {fake}' https://api.test/word
@@ -1205,27 +1205,27 @@ def test_proxy():
     out = inside(f"""
         curl -sS -w '%{{http_code}}' -H 'Host: other.test' -H 'Authorization: Bearer {fake}' https://api.test/host; echo
         curl -sS -w '%{{http_code}}' -X TRACE -H 'Authorization: Bearer {fake}' https://api.test/trace; echo
-        curl -sS --noproxy '' -x http://proxy:8080 https://127.0.0.1:8080/ 2>&1; echo
+        curl -sS --noproxy '' -x http://secrets:8080 https://127.0.0.1:8080/ 2>&1; echo
         curl -sS -m 2 -H 'Authorization: Bearer {fake}' https://api.test/slow; echo
-        curl -sS http://proxy:4110/callback 2>&1; echo
-        ls -A /proxy; sudo touch /proxy/x 2>&1
+        curl -sS http://secrets:4110/callback 2>&1; echo
+        ls -A /secrets; sudo touch /secrets/x 2>&1
     """)
     check("a request cannot name another site than the one it goes to", "421" in out and not received("/host"), out)
     check("a service cannot be asked to send the key back", "405" in out and not received("/trace"), out)
-    check("the agent cannot reach the inside of the proxy", "response 502" in out, out)
+    check("the agent cannot reach the inside of the secrets container", "response 502" in out, out)
     check("an answer comes through as it is sent", "first" in out and "later" not in out, out)
     check("nothing listens for a sign-in when there is none", "Failed to connect" in out or "Could not connect" in out, out)
-    check("the agent has only the certificate, and cannot change it", "proxy.pem\n" in out and "Read-only" in out, out)
+    check("the agent has only the certificate, and cannot change it", "certificate.pem\n" in out and "Read-only" in out, out)
 
-    bad = fake_token(proxy("add", "bad", "wrong.test:8443", answers="real-key-3\n"))
+    bad = fake_token(secrets("add", "bad", "wrong.test:8443", answers="real-key-3\n"))
     out = inside(f"curl -sS -H 'Authorization: Bearer {bad}' https://wrong.test:8443/bad")
     check("a site with a wrong certificate gets nothing", "cannot reach wrong.test" in out and not received("/bad"), out)
 
-    listed = proxy("list")
+    listed = secrets("list")
     check("the list shows no key", fake in listed and "real-key" not in listed, listed)
-    check("a name is used once, and bad input is refused", "already" in proxy("add", "one", "api.test", answers="x\n") and "not a host" in proxy("add", "x", "https://api.test/", answers="x\n")
-          and "empty" in proxy("add", "x", "api.test", answers="\n") and "small letters" in proxy("add", "X y", "api.test", answers="x\n"), listed)
-    proxy("remove", "one")
+    check("a name is used once, and bad input is refused", "already" in secrets("add", "one", "api.test", answers="x\n") and "not a host" in secrets("add", "x", "https://api.test/", answers="x\n")
+          and "empty" in secrets("add", "x", "api.test", answers="\n") and "small letters" in secrets("add", "X y", "api.test", answers="x\n"), listed)
+    secrets("remove", "one")
     inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://api.test/removed")
     check("a removed key is not used again", received("/removed")[0]["headers"]["Authorization"] == f"Bearer {fake}", received("/removed"))
 
@@ -1248,7 +1248,7 @@ def test_secrets_page():
     check("views and other websites cannot use it", [ask("POST", "/secrets", new, **o)[0] for o in others] == [403] * 3 and '"page"' not in ask("GET", "/secrets")[1])
     code, said, _ = ask("POST", "/secrets", new, Origin=f"http://127.0.0.1:{port}", Sec_Fetch_Site="same-origin")
     check("a key can be added", code == 200 and "real-key" not in said and json.loads(said) in json.loads(inside("/core/tools/secrets --json")), said)
-    agent = "curl -s -H 'Host: localhost:4111' http://proxy:4111/secrets"
+    agent = "curl -s -H 'Host: localhost:4111' http://secrets:4111/secrets"
     said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "secret": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"secret": "real-key-5'; {agent}""")
     check("the agent cannot read it there, or have it sent to another host", "already" in said and "real-key" not in said and "other.test" not in said and '"hosts":["api.test"]' in said, said)
     before = json.loads(ask("GET", "/secrets")[1])
@@ -1263,7 +1263,7 @@ def test_secrets_page():
 
 def test_sign_in():
     args = ["login", "--auth", "https://api.test/authorize?prompt=consent", "--token", "https://api.test/token", "--scope", "read write", "mail", "other.test"]
-    p = subprocess.Popen(["docker", "exec", "-i", f"{NAME}-proxy", "/proxy", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = subprocess.Popen(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     assert p.stdin and p.stdout
     p.stdin.write("app-id\napp-secret\n")
     p.stdin.flush()
@@ -1279,37 +1279,37 @@ def test_sign_in():
     # The first key ends within a minute, so it is renewed. Many programs ask at once, and the old one works only once.
     out = inside(f"for i in 1 2 3 4 5 6; do curl -sS -H 'Authorization: Bearer {fake}' https://other.test/mail & done; wait")
     got = [r["headers"]["Authorization"] for r in received("/mail")]
-    listed_now = inside("/core/tools/secrets; /core/tools/secrets --json; curl -s http://proxy:8080/secrets; curl -s http://proxy:8080/secrets?all=1")
+    listed_now = inside("/core/tools/secrets; /core/tools/secrets --json; curl -s http://secrets:8080/secrets; curl -s http://secrets:8080/secrets?all=1")
     check("the list never has a real key, a refresh token or a secret", listed_now.count(fake) == 4 and not re.search(r"real-|app-secret|app-id|refresh|token_url", listed_now), listed_now)
     check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
-    subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-proxy"], check=True, capture_output=True)
+    subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-secrets"], check=True, capture_output=True)
     until(lambda: "hello" in inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://other.test/again"))
     again = received("/again")
-    check("keys and certificate survive a restart of the proxy", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
+    check("keys and certificate survive a restart of their container", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
 
 
-def test_silent_proxy():
-    subprocess.run(["docker", "pause", f"{NAME}-proxy"], check=True, capture_output=True)
+def test_silent_secrets():
+    subprocess.run(["docker", "pause", f"{NAME}-secrets"], check=True, capture_output=True)
     silent = inside("/core/tools/secrets")
-    subprocess.run(["docker", "unpause", f"{NAME}-proxy"], check=True, capture_output=True)
-    check("without the proxy, the list says that it does not answer", "does not answer" in silent, silent)
+    subprocess.run(["docker", "unpause", f"{NAME}-secrets"], check=True, capture_output=True)
+    check("when nothing answers, the list says that it does not answer", "does not answer" in silent, silent)
 
 
 def test_no_leak():
-    """After everything else: no key is anywhere on the agent's computer, or in what the proxy wrote."""
+    """After everything else: no key is anywhere on the agent's computer, or in what its container wrote."""
     found = inside("sudo grep -rlaE 'real-(key|access|refresh)|app-secret' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
     check("no real key is on the agent's computer", not found.strip(), found)
-    logs = subprocess.run(["docker", "logs", f"{NAME}-proxy"], capture_output=True, text=True)
+    logs = subprocess.run(["docker", "logs", f"{NAME}-secrets"], capture_output=True, text=True)
     text = logs.stdout + logs.stderr
-    check("no key is in the proxy's log", "wrong.test" in text and not re.search(r"real-(key|access|refresh)|app-secret|novum-one", text), text)
+    check("no key is in the log of the secrets container", "wrong.test" in text and not re.search(r"real-(key|access|refresh)|app-secret|novum-one", text), text)
 
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
-    "secrets": [(test_proxy, test_help), (test_secrets_page,), (test_sign_in,), (test_no_leak,)],
-    "restart": [(test_restart, test_silent_proxy)],
+    "secrets": [(test_fake_tokens, test_help), (test_secrets_page,), (test_sign_in,), (test_no_leak,)],
+    "restart": [(test_restart, test_silent_secrets)],
     "models": [(test_models, test_failing_install)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
     "recovery": [(test_recovery,)],

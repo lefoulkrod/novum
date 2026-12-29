@@ -1,11 +1,11 @@
-// The Secrets window. The proxy serves it, not novum, so what the user types here never passes through the computer that the agent is on.
+// The Secrets window. The secrets container serves it, and not the agent's, so what the user types here never passes through the computer that the agent is on.
 // It is a window of its own and never in a frame, because what is beside it in a page can take the focus, and with it what the user types.
 (() => {
 const $ = s => document.querySelector(s), el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
 const said = (text, wrong) => { $("#said").textContent = text; $("#said").className = wrong ? "wrong" : ""; };
-const NO_ANSWER = "The proxy, which has your secrets, does not answer. Try again.", USUAL = "Authorization";
+const NO_ANSWER = "The secrets container does not answer. Try again.", USUAL = "Authorization";
 
-// Where the user sent each secret from this browser. The agent can add a secret too, with an address of its own, so what the proxy has must not be filled in
+// Where the user sent each secret from this browser. The agent can add a secret too, with an address of its own, so what is saved there must not be filled in
 // for the user when a new one is typed. The agent cannot change this.
 const known = {
   all: () => { try { return JSON.parse(localStorage.places) ?? {}; } catch { return {}; } },

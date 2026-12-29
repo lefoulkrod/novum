@@ -20,7 +20,7 @@ export function go(name, mate) {                      // to a view, opened if it
   setTimeout(() => { if (state.current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
   setTimeout(() => { if (pulse === name) pulse = null; }, 1000);
 }
-// The proxy has a page for the secrets, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
+// The secrets container serves the Secrets window, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
 // at any time, and with it what the user types.
 function openSecrets() {
   const scheme = getComputedStyle(document.documentElement).colorScheme;

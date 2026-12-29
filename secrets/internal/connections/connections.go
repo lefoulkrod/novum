@@ -58,7 +58,7 @@ func (c Connection) Show() Shown {
 	return shown
 }
 
-// Store is a file with the connections. Commands and the running proxy use the same file at the same time.
+// Store is a file with the connections. Commands and the running server use the same file at the same time.
 type Store struct {
 	path string
 

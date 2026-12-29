@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"novum/proxy/internal/connections"
+	"novum/secrets/internal/connections"
 )
 
 const early = 2 * time.Minute // how long before its end a key is renewed

@@ -1,4 +1,4 @@
 *
-!proxy
+!secrets
 !pyproject.toml
 !uv.lock

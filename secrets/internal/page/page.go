@@ -10,7 +10,7 @@ import (
 	"net"
 	"net/http"
 
-	"novum/proxy/internal/connections"
+	"novum/secrets/internal/connections"
 )
 
 const (
@@ -56,7 +56,7 @@ func (p *page) list(w http.ResponseWriter, _ *http.Request) {
 	list, err := p.store.List()
 	if err != nil {
 		p.log.Print(err)
-		answer(w, http.StatusInternalServerError, problem{"The proxy cannot read its secrets."})
+		answer(w, http.StatusInternalServerError, problem{"The saved secrets cannot be read."})
 		return
 	}
 	shown := []connections.Shown{}

@@ -18,8 +18,8 @@ import (
 	"syscall"
 	"time"
 
-	"novum/proxy/internal/certs"
-	"novum/proxy/internal/connections"
+	"novum/secrets/internal/certs"
+	"novum/secrets/internal/connections"
 )
 
 // Keys gives the key of a connection.
@@ -88,7 +88,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	found, err := p.store.For(host)
 	if err != nil {
 		p.log.Print(err)
-		http.Error(w, "The proxy cannot read its connections.", http.StatusInternalServerError)
+		http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
 		return
 	}
 	var out net.Conn
@@ -128,7 +128,7 @@ func (p *Proxy) show(w http.ResponseWriter) {
 	list, err := p.store.List()
 	if err != nil {
 		p.log.Print(err)
-		http.Error(w, "The proxy cannot read its connections.", http.StatusInternalServerError)
+		http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
 		return
 	}
 	shown := []connections.Shown{}
@@ -152,7 +152,7 @@ func (p *Proxy) swap(next http.Handler) http.Handler {
 		found, err := p.store.For(host)
 		if err != nil {
 			p.log.Print(err)
-			http.Error(w, "The proxy cannot read its connections.", http.StatusInternalServerError)
+			http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
 			return
 		}
 		for _, c := range found {
@@ -213,7 +213,7 @@ func (p *Proxy) failed(w http.ResponseWriter, r *http.Request, err error) {
 	if !errors.Is(err, context.Canceled) {
 		p.log.Printf("%s: %v", r.URL.Host, err)
 	}
-	http.Error(w, fmt.Sprintf("The proxy cannot reach %s.", r.URL.Host), http.StatusBadGateway)
+	http.Error(w, fmt.Sprintf("The secrets container cannot reach %s.", r.URL.Host), http.StatusBadGateway)
 }
 
 // notItself keeps the agent from reaching what only the proxy's own container can reach.

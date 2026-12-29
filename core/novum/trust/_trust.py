@@ -3,14 +3,14 @@ import subprocess
 import time
 from pathlib import Path
 
-WAIT = 10           # seconds the proxy gets to make its certificate, the first time it starts
+WAIT = 10           # seconds the secrets container gets to make its certificate, the first time it starts
 SYSTEM = "/etc/ssl/certs/ca-certificates.crt"      # what programs trust. compose.yaml names it too
-ADDED = "/usr/local/share/ca-certificates/novum-proxy.crt"
+ADDED = "/usr/local/share/ca-certificates/novum-secrets.crt"
 FIREFOX, CHROMIUM = "/etc/firefox/policies/policies.json", "/etc/chromium/policies/managed/novum.json"       # browsers have a list of their own
 
 
 def trust(certificate: Path) -> None:
-    """Make programs and browsers trust the proxy, also browsers that are installed later. Raises OSError if that does not work."""
+    """Make programs and browsers trust the secrets container, also browsers that are installed later. Raises OSError if that does not work."""
     end = time.monotonic() + WAIT
     while not certificate.is_file() and time.monotonic() < end:
         time.sleep(0.2)

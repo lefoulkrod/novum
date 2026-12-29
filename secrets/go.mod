@@ -1,4 +1,4 @@
-module novum/proxy
+module novum/secrets
 
 go 1.27
 

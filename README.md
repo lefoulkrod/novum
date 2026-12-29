@@ -53,28 +53,28 @@ Small problems are reported to the agent, which fixes them. Novum finds some its
 
 ## Secrets
 
-The agent never needs to see your real secrets, such as keys, passwords and tokens. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real one in its place. Normal programs such as `git`, `gh` and `curl` work with it.
+The agent never needs to see your real secrets, such as keys, passwords and tokens. They are in a second container, `novum-secrets`, and the agent gets a list with a fake token for each. All that the agent sends goes through that container, which works as a proxy: when a fake token is on its way to the service it belongs to, it puts the real one in its place. Normal programs such as `git`, `gh` and `curl` work with it.
 
 Open the Secrets window with the button with a key on top of the page, or with Ctrl K. Give the secret a name, and say which addresses it may go to. It goes in the header `Authorization`, unless you name another. The agent can use it right away, and sees what there is with the command `secrets`.
 
-The window is a page of the proxy, at http://localhost:4111, so your secret goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a secret again. When one expires, replace it: the fake token stays the same, so all that the agent made with it still works. The agent can reach that page too, so it could remove a secret, or add one of its own with any address. So check where a secret goes when you type it. The window fills in the addresses only if you saved them in the same browser.
+The window is a page of `novum-secrets`, at http://localhost:4111, so your secret goes there from the browser, past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a secret again. When one expires, replace it: the fake token stays the same, so all that the agent made with it still works. The agent can reach that page too, so it could remove a secret, or add one of its own with any address. So check where a secret goes when you type it. The window fills in the addresses only if you saved them in the same browser.
 
 The same in a terminal:
 
 ```bash
-./dev proxy add github api.github.com github.com uploads.github.com
+./dev secrets add github api.github.com github.com uploads.github.com
 ```
 
 For a service where you sign in, make an app there first, with `http://localhost:4110/callback` as its return address. This is for Gmail:
 
 ```bash
-./dev proxy login --auth "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent" --token https://oauth2.googleapis.com/token --scope https://www.googleapis.com/auth/gmail.readonly gmail gmail.googleapis.com
+./dev secrets login --auth "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent" --token https://oauth2.googleapis.com/token --scope https://www.googleapis.com/auth/gmail.readonly gmail gmail.googleapis.com
 ```
 
-The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, and `./dev proxy remove NAME` forgets one.
+The sign-in is renewed by itself. `./dev secrets list` shows what is saved, and `./dev secrets remove NAME` forgets one.
 
 - A secret goes only to the hosts you named, and only in the part of a request that logs in.
-- The proxy opens only the traffic to those hosts. It passes everything else on unopened.
+- `novum-secrets` opens only the traffic to those hosts. It passes everything else on unopened.
 - The agent, and every program it runs, can do all that a secret allows. Use ones with few rights.
 - Type a secret only in the Secrets window or the terminal, never in the chat or in a view. An agent that means to break out could still show you a false window, so look for `localhost:4111` in its address.
 - If a service sends the secret back in an answer, the agent sees it.
