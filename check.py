@@ -1,6 +1,7 @@
 """Checks the rules in AGENTS.md: runs ruff, mypy, import-linter and Go's own tools, then looks for what they cannot see.
 
   ./dev check
+  python3 check.py changes      only if this branch says what it changes. GitHub runs that for every pull request
 """
 import ast
 import os
@@ -12,12 +13,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CORE, CHAT = ROOT / "core", ROOT / "core" / "originals" / "apps" / "Chat"
 PLACES = {"novum": CORE / "novum", "chat": CHAT / "chat"}        # where packages are. Each place has one file that connects them
-CONNECTS = (CORE / "core.py", CORE / "tools" / "original", CHAT / "main.py")
+CONNECTS = (CORE / "core.py", CHAT / "main.py")
 TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
 GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
 PAGE_ONLY = r"\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|postMessage|\bparent\b|\bimport\(|/api/"
-CHANGES = (ast.List, ast.Dict, ast.Set, ast.Call, ast.ListComp, ast.DictComp, ast.SetComp)
+MUTABLE = (ast.List, ast.Dict, ast.Set, ast.Call, ast.ListComp, ast.DictComp, ast.SetComp)
+NOTES, MAIN = "core/changes", "origin/main"
+NOTE = r"(added|changed|fixed|removed|internal): \S.*\n(\n\s*\S[\s\S]*)?"
 wrong: list[str] = []
 
 
@@ -53,7 +56,7 @@ def check_given(file, tree):
             say(file, node, f"only core.py and main.py make a {node.func.id}. Pass it in")
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value and file.name != "__init__.py":
-            if any(isinstance(n, CHANGES) for n in ast.walk(node.value)):
+            if any(isinstance(n, MUTABLE) for n in ast.walk(node.value)):
                 say(file, node, "keep this in an object. Only fixed values can be outside one")
 
 
@@ -85,7 +88,39 @@ def check_test(file, tree):
             say(file, node, "code in a text reaches into the core. Test it from outside")
 
 
+def git(*args):
+    """The names of files that git gives."""
+    r = subprocess.run(["git", "-c", f"safe.directory={ROOT}", *args], cwd=ROOT, capture_output=True, text=True, check=True)
+    return r.stdout.split("\0")[:-1]
+
+
+def check_changes():
+    """What is not in main yet, committed or not, comes with a new file that says what it is."""
+    for file in sorted((ROOT / NOTES).iterdir()):
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d-[a-z0-9-]+\.md", file.name):
+            say(file, 1, "name it like 2026-12-29-what-it-is.md")
+        if not re.fullmatch(NOTE, file.read_text()):
+            say(file, 1, "the first line must be added, changed, fixed, removed or internal, then a colon and what it is. More can follow after an empty line")
+    try:
+        new = git("ls-files", "-z", "--others", "--exclude-standard")
+        changed = [*git("diff", "-z", "--name-only", "--merge-base", MAIN), *new]
+        notes = [*git("diff", "-z", "--name-only", "--merge-base", "--diff-filter=A", MAIN, "--", NOTES), *(f for f in new if f.startswith(f"{NOTES}/"))]
+    except (OSError, subprocess.CalledProcessError) as e:
+        wrong.append(f"git cannot say what is not in {MAIN} yet: {getattr(e, 'stderr', '') or e}")
+        return
+    if changed and not notes:
+        wrong.append(f"{NOTES}: add a file that says what this changes. AGENTS.md says how")
+
+
 def main():
+    check_changes()
+    if sys.argv[1:] != ["changes"]:
+        check_code()
+    print("\n".join(wrong) or "the rules are kept")
+    sys.exit(bool(wrong))
+
+
+def check_code():
     for tool, args in [*TOOLS.items(), *GO.items()]:
         try:
             r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "proxy", env={**os.environ, "PYTHONPATH": f"{CORE}:{CHAT}"}, capture_output=True, text=True, check=False)
@@ -109,8 +144,6 @@ def main():
         for number, line in enumerate(file.read_text().splitlines(), 1):
             if re.search(PAGE_ONLY, line):
                 say(file, number, "the views that ship use only novum.js")
-    print("\n".join(wrong) or "the rules are kept")
-    sys.exit(bool(wrong))
 
 
 if __name__ == "__main__":

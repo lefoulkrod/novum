@@ -67,14 +67,15 @@ class Runner:
         name, script = app.name, app.folder / "start"
         key, log, now = f"apps/{name}/start", self._logs.of_app(name), time.time()
         changed, installed = script.stat().st_ctime, self._installs.done(app)
+        version = (script, changed, installed)      # the agent can make a version of its own of a built-in app, or delete it
         if installed is None:               # what it needs is being installed. One that runs already goes on until then
             return
-        if (changed, installed) != s["version"]:        # new or changed
+        if version != s["version"]:         # new or changed
             if 0 <= now - changed < 2:      # it may still be being written
                 return
             self._end(s)
             self._problems.set(key, None)
-            s.update(proc=None, version=(changed, installed), fails=0, done=False)
+            s.update(proc=None, version=version, fails=0, done=False)
         elif s["proc"]:
             code = s["proc"].poll()
             if code is None:

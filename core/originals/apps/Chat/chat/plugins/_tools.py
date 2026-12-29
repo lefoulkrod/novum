@@ -7,22 +7,45 @@ MOST = 100          # how many tools are described
 
 
 class Tools:
-    """Programs in a folder. The model is told what each one is for, and runs it in the shell."""
+    """Programs. The model is told what each one is for, and runs it in the shell. Novum comes with some, and one of the agent's with the same
+    name runs instead."""
 
-    def __init__(self, folder: Path) -> None:
-        self._folder = folder
+    def __init__(self, own: Path | None, built_in: Path) -> None:
+        """The folders with them. own is that of the agent. In recovery mode there is none."""
+        self._own, self._built_in = own, built_in
+
+    def find(self, name: str) -> Path:
+        """The one that runs. The shell finds the same one, because it skips those that are not executable too."""
+        own = self._own and self._own / name
+        return own if own and _runs(own) else self.built_in(name)
+
+    def built_in(self, name: str) -> Path:
+        """Where it is if novum comes with it."""
+        return self._built_in / name
+
+    def names(self, start: str) -> list[str]:
+        """Those that can run and have a name that starts like this."""
+        return sorted(name for name in self._all() if name.startswith(start) and _runs(self.find(name)))
+
+    def _all(self) -> dict[str, Path]:
+        return {f.name: f for folder in (self._built_in, self._own) if folder for f in folder.glob("[!.]*")}
 
     def describe(self) -> str:
         lines = []
-        for f in sorted(self._folder.glob("[!.]*")):
+        for name, file in sorted(self._all().items()):
             try:
-                if f.is_file():
-                    lines.append(f"- {f.name}: {_about(f)}" + ("" if os.access(f, os.X_OK) else " (cannot run, it is not executable)"))
+                runs = _runs(self.find(name))
+                if runs or file.is_file():
+                    lines.append(f"- {name}: {_about(self.find(name) if runs else file)}" + ("" if runs else " (cannot run, it is not executable)"))
             except OSError:
                 pass
         if len(lines) > MOST:
-            lines[MOST:] = [f"- and {len(lines) - MOST} more in {self._folder}"]
+            lines[MOST:] = [f"- and {len(lines) - MOST} more in {self._own}"]
         return "\n".join(["Your tools. Run them in the shell:", *lines]) if lines else ""
+
+
+def _runs(program: Path) -> bool:
+    return program.is_file() and os.access(program, os.X_OK)
 
 
 def _about(file: Path) -> str:

@@ -11,7 +11,7 @@ SHOW = 20_000       # characters of what it prints that the model sees
 
 
 class Plugins:
-    """Folders in the folder plugins of this app, with scripts that run around each step, and text for the model. A plugin has any of these files:
+    """Folders in the folder plugins in the data of this app, with scripts that run around each step, and text for the model. A plugin has any of these files:
 
     - prompt.md: added to the instructions, in every chat.
     - before: runs before each step. What it prints is shown to the model for that step. It may edit the chat file.

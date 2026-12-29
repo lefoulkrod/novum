@@ -3,7 +3,7 @@
 // The agent can change every view, so they come from another port: to a browser that is another website, which cannot touch this page. Those the agent
 // made come from another name for this computer too, so that the browser gives them a process of their own. One that hangs cannot hang this page or Chat.
 const host = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[location.hostname] || location.hostname;
-const viewsAt = v => recovering ? "" : `${location.protocol}//${v.own ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100. In recovery mode only the originals run
+const viewsAt = v => recovering ? "" : `${location.protocol}//${v.built_in ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100. In recovery mode only what is built in runs
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
 const recall = () => { try { shared = JSON.parse(sessionStorage[recovering ? "recovery" : "shared"]); } catch { shared = {}; } };      // recovery mode has chats of its own
 let seen = {};          // versions of views that were seen once, and are loaded when they are seen again

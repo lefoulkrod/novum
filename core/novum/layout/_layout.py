@@ -70,7 +70,7 @@ class Layout:
     def first(self) -> dict[str, Any]:
         """The layout that novum comes with. The agent's other views are closed, not deleted."""
         first: dict[str, Any] = json.loads(self._first.read_text())
-        return {**first, "closed": [v["name"] for v in self._apps.views() if not v["own"]]}
+        return {**first, "closed": [v["name"] for v in self._apps.views() if not v["built_in"]]}
 
 
 def _mistake(value: Any) -> str | None:

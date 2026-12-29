@@ -42,7 +42,7 @@ class Installs:
         if self._apps.locked:
             return
         found = {}
-        for app in sorted(self._apps.all().values(), key=lambda a: not a.own):
+        for app in sorted(self._apps.all().values(), key=lambda a: not a.built_in):
             try:
                 found[app.name] = (app.folder / "install", _version(app.folder / "install"))
             except OSError:

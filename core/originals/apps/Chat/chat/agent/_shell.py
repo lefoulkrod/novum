@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from chat.files import read_lines
+from chat.plugins import Tools
 from chat.programs import Programs
 
 from ._turn import Turn
@@ -21,9 +22,9 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 class Shell:
     """The one tool the model has. It is a tool like the others, so the agent can change it."""
 
-    def __init__(self, tool: Path, home: Path, background: Path, programs: Programs) -> None:
+    def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs) -> None:
         """home is where commands run. background is a folder for a note of each command that runs there."""
-        self._tool, self._home, self._background, self._programs = tool, home, background, programs
+        self._tools, self._home, self._background, self._programs = tools, home, background, programs
 
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
@@ -46,9 +47,10 @@ class Shell:
             wait = WAIT if wait is None else float(wait)
         except (TypeError, ValueError):
             wait = WAIT
+        tool = self._tools.find("shell")
         try:
-            proc = self._programs.start([self._tool, "--wait", str(wait)], self._tool.parent, subprocess.PIPE, given=command)
-        except OSError as e:        # it is gone, or it is not executable
+            proc = self._programs.start([tool, "--wait", str(wait)], tool.parent, subprocess.PIPE, given=command)
+        except OSError as e:        # such as when its first line names a program that is not there
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}, False
         began, first = time.monotonic(), _first(proc)
         hurried = False

@@ -274,18 +274,18 @@ def test_shell():
     check("the core cannot be changed", "[exit code 0]" not in o[4], o[4])
     check("long output is cut", len(o[5]) < 21_000 and "middle cut" in o[5], len(o[5]))
     check("a command that reads input does not hang", "not blocked" in o[6], o[6])
-    said = [json.loads(line) for line in inside("/home/agent/tools/shell --wait 1 'echo begun; sleep 2; echo ended; exit 4'").splitlines()]
+    said = [json.loads(line) for line in inside("/core/originals/tools/shell --wait 1 'echo begun; sleep 2; echo ended; exit 4'").splitlines()]
     check("the shell answers in JSON, and again when a command in the background ends", [(s["status"][:13], s.get("running"), s.get("content"), s.get("end")) for s in said]
           == [("still running", True, "begun\n", None), ("exit code 4", None, None, "begun\nended")], said)
-    said = inside("ulimit -v 200000; /home/agent/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
+    said = inside("ulimit -v 200000; /core/originals/tools/shell --wait 60 'yes | head -c 300M; echo the end'")
     check("output that does not fit in memory is cut too", "middle cut" in said and "y\\nthe end\\n" in said and len(said) < 41_000, said[-500:])
-    inside("cd /tmp/shell; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.png notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /home/agent/tools/shell true")
+    inside("cd /tmp/shell; touch -d '25 hours ago' 1000000000000000000.txt 1000000000000000000.png notes.txt; touch -d '23 hours ago' 1000000000000000001.txt; /core/originals/tools/shell true")
     left = inside("cd /tmp/shell; ls 1000000000000000000.* 1000000000000000001.* notes.txt; rm 1000000000000000000.png").splitlines()
     check("output that nothing wrote to for a day is deleted, and no other file", {*left} == {"1000000000000000000.png", "1000000000000000001.txt", "notes.txt"}, left)
 
 
 def test_pictures():
-    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/plugins/eye; cd /home/agent/apps/Chat/plugins/eye; "
+    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/data/plugins/eye; cd /home/agent/apps/Chat/data/plugins/eye; "
         "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
     n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
@@ -312,8 +312,9 @@ def test_look():
     said = [m["content"] for m in tools[2:]]
     check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
     check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == ["/tmp/q.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
-    say("look2", "printf '#!/bin/sh\\necho mine\\n' > /home/agent/tools/look; chmod +x /home/agent/tools/look; look x; original restore look")
-    check("the agent can change look", outputs("look2")[0].startswith("mine"), outputs("look2"))
+    say("look2", "printf '#!/bin/sh\\necho mine\\n' > /home/agent/tools/look; chmod +x /home/agent/tools/look; look x; rm /home/agent/tools/look", "look x")
+    said = outputs("look2")
+    check("the agent can have its own look, and go back to the built-in one", said[0].startswith("mine") and "is not a file" in said[1], said)
 
 
 def test_why():
@@ -375,7 +376,7 @@ def test_halt():
 
 
 def test_hooks():
-    say("hooks", "mkdir -p /home/agent/apps/Chat/plugins/a /home/agent/apps/Chat/plugins/b; cd /home/agent/apps/Chat/plugins; echo 'Always say moo.' > a/prompt.md; "
+    say("hooks", "mkdir -p /home/agent/apps/Chat/data/plugins/a /home/agent/apps/Chat/data/plugins/b; cd /home/agent/apps/Chat/data/plugins; echo 'Always say moo.' > a/prompt.md; "
         "printf '#!/bin/sh\\necho used $TOKENS_USED of $TOKENS_LIMIT\\n' > a/before; printf '#!/bin/sh\\necho $CHAT_ID >> /tmp/after\\n' > a/after; "
         "printf '#!/bin/sh\\necho oh no >&2; exit 4\\n' > b/before; chmod +x */before */after", "echo two")
     data = finish("hooks")
@@ -386,11 +387,11 @@ def test_hooks():
     check("a broken plugin is reported on the page", "plugins/b/before" in data["problems"], data["problems"])
     check("a broken plugin does not stop the chat", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
     check("after runs", "hooks" in inside("cat /tmp/after"))
-    inside("rm -r /home/agent/apps/Chat/plugins/b")
+    inside("rm -r /home/agent/apps/Chat/data/plugins/b")
 
 
 def test_edit():
-    say("edit", "mkdir -p /home/agent/apps/Chat/plugins/c; cd /home/agent/apps/Chat/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
+    say("edit", "mkdir -p /home/agent/apps/Chat/data/plugins/c; cd /home/agent/apps/Chat/data/plugins/c; printf '#!/bin/sh\\n[ $CHAT_ID = edit ] && sed -i s/walrus/pelican/ $CHAT_FILE; true\\n' > before; "
         "chmod +x before; echo walrus; echo 'not json' >> /home/agent/apps/Chat/data/chats/edit.jsonl")
     data = finish("edit")
     check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-1]["content"], requests("edit")[-1][-2:])
@@ -630,8 +631,8 @@ printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > start; chmod +x inst
 
 
 def test_refused():
-    say("refused", "mkdir -p /home/agent/apps/Chat/plugins/big; cd /home/agent/apps/Chat/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
-        "rm -r /home/agent/apps/Chat/plugins/big", "true")
+    say("refused", "mkdir -p /home/agent/apps/Chat/data/plugins/big; cd /home/agent/apps/Chat/data/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
+        "rm -r /home/agent/apps/Chat/data/plugins/big", "true")
     data = finish("refused")
     last = [r[-1]["content"] for r in requests("refused")]
     check("the loop survives a plugin the model refuses", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
@@ -642,7 +643,7 @@ def test_refused():
 
 
 def test_views():
-    check("a new agent starts with a copy of what novum comes with", {"Chat", "look", "model-ollama", ".originals.json"} <= {*blank} and "changed" not in inside("/core/tools/original").partition("Chat")[0], blank)
+    check("a new agent has no copy of what novum comes with", "Chat" in blank and not {"look", "model-ollama", "start", "views"} & {*blank}, blank)
     inside('''cd /home/agent/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
 echo secret > /home/agent/apps/secret.json''')
     def listed():
@@ -908,7 +909,7 @@ def test_models():
     check("without a setting, Ollama and $MODEL answer", now == {"tool": "model-ollama", "model": "fake", "tools": ["model-anthropic", "model-ollama"]}, now)
     check("a tool lists its models", models("model-ollama") == {"models": ["blind", "fake"], "problem": None}, models("model-ollama"))
     check("one that cannot says why", "There is no key" in models("model-anthropic")["problem"] and not models("model-anthropic")["models"], models("model-anthropic"))
-    inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/plugins/limit/after; chmod +x /home/agent/apps/Chat/plugins/limit/after")
+    inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
     check("only models that work are listed", models("model-anthropic")["models"] == ["claude-new", "claude-small"], models("model-anthropic"))
     check("a model that is not there cannot be picked", pick("model-none", "x") == 400 and pick("model-ollama", "") == 400 and pick("model-ollama", 5) == 400)
 
@@ -974,118 +975,122 @@ chmod +x /home/agent/tools/model-parrot; echo '{"tool": "model-parrot", "model":
     say("parrot1", "true")
     data = finish("parrot1")
     check("so it is when the setting names no model", data["messages"][-1]["content"] == "done" and "no model 'polly'" in data["problems"].get("/home/agent/apps/Chat/data/model.json", ""), data["problems"])
-    inside("rm -r /home/agent/apps/Chat/data/model.json /home/agent/keys /home/agent/apps/Chat/plugins/limit")
+    inside("rm -r /home/agent/apps/Chat/data/model.json /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
+
+
+COPY = "cp -r /core/originals/apps/Chat/. /home/agent/apps/Chat/"
+DELETE = "cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec rm -r {} +"      # both as the help page says
 
 
 def test_own_programs():
-    """The agent can change what novum came with, and is not lost when that fails."""
+    """The agent can have its own version of what novum comes with, and is not lost when that fails."""
     inside("""cat > /home/agent/tools/model-ollama <<'X'
 #!/usr/bin/env python3
 # My own model
 import json, sys
 print(json.dumps({"message": {"content": "from my own model"}}))
-X""")
+X
+chmod +x /home/agent/tools/model-ollama""")
     web("/apps/Chat/api/chats/own", {"text": "hello"})
     check("the agent can change how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
     inside("echo 'syntax error (' > /home/agent/tools/model-ollama")
     say("own", "true")
     data = finish("own")
-    check("the original is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/model-ollama", ""), data)
+    check("the built-in one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/model-ollama", ""), data)
+    inside("chmod -x /home/agent/tools/model-ollama")
+    say("own", "echo no")
+    data = finish("own")
+    check("one that cannot run does not count, and its problem is gone", data["messages"][-1]["content"] == "done" and "tools/model-ollama" not in json.dumps(data["problems"]), data)
+    system = requests("own")[-1][0]["content"]
+    check("each tool is described once", system.count("\n- model-ollama: Asks a model at") == 1 == system.count("\n- look: "), system)
+    inside("rm /home/agent/tools/model-ollama")
 
     def views():
         return {v["name"]: v for v in json.loads(web("/api/views")[1])["views"]}
-    inside("cd /home/agent/apps/Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; mkdir -p plugins/mine; echo hi > plugins/mine/prompt.md")
+
+    def after(cid):
+        return until(lambda: "echo after" in json.dumps(chat(cid)["messages"][-3:]) and not chat(cid)["running"], 30)
+    inside("mkdir -p /home/agent/apps/Chat/data/plugins/mine; echo 'My plugin.' > /home/agent/apps/Chat/data/plugins/mine/prompt.md")
+    page = open("core/help/built-in.md").read()
+    check("the help page says how to make a version, and how to go back", COPY in page and DELETE in page, page)
+    say("before", f"{COPY}; cd /home/agent/apps/Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; sleep 6", "echo after")
+    check("it can make its own Chat, and goes on after that", after("before"), chat("before"))
     say("parrot", "true")
     finish("parrot")
     sent = requests("parrot")[-1][0]["content"]
-    check("the agent can change Chat, with its views and how it behaves", "You are a parrot" in sent and "/home/agent/layout.json" in sent and views()["Chat/chat"]["title"] == "Mine", sent)
-    said = inside("PATH=/core/tools:$PATH; original; original restore nothing")
-    check("it can see what it changed", "apps/Chat: changed\n" in said and "tools/look: the original\n" in said and "tools/model-ollama: changed\n" in said and "The names are" in said, said)
-    say("putback", "original restore model-ollama; original restore Chat", "echo after")
-    check("it can put originals back, and goes on after that", until(lambda: chat("putback")["messages"][-1]["content"] == "done" and not chat("putback")["running"], 30) and views()["Chat/chat"]["title"] == "Chat", chat("putback"))
-    check("with what Chat saved", chat("parrot")["messages"][-1]["content"] == "done" and "after" in json.dumps(chat("putback")["messages"]), chat("parrot"))
-    check("what it had is kept", "parrot" in inside("cat /home/agent/replaced/Chat.*/prompt.md") and "syntax" in inside("cat /home/agent/replaced/model-ollama.*") and "No such" in inside("ls /home/agent/replaced/Chat.*/data 2>&1"), inside("ls -R /home/agent/replaced"))
-    check("then nothing is changed any more", "changed" not in inside("/core/tools/original"), inside("/core/tools/original"))
+    check("that one runs, with its views, how it behaves and the same plugins", "You are a parrot" in sent and "/home/agent/layout.json" in sent and "My plugin." in sent and views()["Chat/chat"]["title"] == "Mine", sent)
+    say("putback", f"{DELETE}; sleep 6", "echo after")
+    check("it can delete it, and goes on with the built-in one", after("putback") and views()["Chat/chat"]["title"] == "Chat", chat("putback"))
+    say("again", "true")
+    finish("again")
+    sent = requests("again")[-1][0]["content"]
+    check("with all that Chat saved", "parrot" not in sent and "My plugin." in sent and chat("parrot")["messages"][-1]["content"] == "done" and inside("ls /home/agent/apps/Chat").split() == ["data"], sent)
+    inside("rm -r /home/agent/apps/Chat/data/plugins/mine")
 
 
 def test_own_shell():
-    inside("cd /home/agent/tools; sed 's/^HOME, /os.environ[\"MINE\"] = \"my own shell\"\\nHOME, /' shell > shell.new; chmod +x shell.new; mv shell.new shell")
+    inside("sed 's/^HOME, /os.environ[\"MINE\"] = \"my own shell\"\\nHOME, /' /core/originals/tools/shell > /home/agent/tools/shell; chmod +x /home/agent/tools/shell")
     say("ownshell", "echo $MINE")
     check("the agent can change its shell", "my own shell" in outputs("ownshell")[0], outputs("ownshell"))
-    for what, how in (("is gone", "rm /home/agent/tools/shell"), ("cannot run", "chmod -x /home/agent/tools/shell"), ("has a mistake", "echo 'syntax error (' >> /home/agent/tools/shell"),
-                      ("answers something else", "printf '#!/bin/sh\\necho [1]\\n' > /home/agent/tools/shell")):
+    for what, how in (("has a mistake", "echo 'syntax error (' >> /home/agent/tools/shell"), ("answers something else", "printf '#!/bin/sh\\necho [1]\\n' > /home/agent/tools/shell")):
         inside(how)
         say("ownshell", "echo lost")
         said = outputs("ownshell")[-1]
         check(f"it is told when its shell {what}", said.startswith("[the shell "), said)
-        inside("/core/tools/original restore shell")
-    say("ownshell", "echo works again")
-    check("with the original its shell works again", "works again" in outputs("ownshell")[-1], outputs("ownshell"))
+    for what, how in (("cannot run", "chmod -x /home/agent/tools/shell"), ("is gone", "rm /home/agent/tools/shell")):
+        inside(how)
+        say("ownshell", f"echo works, it {what}")
+        check(f"the built-in one runs when its shell {what}", f"works, it {what}" in outputs("ownshell")[-1], outputs("ownshell"))
 
 
-def test_update():
-    """A new version of novum is played by a record that says that the copies here are of an old one."""
-    inside("""cd /home/agent; echo old > tools/look; echo old > tools/model-anthropic; echo old > apps/Chat/gone.js; echo 'old Chat' > apps/Chat/prompt.md; mkdir apps/Chat/plugins/mine; echo hi > apps/Chat/plugins/mine/prompt.md
-rm tools/model-ollama; /novum/bin/python3 - <<'X'
-import hashlib, json
-kept = json.load(open("/home/agent/.originals.json"))
-def was(text): return hashlib.sha256(text.encode()).hexdigest()
-kept["tools/look"][""] = was("old\\n") + " can run"
-kept["tools/model-anthropic"][""] = was("older\\n")
-kept["tools/model-ollama"][""] = was("old\\n")
-kept["apps/Chat"] |= {"gone.js": was("old\\n"), "prompt.md": was("old Chat\\n") + " can run"}
-json.dump(kept, open("/home/agent/.originals.json", "w"))
-X
-chmod +x apps/Chat/prompt.md; sudo pkill -f core/core.py""")
-    back()
-    same = inside("cd /home/agent; cmp tools/look /core/originals/tools/look; cmp apps/Chat/prompt.md /core/originals/apps/Chat/prompt.md; ls apps/Chat/gone.js; cat apps/Chat/plugins/mine/prompt.md")
-    check("a new version takes the place of a copy that the agent did not change, and leaves what it added", "differ" not in same and "No such file" in same and same.startswith("hi\n") and chat("parrot")["messages"], same)
-    check("one that it changed is left alone, and it is told", inside("cat /home/agent/tools/model-anthropic") == "old\n" and until(lambda: "a new version" in problems().get("new version of tools/model-anthropic", "")) and len([k for k in problems() if k.startswith("new version of")]) == 1, problems())
-    check("one that it deleted stays away", "tools/model-ollama: deleted" in inside("/core/tools/original"))
-    inside("/core/tools/original keep model-anthropic")
-    check("it can go on with its own", until(lambda: "new version of tools/model-anthropic" not in problems()) and "tools/model-anthropic: changed\n" in inside("/core/tools/original"), problems())
-    inside("for t in model-anthropic model-ollama; do /core/tools/original restore $t; done; rm -r /home/agent/apps/Chat/plugins/mine")
-    check("a deleted one can be put back", "tools/model-ollama: the original" in inside("/core/tools/original"), inside("/core/tools/original"))
+def test_changes():
+    """What the help page says to do when the user asks for updates."""
+    page, name = open("core/help/built-in.md").read(), sorted(os.listdir("core/changes"))[-1]
+    look = re.findall(r"`(cd /core/changes [^`]*)`", page)[0]
+    inside(re.findall(r"^\[ -e /home/agent/changes-seen.*", page, re.M)[0])
+    check("nothing is new right after a version is made", inside(look) == "", inside(look))
+    inside(f"sed -i /{name}/d /home/agent/changes-seen")
+    check("then what came later is", inside(look) == open(f"core/changes/{name}").read(), inside(look))
 
 
 def test_damaged():
     inside("""cd /home/agent/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
-echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.jsonl; rm -rf /home/agent/apps/Chat/plugins; echo x > /home/agent/apps/Chat/plugins; pkill -f apps/Chat/main.py""")
+echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.jsonl; rm -rf /home/agent/apps/Chat/data/plugins; echo x > /home/agent/apps/Chat/data/plugins; pkill -f apps/Chat/main.py""")
     check("damaged chats do not stop the agent from starting", back())
     say("after", "true")
     data = finish("after")
     check("the others work, and the agent is told", data["messages"][-1]["content"] == "done" and all(f"chats/{c}" in data["problems"] for c in ("folder", "calls", "role")) and "chats/calls" in requests("after")[-1][-1]["content"], data)
     check("a damaged chat is kept, and says what is wrong", "damaged" in (chat("calls")["error"] or "") and "tool_calls" in inside("cat /home/agent/apps/Chat/data/chats/calls.jsonl"))
-    inside("rm -r /home/agent/apps/Chat/data/chats/folder.jsonl /home/agent/apps/Chat/data/chats/calls.jsonl /home/agent/apps/Chat/data/chats/role.jsonl; rm /home/agent/apps/Chat/plugins; mkdir /home/agent/apps/Chat/plugins")
+    inside("rm -r /home/agent/apps/Chat/data/chats/folder.jsonl /home/agent/apps/Chat/data/chats/calls.jsonl /home/agent/apps/Chat/data/chats/role.jsonl; rm /home/agent/apps/Chat/data/plugins; mkdir /home/agent/apps/Chat/data/plugins")
 
 
 def test_recovery():
     check("novum is not in recovery mode by itself", recovering() is False, recovering())
-    inside("sudo touch /novum/x /core/x; sudo rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /home/agent/tools/look; mkdir -p /home/agent/apps/Mine/views; echo hi > /home/agent/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /home/agent/layout.json")
+    inside("sudo touch /novum/x /core/x; sudo rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /home/agent/tools/look; chmod +x /home/agent/tools/look; mkdir -p /home/agent/apps/Mine/views; echo hi > /home/agent/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /home/agent/layout.json")
     say("fix", "echo 'exit 1' > /home/agent/.profile", "echo lost")
     check("a shell that does nothing does not start it", "exit code 1" in outputs("fix")[1] and recovering() is False, outputs("fix"))
-    inside("echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py; touch /home/agent/apps/Chat/start")
+    inside(f"{COPY}; echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py; touch /home/agent/apps/Chat/start")
     check("nor does a Chat that does not run", until(lambda: "failed 3 times" in problems().get("apps/Chat/start", "")) and recovering() is False, problems())
     inside("for i in 1 2 3 11; do NOVUM_APP=Mine /core/tools/log --problem \"it is broken $i\" $(printf 'x%.0s' $(seq 1500)); done; NOVUM_APP=Chat /core/tools/log what Chat said last")
     before = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("other websites cannot start it", web("/api/recovery", {"on": True}, "text/plain")[0] == 400)
     web("/api/recovery", {"on": True})
-    check("the button starts it, and the original Chat runs", back() and recovering() is True, recovering())
+    check("the button starts it, and the built-in Chat runs", back() and recovering() is True, recovering())
     page = json.loads(web("/api/views")[1])
-    check("the page has only the originals then", {v["app"] for v in page["views"]} == {"Chat"} and "Chat/chat" in json.dumps(page["layout"]), page)
+    check("the page has only what is built in then", {v["app"] for v in page["views"]} == {"Chat"} and "Chat/chat" in json.dumps(page["layout"]), page)
     check("they come from the page's own port", "chats.follow(" in web("/apps/Chat/views/chat.html")[1] and web("/apps/Chat/views/chat.html", port=VIEWS)[0] == 404)
     check("the agent does not begin by itself", json.loads(web("/apps/Chat/api/chats")[1]) == [], web("/apps/Chat/api/chats"))
     say("rescue", "id -un; look x; echo $PATH; ls /home/agent/apps; tail -n 1 /home/agent/apps/Chat/data/chats/fix.jsonl")
     o = outputs("rescue")
     last = requests("rescue")[-1][-1]["content"]
-    check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "Problem in apps/Mine: it is broken 11", "x" * 1500, "/home/agent/apps", "original restore", "Repair nothing until the user asks", "recovery off")), last)
-    check("the shell works there as the same user, with only the original tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and '"done"' in o[0], o)
+    check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "Problem in apps/Mine: it is broken 11", "x" * 1500, "/home/agent/apps", "/home/agent/apps/Chat/data has the conversations", "Repair nothing until the user asks", "recovery off")), last)
+    check("the shell works there as the same user, with only the built-in tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and '"done"' in o[0], o)
     pick("model-ollama", "blind")
     pick("model-ollama", "fake")
     after = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
     check("what the agent's Chat logged is still there", "what Chat said last" in log("Chat"), log("Chat")[-2000:])
-    say("rescue", "rm /home/agent/.profile; original restore Chat", "recovery off")
+    say("rescue", f"rm /home/agent/.profile; {DELETE}", "recovery off")
     check("the agent can repair it and leave", until(lambda: recovering() is False and web("/apps/Chat/api/chats")[0] == 200, 40), recovering())
     say("fix", "look x")
     check("then everything of the agent's runs again", "mine" in outputs("fix")[-1] and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine/main"], chat("fix"))
@@ -1113,7 +1118,7 @@ def test_stopping():
         check(f"novum starts again when it stops, time {n}", back() and recovering() is False, recovering())
     said = log("novum")
     check("the log says so, with the time on every line", "NO TIME" not in said and said.count("novum stopped with exit code 137, starting it again") == 4 and "recovery" not in said, said[-3000:])
-    inside("cd; mv tools gone; ln -s /nowhere tools; mkdir $'apps/\\xff'; rm layout.json; mkfifo layout.json; head -c 200000 /dev/zero | tr '\\0' '[' > .originals.json; sudo pkill -9 -f core/core.py")
+    inside("cd; mv tools gone; ln -s /nowhere tools; mkdir $'apps/\\xff'; rm layout.json; mkfifo layout.json; sudo pkill -9 -f core/core.py")
     time.sleep(1)
     check("nothing in the agent's home keeps it from starting", until(lambda: "it is not a file" in web("/api/views")[1]) and "it was not a folder" in problems().get("/home/agent/tools", ""), problems())
     web("/api/recovery", {"on": True})
@@ -1156,7 +1161,7 @@ def test_proxy():
         curl -sS -H 'X-Api-Key: {fake}' -H 'X-Note: {fake}' -A '{fake}' -d 'text={fake}' 'https://api.test/elsewhere?a={fake}&b=1;2'
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test /home/agent/tools/model-anthropic --list
+        ANTHROPIC_BASE_URL=https://api.test /core/originals/tools/model-anthropic --list
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
         sudo curl -sS -H 'Authorization: Bearer {fake}' https://api.test/sudo
@@ -1252,7 +1257,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "keys": [(test_proxy, test_help), (test_sign_in,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_proxy)],
     "models": [(test_models, test_failing_install)],
-    "own": [(test_own_programs,), (test_own_shell,), (test_update,), (test_damaged,)],
+    "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
     "recovery": [(test_recovery,)],
     "button": [(test_recovery_button,)],
     "stopping": [(test_stopping,)],
@@ -1275,9 +1280,9 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
-        blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat/plugins").split())
-        subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/home/agent/apps/Chat/plugins/"], check=True)
-        inside("sudo chown -R agent:agent /home/agent/apps/Chat/plugins")
+        blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat").split())
+        subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/home/agent/apps/Chat/data/plugins/"], check=True)
+        inside("sudo chown -R agent:agent /home/agent/apps/Chat/data/plugins")
         for step in STEPS[GROUP]:
             with ThreadPoolExecutor(12) as pool:
                 list(pool.map(attempt, step))

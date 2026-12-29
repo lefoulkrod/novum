@@ -1,6 +1,7 @@
 import html
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -11,32 +12,34 @@ class App:
     name: str
     folder: Path
     data: Path          # where it keeps what it saves
-    own: bool           # novum came with it. The agent can have changed it since
+    built_in: bool      # novum came with one of this name. It can still be the agent's own version that runs
 
 
 class Apps:
     """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, folder: Path, tools: Path, originals: Path, data: Path | None = None) -> None:
-        """originals has the apps that novum came with. In recovery mode it is also the folder that is used. It cannot be changed, so data is
-        then where the apps keep theirs. tools is a folder of programs that a view may run too."""
-        self._folder, self._tools, self._originals, self._data = folder, tools, originals, data
-        self.locked = folder == originals       # the agent cannot have changed them
+    def __init__(self, built_in: Path, own: Path | None, tools: list[Path], data: Callable[[str], Path]) -> None:
+        """built_in has the apps that novum comes with, and own those of the agent. One in own runs instead of a built-in one with its name. In
+        recovery mode there is no own. tools are folders of programs that a view may run too, and the first that has one counts. data(name) is where
+        the app with that name keeps what it saves."""
+        self._built_in, self._own, self._tools, self._data = built_in, own, tools, data
+        self.locked = own is None       # the agent cannot have changed them
 
     def all(self) -> dict[str, App]:
         found = {}
-        for d in sorted(self._folder.glob("[!.]*")):
-            try:
-                if d.is_dir():
-                    found[d.name] = App(d.name, d, self._data / d.name if self._data else d / "data", (self._originals / d.name).is_dir())
-            except OSError:
-                pass
+        for folder in (self._built_in, self._own):
+            for d in sorted(folder.glob("[!.]*")) if folder else []:
+                try:
+                    if d.is_dir() and (d.name not in found or _is_version(d)):
+                        found[d.name] = App(d.name, d, self._data(d.name), (self._built_in / d.name).is_dir())
+                except OSError:
+                    pass
         return found
 
     def views(self) -> list[dict[str, Any]]:
         """Every view, those of novum's own apps first. An app with nothing to run or show is in it too, as a problem."""
         found = []
-        for app in sorted(self.all().values(), key=lambda a: not a.own):
+        for app in sorted(self.all().values(), key=lambda a: not a.built_in):
             try:
                 found += _views(app)
             except OSError as e:
@@ -45,14 +48,19 @@ class Apps:
 
     def program(self, app: App, name: str) -> Path | None:
         """The file of a program that a view may run: one in its app's folder or a tool. Links to other places do not count."""
-        folder, tools = app.folder.resolve(), self._tools.resolve()
+        folder, tools = app.folder.resolve(), [t.resolve() for t in self._tools]
         if folder.parent != app.folder.parent.resolve() or any(p[:1] in ("", ".") for p in name.split("/")):
             return None
-        for base in (folder, tools):
+        for base in (folder, *tools):
             file = (base / name).resolve()
-            if file.is_file() and os.access(file, os.X_OK) and (file.is_relative_to(folder) or file.is_relative_to(tools)):
+            if file.is_file() and os.access(file, os.X_OK) and any(file.is_relative_to(place) for place in (folder, *tools)):
                 return file
         return None
+
+
+def _is_version(folder: Path) -> bool:
+    """If a folder of the agent's is its own version of a built-in app. It is not when it only has what the built-in one saved."""
+    return (folder / "start").exists() or (folder / "views").exists()
 
 
 def _views(app: App) -> list[dict[str, Any]]:
@@ -64,7 +72,7 @@ def _views(app: App) -> list[dict[str, Any]]:
 
 
 def _view(app: App, name: str, page: str, title: str | None = None, problem: str | None = None, changed: str = "0") -> dict[str, Any]:
-    return {"name": name, "app": app.name, "page": page, "title": title or name, "own": app.own, "problem": problem, "changed": changed}
+    return {"name": name, "app": app.name, "page": page, "title": title or name, "built_in": app.built_in, "problem": problem, "changed": changed}
 
 
 def _title(page: Path) -> str | None:
