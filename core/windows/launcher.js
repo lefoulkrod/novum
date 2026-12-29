@@ -27,7 +27,7 @@ function entries() {
     ...recoveryItems().map(([icon, text, act, note]) => ({ head: "Actions", icon, text, act, note })),
   ];
 }
-function fill() {                                     // what fits the words that are typed
+function find() {                                     // what fits the words that are typed
   const words = ask.value.toLowerCase().split(/\s+/).filter(Boolean), cut = words.length && RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
   let head = null;
   rows = entries().filter(r => words.every(w => r.text.toLowerCase().includes(w)));
@@ -57,9 +57,9 @@ function run(i) {
 export function launch() {
   if (launcher.open) return launcher.close();
   if (!state.layout || drag) return;
-  closeMenu(); ask.value = ""; fill(); launcher.showModal();
+  closeMenu(); ask.value = ""; find(); launcher.showModal();
 }
-ask.oninput = fill;
+ask.oninput = find;
 ask.onkeydown = e => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key], can = rows.map((r, i) => r.act ? i : -1).filter(i => i >= 0);
   if (e.key === "Enter") { e.preventDefault(); run(at); }

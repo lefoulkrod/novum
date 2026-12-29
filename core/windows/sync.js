@@ -3,7 +3,7 @@
 import { $, el, post, recovery, stage, state } from "./common.js";
 import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
-import { arrive, everywhere, homeOf, shown, was } from "./tree.js";
+import { arrive, everywhere, fill, full, homeOf, shown, was } from "./tree.js";
 import { frames, recall, reload, tell } from "./views.js";
 
 export let views = [];         // what /api/views said last
@@ -84,7 +84,7 @@ export async function refresh() {
 addEventListener("recovery", () => { version = null; });       // novum starts again: read the layout anew
 function mode(on) {
   recovery.known = true;
-  if (recovery.on !== on) { recovery.on = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); state.big = null; state.layout = null; version = null; was.clear(); }
+  if (recovery.on !== on) { recovery.on = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); state.layout = null; version = null; was.clear(); }
   document.body.classList.toggle("recovering", recovery.on);
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
@@ -101,7 +101,7 @@ export async function reset() {
   const r = await post("/api/layout/reset");
   if (!r.ok) throw Error("reset did not work");
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
-  frames.clear(); state.big = null; state.front = null; version = null; state.layout = null; was.clear(); restyle(null);
+  frames.clear(); state.front = null; version = null; state.layout = null; was.clear(); restyle(null);
 }
 function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
   undo = on; $("#undo").hidden = !on;
@@ -116,5 +116,5 @@ export async function unreset() {
   try { offer(false); await saving; await post("/api/layout/undo"); version = null; } catch { $("#status").textContent = "Undo did not work. Try again."; }
   refresh();
 }
-recovery.also.push(() => state.layout?.fill && ["back", "Show all windows", () => { delete state.layout.fill; save(true); }]);       // in the menu of the recovery button
+recovery.also.push(() => full() && ["windows", "Show all windows", () => fill(null)]);       // in the menu of the recovery button
 $("#undo").onclick = unreset;
