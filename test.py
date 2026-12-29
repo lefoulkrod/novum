@@ -432,24 +432,24 @@ def novum_log(what):
 
 def test_logs():
     long = "Long" * 50
-    inside(f'''cd /root/apps; mkdir -p Logs novum Logs-install {long} /root/tools/Logs; printf '#!/bin/sh\\nread x < secret || exit 4\\n' > Logs/start
-printf '#!/bin/sh\\necho needs of the app\\n' > Logs/install; printf '#!/bin/sh\\necho needs of the tool\\n' > /root/tools/Logs/install; printf '#!/bin/sh\\n:\\n' > /root/tools/Logs/run
+    inside(f'''cd /root/apps; mkdir -p Logs novum Logs-install {long}; printf '#!/bin/sh\\nread x < secret || exit 4\\n' > Logs/start
+printf '#!/bin/sh\\necho needs of the app\\n' > Logs/install
 printf '#!/bin/sh\\necho I am Logs-install; exec sleep 6666\\n' > Logs-install/start
 printf '#!/bin/sh\\nseq 300000; echo the end; sleep 4; echo more; exec sleep 6666\\n' > novum/start
-chmod +x Logs/* Logs-install/* novum/* /root/tools/Logs/*''')
+chmod +x Logs/* Logs-install/* novum/*''')
     subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /root/apps/{long}/start; chmod +x /root/apps/{long}/start"], input=APP, text=True, check=True)
     check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start"))), novum_log("apps/Logs/start"))
     inside("cd /root/apps/Logs; echo x > secret; touch start")
     check("and when it was repaired", until(lambda: novum_log("apps/Logs/start")[-1] == "problem gone: apps/Logs/start" and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
-    logs = until(lambda: (found := inside("cd /run/novum/logs; head -n 1 Logs-install*.log Logs-tool*.log")).count("s of the ") == 2 and found)
-    check("no two share a log, whatever they are called", logs and all(text in logs for text in ("needs of the app", "needs of the tool", "I am Logs-install")), logs or inside("cd /run/novum/logs; head -n 1 *"))
+    logs = until(lambda: "needs of the app" in (found := inside("cd /run/novum/logs; head -n 1 Logs-install*.log")) and "I am Logs-install" in found)
+    check("no two share a log, whatever they are called", logs, inside("cd /run/novum/logs; head -n 1 *"))
     check("an app with a long name has an API too", until(lambda: call(f"{long}/api/x")[0] == 201), problems())
     log = until(lambda: "more" in (text := inside("cat /run/novum/logs/novum_.log")) and text)
     check("a long log keeps its newest half, and goes on", log and 400_000 < len(log) < 600_000 and log.endswith("\n299999\n300000\nthe end\nmore\n") and "\0" not in log, (log or "")[-100:])
     inside("yes 'not the newest' | head -c 1100000 >> /run/novum/logs/novum.log; mkdir /root/apps/hollow")
     check("so does the log of novum itself", until(lambda: "problem: apps/hollow: it needs" in (text := inside("cat /run/novum/logs/novum.log")) and len(text) < 600_000), len(inside("cat /run/novum/logs/novum.log")))
     check("novum keeps only these in its folder", inside("ls /run/novum").split() == ["internal", "logs", "problems.json"], inside("ls /run/novum"))
-    inside(f"cd /root; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow tools/Logs")
+    inside(f"cd /root; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow")
 
 
 def test_sockets():
@@ -511,15 +511,13 @@ def test_tools():
 
 
 def test_install():
-    """Apps and tools can install what they need. None of that holds up anything else."""
-    inside("""mkdir -p /root/apps/Needs /root/apps/Fails /root/tools/heavy /root/tools/model-folder; cd /root
+    """Apps can install what they need. None of that holds up anything else."""
+    inside("""mkdir -p /root/apps/Needs /root/apps/Fails /root/apps/Second; cd /root
 printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; [ -e slow ] && sleep 8; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
 printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/Needs/start; touch apps/Needs/slow
 printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
-printf '#!/bin/sh\\necho heavy >> /tmp/installs; sleep 1; echo end heavy >> /tmp/installs; echo ok > ready\\n' > tools/heavy/install
-printf '#!/bin/sh\\n# Lifts. Use: heavy THING\\ncd "$(dirname "$0")"; pwd; cat ready; echo "lifts $1"\\n' > tools/heavy/run
-printf '#!/bin/sh\\necho one\\n' > tools/model-folder/run; mkdir -p tools/hollow
-chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/*/run""")
+printf '#!/bin/sh\\necho Second >> /tmp/installs; sleep 1; echo end Second >> /tmp/installs\\n' > apps/Second/install; printf '#!/bin/sh\\ntrue\\n' > apps/Second/start
+chmod +x apps/*/install apps/Needs/start apps/Fails/start apps/Second/start""")
     during = until(lambda: inside("cat /tmp/installs") == "Needs\n")
     check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
     began = time.time()
@@ -527,20 +525,13 @@ chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/
     check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0] and time.time() - began < 4, time.time() - began)
     check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/logs"))
     check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
-    check("one runs at a time", until(lambda: "end heavy" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
-    say("install", "heavy box", "cd /tmp; sh -c 'heavy bag'")
-    o = outputs("install")
-    check("a tool can be a folder, and runs by its name", "/root/tools/heavy\nok\nlifts box" in o[-2] and "lifts bag" in o[-1], o)
-    system = requests("install")[-1][0]["content"]
-    check("it is described like the others", "- heavy: Lifts. Use: heavy THING\n" in system and "- hollow: (cannot run, it is a folder" in system, system[-1500:])
-    check("a view can run it", run("/apps/Needs/heavy", ["x"])[1][-2:] == [{"out": "lifts x\n"}, {"code": 0}], run("/apps/Needs/heavy", ["x"]))
-    check("a model tool can be one too", json.loads(web("/apps/Chat/api/model/model-folder")[1])["models"] == ["one"])
+    check("one runs at a time", until(lambda: "end Second" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
     inside("touch /root/apps/Fails/install")
     check("it runs again after touch, and not by itself", until(lambda: inside("cat /tmp/fails") == "Fails\nFails\n"), inside("cat /tmp/fails"))
     inside("rm /root/apps/Needs/slow; echo '# more' >> /root/apps/Needs/install; printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
     check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
     check("a repaired one lets the app start", until(lambda: "never" in inside("ls /tmp/never") and "No such" not in inside("ls /tmp/never")) and "apps/Fails/install" not in problems(), problems())
-    inside("rm -r /root/tools/model-folder /root/tools/hollow /root/apps/Fails")
+    inside("rm -r /root/apps/Fails /root/apps/Second")
 
 
 def test_refused():

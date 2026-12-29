@@ -17,7 +17,7 @@ from pathlib import Path
 
 RECOVERY = "NOVUM_RECOVERY" in os.environ       # then nothing of the agent's is used: not its tools, and not its profile
 HOME, OUTPUT = Path("/root"), Path("/tmp/shell")
-TOOLS = "/core/tools" if RECOVERY else "/root/tools:/run/novum/internal/tools:/core/tools"
+TOOLS = "/core/tools" if RECOVERY else "/root/tools:/core/tools"
 SHOW = 20_000       # characters of output that are shown
 KEEP = 24 * 3600    # seconds that output is kept after something last wrote to it
 
