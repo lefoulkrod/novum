@@ -8,11 +8,12 @@
 }
 body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--color-page); font-size: var(--text-sm); }
 
-header { flex: none; height: var(--bar-height); display: grid; grid-template-columns: 1fr minmax(0, 24rem) 1fr; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); position: relative; z-index: 2; }
+header { flex: none; height: var(--bar-height); display: grid; grid-template-columns: 1fr minmax(0, 24rem) 1fr; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); position: relative; z-index: 2;
+  --corner: 59px; }      /* the room for the arrow and the recovery button. That one is not a part of the bar, so that it can always be reached. They are in line with the buttons of the window below */
 header button { min-height: 2rem; }
 .brand { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
 .brand svg { width: 1.375rem; height: 1.375rem; color: var(--color-accent); }
-.side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; padding-right: 4.75rem; }      /* the arrow and the recovery button are there. That one is not a part of the bar, so that it can always be reached */
+.side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; padding-right: var(--corner); }
 /* The button that opens the launcher looks like the field that it opens */
 #find { width: 100%; justify-content: flex-start; padding: 0 var(--space-2) 0 var(--space-3); border-color: transparent; border-radius: var(--radius-full); background: var(--color-soft); color: var(--color-muted); font-weight: var(--weight-normal); }
 #find:hover { background: var(--color-soft-strong); color: var(--color-text); }
@@ -21,7 +22,7 @@ header button { min-height: 2rem; }
 @media (max-width: 640px) {
   header { grid-template-columns: auto minmax(0, 1fr) auto; }
   .side { padding-right: 0; }
-  #find { order: 3; margin-right: 4.75rem; width: auto; padding: 0 var(--space-2); }
+  #find { order: 3; margin-right: calc(var(--corner) + var(--space-1)); width: auto; padding: 0 var(--space-2); }
   #find span, #find kbd, #windows span, #launcher footer { display: none; }
 }
 #status { display: flex; align-items: center; min-width: 0; height: 2rem; padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--color-danger-soft); color: var(--color-danger);
@@ -29,12 +30,14 @@ header button { min-height: 2rem; }
 #status:empty { display: none; }
 .recovering #status { background: var(--color-accent-soft); color: var(--color-accent); }
 /* The thin bar: only the minimized windows and the arrow that opens it. It is whole again while there is something to tell the user. */
-#collapse { position: absolute; right: 3.25rem; top: 0; bottom: 0; margin: auto 0; width: 2rem; height: 2rem; padding: 0; border-color: transparent; background: none; color: var(--color-muted); }
-#collapse:hover { background: var(--color-soft-strong); color: var(--color-text); }
-header:has(#status:not(:empty), #undo:not([hidden])) #collapse { display: none; }
-.thin > header:not(:has(#status:not(:empty), #undo:not([hidden]))) { --bar-height: 1.5rem; grid-template-columns: 1fr; cursor: pointer;
+#collapse, #secrets { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; border-color: transparent; border-radius: var(--radius-sm); background: none; color: var(--color-muted); }
+#collapse:hover, #secrets:hover { background: var(--color-soft-strong); color: var(--color-text); }
+#collapse { position: absolute; right: 15px; top: 0; bottom: 0; margin: auto 0; }
+header:has(#status:not(:empty), #undo:not([hidden])) { --corner: 31px; #collapse { display: none; } }
+.thin > header:not(:has(#status:not(:empty), #undo:not([hidden]))) { --bar-height: 1.5rem; --corner: 37px; grid-template-columns: 1fr; cursor: pointer;
   .brand, #find, #secrets { display: none; }
   button { min-height: 0; height: 1.25rem; font-size: var(--text-xs); }
+  #collapse { right: 17px; width: 24px; height: 24px; border-width: 2px; background-clip: padding-box; }
   #collapse .icon { rotate: 180deg; }
   &:hover #collapse { color: var(--color-text); }
 }
@@ -69,8 +72,6 @@ header:has(#status:not(:empty), #undo:not([hidden])) #collapse { display: none; 
 #results .none { padding: var(--space-5) var(--space-3); color: var(--color-muted); text-align: center; }
 #launcher footer { flex: none; display: flex; gap: var(--space-4); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-line); color: var(--color-muted); font-size: var(--text-xs); }
 #launcher footer span { display: flex; align-items: center; gap: var(--space-1); }
-#secrets { flex: none; width: 2rem; padding: 0; border-color: transparent; background: none; color: var(--color-muted); }
-#secrets:hover { background: var(--color-soft-strong); color: var(--color-text); }
 #shelf { display: flex; gap: var(--space-1); min-width: 0; overflow: hidden; }
 #shelf button { flex: none; max-width: 12rem; }
 #shelf span { overflow: hidden; text-overflow: ellipsis; }

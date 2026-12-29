@@ -92,13 +92,13 @@ export async function refresh(signal) {               // with a signal, it waits
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
-    told = now; say();
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     if (now.layout && now.version !== version) { state.layout = understand(now.layout); version = now.version; changed = true; }
     if (!state.layout) { state.layout = understand(first); changed = true; }
     if (!now.layout) version = now.version;
+    told = now; say();                                // down() needs the views and the layout
     const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
     if (fresh.length && now.layout) {
       for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
