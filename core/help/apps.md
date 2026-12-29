@@ -5,7 +5,7 @@ An app is a folder. It has views, which are windows on the user's page, or a pro
 | In the folder | What it is |
 |---|---|
 | `views/<name>.html` | A view. In the layout it is called `<app>/<name>`, and on its tab is its `<title>`. If there is only one, call it main |
-| `install` | An executable program that installs what the app needs. It runs before `start`. See tools.md |
+| `install` | An executable program that installs what the app needs. It runs before `start` |
 | `start` | An executable program that keeps running, also when the views are closed |
 | Other programs | A view runs one with `await novum.run("play", "jazz")` and gets what it prints. It ends when the view closes |
 | `data` | What the app saves. A view reads and changes the `.json` files in it with `novum.load` and `novum.save`, and you can too |
@@ -60,6 +60,21 @@ EOF_PAGE
 - A WebSocket works too, for what goes both ways all the time, such as a terminal or a remote desktop: `new WebSocket(novum.address("<path>"))` in a view. Novum only passes the bytes on, so the app answers it with a library. Many servers can listen on a socket file by themselves, such as `websockify --unix-listen "$NOVUM_SOCKET"`, which turns any port or socket of this computer into a WebSocket. That is all a VNC viewer such as noVNC needs.
 - If the app has an `install`, `start` waits until that is done. An app that runs already goes on meanwhile, and starts again after it.
 
+## The program called install
+
+Packages are lost when the computer is rebuilt. An app that needs some has a program called `install` in its folder, such as:
+
+    #!/bin/sh
+    set -e
+    apt-get update && apt-get install -y ffmpeg python3-venv
+    python3 -m venv .venv && .venv/bin/pip install faster-whisper
+
+- Novum runs it when it is new or changed, and when the computer was rebuilt. It can run again when all is there already, so let it work then too. It starts in its folder.
+- Do not run it by hand, because it is already running. What it prints is in /run/novum/logs/<app>-install.log, and the last line there is its exit code. If it fails you are told, and it runs again when you change it or `touch` it. Only one runs at a time. So keep it plain, without loops that try again, and let its output be seen.
+- Put packages of a language in the folder itself, such as in `.venv` or `node_modules`. Then two apps can use different versions. Packages of the system, from apt-get, are shared by all. If two need different ones of those, find another way for one of them.
+- If the app relies on one of your tools, install what that tool needs here too.
+- What you installed in the shell works too, until the computer is rebuilt. If an app needs it, write it in its `install`.
+
 ## Views
 
 - /core/novum.js lists every function: programs with live output, data, the APIs, and what views tell each other.
@@ -77,7 +92,7 @@ Then run `touch /root/apps/Chat/start`. You start again, and your work goes on a
 
 `original restore Chat` puts the original back. Your version goes to /root/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
 
-Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. What a plugin needs is better in the `install` of a tool.
+Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. So keep what a plugin needs out of it. If that is missing after a rebuild, you are told that the plugin fails, and can install it again.
 
 A program can wake you with a message: `curl -H 'Content-Type: application/json' -d '{"text": "It is 8 AM"}' http://localhost:4100/apps/Chat/api/chats/<id>`. A new id starts a new chat.
 

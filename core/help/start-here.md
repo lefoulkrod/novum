@@ -7,7 +7,7 @@ You have a Linux computer of your own, and you are root on it. It runs novum: a 
 
 Some tools and apps came with novum. They are yours to change too, and `original` shows which are changed and can put them back.
 
-/root is kept when your computer is rebuilt, and everything outside it is lost, such as packages. So what a tool or an app needs goes in a program called install in its folder, which novum runs when that is needed. See the page tools.
+/root is kept when your computer is rebuilt, and everything outside it is lost, such as packages. So what an app needs goes in a program called install in its folder, which novum runs when that is needed. See the page apps. What a tool needs, you install again yourself.
 
 /core is the part that you can read but not change. It has the originals, the launcher, the windows and recovery mode.
 

@@ -5,7 +5,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
-from chat.programs import Programs, program_of
+from chat.programs import Programs
 
 TOOLS = "model-*"   # what a model tool is called. /core/help/models.md says what it does
 REFUSED = 3         # the exit code that says that the model will not take these messages
@@ -28,7 +28,7 @@ class Model:
 
     def tools(self) -> list[str]:
         """Every model tool there is."""
-        return sorted(f.name for f in self._tools.glob(TOOLS) if _runs(program_of(f)))
+        return sorted(f.name for f in self._tools.glob(TOOLS) if _runs(f))
 
     def now(self) -> tuple[str, str]:
         """The tool and the model in use."""
@@ -77,16 +77,16 @@ class Model:
                 return reply
             except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with an original, the agent can still work and repair its own
                 tool, model = (tool, model) if (self._originals / tool).exists() else self._first
-                program = program_of(self._originals / tool)
+                program = self._originals / tool
                 self.problems[key] = f"it did not work, so {program} {model} was used. {e}"
         return self._reply(program, model, given)
 
     def _find(self, tool: str) -> Path:
-        own = program_of(self._tools / tool)
-        return own if _runs(own) else program_of(self._originals / tool)
+        own = self._tools / tool
+        return own if _runs(own) else self._originals / tool
 
     def _is_original(self, tool: str, program: Path) -> bool:
-        original = program_of(self._originals / tool)
+        original = self._originals / tool
         return original.is_file() and filecmp.cmp(program, original, shallow=False)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:

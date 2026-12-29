@@ -5,8 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ._tools import Tools
-
 
 @dataclass(frozen=True)
 class App:
@@ -19,9 +17,9 @@ class App:
 class Apps:
     """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, folder: Path, tools: Tools, originals: Path, data: Path | None = None) -> None:
+    def __init__(self, folder: Path, tools: Path, originals: Path, data: Path | None = None) -> None:
         """originals has the apps that novum came with. In recovery mode it is also the folder that is used. It cannot be changed, so data is
-        then where the apps keep theirs. A view may also run the tools."""
+        then where the apps keep theirs. tools is a folder of programs that a view may run too."""
         self._folder, self._tools, self._originals, self._data = folder, tools, originals, data
         self.locked = folder == originals       # the agent cannot have changed them
 
@@ -47,13 +45,11 @@ class Apps:
 
     def program(self, app: App, name: str) -> Path | None:
         """The file of a program that a view may run: one in its app's folder or a tool. Links to other places do not count."""
-        folder, tools = app.folder.resolve(), self._tools.folder.resolve()
+        folder, tools = app.folder.resolve(), self._tools.resolve()
         if folder.parent != app.folder.parent.resolve() or any(p[:1] in ("", ".") for p in name.split("/")):
             return None
         for base in (folder, tools):
             file = (base / name).resolve()
-            if base == tools and file.is_dir():
-                file = (file / "run").resolve()
             if file.is_file() and os.access(file, os.X_OK) and (file.is_relative_to(folder) or file.is_relative_to(tools)):
                 return file
         return None

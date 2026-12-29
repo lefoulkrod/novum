@@ -26,9 +26,7 @@ class Logs:
         return self._folder / f"{_free(name)}.log"
 
     def of_install(self, name: str) -> Path:
-        """name is apps/<name> or tools/<name>."""
-        kind, _, own = name.partition("/")
-        return self._folder / f"{_free(own)}{'-tool' if kind == 'tools' else ''}-install.log"
+        return self._folder / f"{_free(name)}-install.log"
 
     def cut(self) -> None:
         """Keep the newest half of a log that is too long. The file stays the same one, because what writes to it has it open. It must have it
@@ -46,4 +44,4 @@ class Logs:
 
 def _free(name: str) -> str:
     """A name that ends like one of the other logs gets a _ more, so that no two share a file."""
-    return f"{name}_" if re.fullmatch(r"(novum|.*-(install|tool))_*", name, re.S) else name
+    return f"{name}_" if re.fullmatch(r"(novum|.*-install)_*", name, re.S) else name

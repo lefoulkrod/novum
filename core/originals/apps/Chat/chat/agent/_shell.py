@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from chat.files import read_lines
-from chat.programs import Programs, program_of
+from chat.programs import Programs
 
 from ._turn import Turn
 
@@ -84,8 +84,7 @@ class Shell:
         return result, said["running"] and wait > 0
 
     def _start(self, command: str, wait: float) -> subprocess.Popen[bytes]:
-        program = program_of(self._tool)
-        return self._programs.start([program, "--wait", str(wait)], program.parent, subprocess.PIPE, given=command)
+        return self._programs.start([self._tool, "--wait", str(wait)], self._tool.parent, subprocess.PIPE, given=command)
 
     def _check(self, said: dict[str, Any] | None) -> None:
         """Without a shell the agent can repair nothing. If it does not even run echo, novum starts again in recovery mode."""

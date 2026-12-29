@@ -9,20 +9,19 @@ from novum.problems import Problems
 from novum.programs import Programs
 
 from ._apps import App, Apps
-from ._tools import Tools
 
 SLOW = 600          # seconds after which the agent is told that one still runs
 
 
 class Installs:
-    """Runs the program called install in the folder of an app or a tool. It runs when this container has not run it yet, and when it changed. One
+    """Runs the program called install in the folder of an app. It runs when this container has not run it yet, and when it changed. One
     that fails runs again only then. Only one runs at a time, because most package managers want that. Nothing waits for it but the app itself."""
 
-    def __init__(self, apps: Apps, tools: Tools, run: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
+    def __init__(self, apps: Apps, run: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
         """run is a folder that is new when the container is. It gets a note of which are done."""
-        self._apps, self._tools, self._programs, self._problems, self._logs = apps, tools, programs, problems, logs
+        self._apps, self._programs, self._problems, self._logs = apps, programs, problems, logs
         self._note, self._pid = run / "done.json", run / "pid"
-        self._tried: dict[str, str] = {}                    # "apps/<name>" or "tools/<name>" -> the version that was started last
+        self._tried: dict[str, str] = {}                    # app -> the version that was started last
         self._now: dict[str, Any] | None = None             # the one that runs: {"name", "version", "proc", "began"}
         run.mkdir(parents=True, exist_ok=True)
         try:
@@ -36,7 +35,7 @@ class Installs:
             version = _version(app.folder / "install")
         except OSError:
             return ""
-        return version if self._apps.locked or self._done.get(f"apps/{app.name}") == version else None
+        return version if self._apps.locked or self._done.get(app.name) == version else None
 
     def running(self) -> str | None:
         return self._now["name"] if self._now else None
@@ -46,14 +45,14 @@ class Installs:
         if self._apps.locked:
             return
         found = {}
-        for name, folder in [*((f"apps/{a.name}", a.folder) for a in sorted(self._apps.all().values(), key=lambda a: not a.own)), *((f"tools/{f.name}", f) for f in self._tools.folders())]:
+        for app in sorted(self._apps.all().values(), key=lambda a: not a.own):
             try:
-                found[name] = (folder / "install", _version(folder / "install"))
+                found[app.name] = (app.folder / "install", _version(app.folder / "install"))
             except OSError:
                 pass
         for name in [n for n, version in self._tried.items() if n not in found or found[n][1] != version]:      # it is gone, or changed
             del self._tried[name]
-            self._problems.set(f"{name}/install", None)
+            self._problems.set(f"apps/{name}/install", None)
         if self._now:
             self._watch(self._now)
         elif not self._left_over():
@@ -78,7 +77,7 @@ class Installs:
         name, code, log = now["name"], now["proc"].poll(), self._logs.of_install(now["name"])
         if code is None:
             if time.time() - now["began"] > SLOW and name in self._tried:
-                self._problems.set(f"{name}/install", f"it still runs after {SLOW // 60} minutes, and the others wait for it. Its pid is {now['proc'].pid}, and it prints in {log}")
+                self._problems.set(f"apps/{name}/install", f"it still runs after {SLOW // 60} minutes, and the others wait for it. Its pid is {now['proc'].pid}, and it prints in {log}")
             return
         self._now = None
         self._pid.unlink(missing_ok=True)
@@ -88,11 +87,11 @@ class Installs:
             return self._failed(name, now["version"], f"ended with exit code {code}. All it printed is in {log}. The end of it: {tail(log)}")
         self._done[name] = now["version"]
         write_json(self._note, self._done)
-        self._problems.set(f"{name}/install", None)
+        self._problems.set(f"apps/{name}/install", None)
 
     def _failed(self, name: str, version: str, why: str) -> None:
         if self._tried.get(name) == version:        # else it changed meanwhile, and runs again at once
-            self._problems.set(f"{name}/install", f"it runs again when it changes, or after `touch`. {why}")
+            self._problems.set(f"apps/{name}/install", f"it runs again when it changes, or after `touch`. {why}")
 
     def _left_over(self) -> bool:
         """If one still runs from before the core restarted. To end it could leave a package half installed."""
