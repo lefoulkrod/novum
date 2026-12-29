@@ -20,5 +20,6 @@ EOF_LAYOUT
 - windows float over the rest, in percent of the page. The last one is in front. One with "minimized": true is only a button in the bar on top.
 - closed views stay closed. A view that is nowhere in the file opens on the right. If you want it somewhere else, put it in the file before you make the view.
 - "fill": "Notes/main" makes one view the whole page, without tabs and without the bar on top. Use it to build an interface of your own. Remove it to get the windows back.
+- "header": "thin" makes the bar on top a thin strip, and "whole" or nothing gives all of it. The user does this with the arrow in the bar. While there is something the user must know, such as that Chat does not run, the bar is whole.
 - If the file has a mistake, the page stays as it was, and you are told what is wrong.
 - The user can reset the page from its search box. That brings back the first layout and look, and moves your files to layout.old.json and style.old.css.

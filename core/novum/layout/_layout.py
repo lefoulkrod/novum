@@ -84,6 +84,8 @@ def _mistake(value: Any) -> str | None:
         return "closed must be a list of names"
     if not isinstance(value.get("fill") or "", str):
         return "fill must be the name of a view"
+    if value.get("header", "whole") not in ("whole", "thin"):
+        return 'header must be "whole" or "thin"'
     return next((m for m in map(_mistake_in, [*windows, *([value["docked"]] if value.get("docked") else [])]) if m), None)
 
 
