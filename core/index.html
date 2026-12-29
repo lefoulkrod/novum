@@ -10,7 +10,8 @@
   /* Only what the recovery button and its menu need. The rest is in /windows/windows.css */
   .icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
   kbd { padding: 0 var(--space-1); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-muted); font: inherit; font-size: var(--text-xs); white-space: nowrap; }
-  #rescue { border-radius: var(--radius-full); color: var(--color-muted); }
+  #rescue { border-color: transparent; border-radius: var(--radius-sm); background: var(--color-page); color: var(--color-muted); }
+  #rescue:hover { background: var(--color-soft-strong); color: var(--color-text); }
   #menu { position: fixed; z-index: 10000; width: max-content; min-width: 14rem; max-width: min(26rem, 90vw); max-height: 70dvh; overflow-y: auto; padding: var(--space-1);
     border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-raised); box-shadow: var(--shadow-lg); }
   #menu button { display: flex; width: 100%; min-height: 2rem; justify-content: flex-start; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none;
@@ -123,9 +124,10 @@ const recovery = {
   also: [],             // more items for the menu of the button: functions that give one, or nothing
 };
 const rescue = $("#rescue"), recover = on => post("/api/recovery", { on }).then(() => { $("#status").textContent = "novum starts again."; dispatchEvent(new Event("recovery")); });
-const placeRescue = (top, right, size) => { for (const [k, v] of Object.entries({ top, right, width: size, height: size })) rescue.style.setProperty(k, v + "px", "important"); };      // in the bar on top. It is smaller when that is thin
-placeRescue(8, 12, 32);
-for (const [k, v] of Object.entries({ display: "flex", visibility: "visible", opacity: "1", position: "fixed", bottom: "auto", left: "auto", "z-index": "2147483647", "min-height": "0", transform: "none", translate: "none", scale: "1", "clip-path": "none", filter: "none", "pointer-events": "auto", padding: "0" })) rescue.style.setProperty(k, v, "important");
+// How far from the right it is, in the bar on top. Nothing hides it: only main.js does that, while the bar is thin
+const placeRescue = right => { for (const [k, v] of Object.entries({ display: right ? "flex" : "none", right: (right || 0) + "px" })) rescue.style.setProperty(k, v, "important"); };
+placeRescue(43);
+for (const [k, v] of Object.entries({ top: "10px", width: "28px", height: "28px", visibility: "visible", opacity: "1", position: "fixed", bottom: "auto", left: "auto", "z-index": "2147483647", "min-height": "0", transform: "none", translate: "none", scale: "1", "clip-path": "none", filter: "none", "pointer-events": "auto", padding: "0" })) rescue.style.setProperty(k, v, "important");
 const recoveryItems = (on = recovery.on) => [on ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only the built-in Chat and tools. Nothing is deleted"]];
 rescue.onclick = async () => {
   const on = recovery.known ? recovery.on : await fetch("/api/views", { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then(now => now.recovery).catch(() => false);
