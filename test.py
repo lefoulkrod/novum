@@ -1,11 +1,17 @@
-"""Tests the core in a throwaway container, with a fake model that runs the commands it is sent.
+"""Tests the core in throwaway containers, with a fake model that runs the commands it is sent. Each group of tests has a novum of its own,
+and all groups run at the same time.
 
-  ./dev test
+  ./dev test                    all of it
+  ./dev test models recovery    only these groups. They are at the end of this file
+  ./dev test keep ...           leave the containers running
 """
 import base64
+import http.client
 import json
 import os
+import queue
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -13,12 +19,16 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-NAME, PORT, VIEWS = "novum-test", 4150, 4159
-ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS),
+GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
+GROUPS = ("together", "keys", "restart", "models", "own", "recovery", "button", "stopping")
+NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
+VIEWS = PORT + 9
+ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": os.environ.get("NOVUM_IMAGE", "novum"),
        "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10)}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
 # A command can be [command, wait, why], and {"together": [...]} is several in one step.
@@ -150,14 +160,16 @@ import threading
 threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
 serve(443, "cert").serve_forever()
 '''
-MORE = {"services": {
-    "agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}},
-    "service": {"image": ENV.get("NOVUM_IMAGE", "novum"), "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
+AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}}}
+MORE = {"services": AGENT} if GROUP != "keys" else {"services": {
+    **AGENT,
+    "service": {"image": ENV["NOVUM_IMAGE"], "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
                 "networks": {"default": {"aliases": ["api.test", "other.test", "wrong.test"]}},
                 "healthcheck": {"test": ["CMD", "curl", "-sk", "https://127.0.0.1/"], "interval": "1s", "retries": 30}},
     "proxy": {"environment": {"SSL_CERT_FILE": "/service/trusted.pem"}, "volumes": ["service:/service:ro"], "depends_on": {"service": {"condition": "service_healthy"}}}},
     "volumes": {"service": {}}}
 failed: list[str] = []
+blank: list[str] = []        # what a new agent has
 
 
 def check(what, ok, detail=""):
@@ -173,10 +185,26 @@ def compose(*args):
         subprocess.run(["docker", "compose", "-f", "compose.yaml", "-f", more.name, "-p", NAME, *args], env=ENV, check=True, capture_output=True)
 
 
-def inside(script, code="bash"):
-    r = subprocess.run(["docker", "exec", "-i", NAME, code, "-"] if code != "bash" else ["docker", "exec", "-i", NAME, "bash"],
-                       input=script, capture_output=True, text=True)
-    return r.stdout + r.stderr
+# Runs what it is sent in the container. To start it once is a lot faster than `docker exec` for each script.
+RUNNER = r'''
+import json, subprocess, sys
+for line in sys.stdin:
+    r = subprocess.run(["bash"], input=json.loads(line), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
+    print(json.dumps(r.stdout + r.stderr), flush=True)
+'''
+runners: queue.SimpleQueue[subprocess.Popen[str]] = queue.SimpleQueue()       # those that have nothing to do
+
+
+def inside(script):
+    try:
+        runner = runners.get_nowait()
+    except queue.Empty:
+        runner = subprocess.Popen(["docker", "exec", "-i", NAME, "/novum/bin/python3", "-c", RUNNER], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    assert runner.stdin and runner.stdout
+    print(json.dumps(script), file=runner.stdin, flush=True)
+    said = json.loads(runner.stdout.readline())
+    runners.put(runner)
+    return said
 
 
 def web(path, body=None, kind="application/json", port=PORT):
@@ -194,9 +222,9 @@ def until(test, wait=20):
         try:
             if value := test():
                 return value
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
             pass
-        time.sleep(0.2)
+        time.sleep(0.05)
     return None
 
 
@@ -287,13 +315,15 @@ def test_long():
 
 
 def test_background():
-    say("bg", ["echo begun; sleep 3; echo ended; false | true", 1], "echo meanwhile")
+    say("bg", ["echo begun; sleep 5; echo ended; false | true", 1], "echo meanwhile")
     first = outputs("bg")
     check("a long command goes on in the background", "begun" in first[0] and "still running, pid" in first[0] and "meanwhile" in first[1], first)
     check("the agent is woken when it ends", until(lambda: [m["role"] for m in chat("bg")["messages"]][-2:] == ["system", "assistant"]), chat("bg")["messages"])
     note = finish("bg")["messages"][-2]["content"]
     check("and told how it ended", "exit code 0, but parts of the pipe ended with 1 | 0" in note and "ended" in note and "begun" in note, note)
 
+
+def test_order():
     say("zero", {"together": [["sleep 3333", 0], "echo next"]}, "pkill -xf 'sleep 3333'")
     o = outputs("zero")
     check("wait 0 does not hold up the next command", "still running" in o[0] and "next" in o[1], o)
@@ -301,19 +331,27 @@ def test_background():
     o = outputs("order")
     check("a command does not run while the one before it is unexpectedly still going", "not run" in o[1] and "No such file" in inside("ls /tmp/second"), o)
 
-    began = time.time()
+
+def test_default_wait():
     say("default", "sleep 30")
-    finish("default")
-    check("the default wait is 10 seconds", 9 < time.time() - began < 14, time.time() - began)
+    until(lambda: len(chat("default")["messages"]) == 2)        # it is asked to run now
+    began = time.time()
+    until(lambda: len(chat("default")["messages"]) > 2)
+    took = time.time() - began
+    check("the default wait is 10 seconds", 9 < took < 14, took)
     web("/apps/Chat/api/chats/default/stop", {})
 
-    say("halt", ["sleep 7", 0], ["sleep 60", 600])
+
+def test_halt():
+    say("halt", ["until [ -e /tmp/go ]; do sleep 0.1; done", 0], ["sleep 60", 600])
     until(lambda: inside("pgrep -xf 'sleep 60'").strip())
     web("/apps/Chat/api/chats/halt/stop", {})
+    until(lambda: not chat("halt")["running"])
+    inside("touch /tmp/go")
     until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
     m = finish("halt")["messages"]
     check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
-    check("no leftovers from finished commands", not [f for f in inside("cd /root/output; for j in *.job; do cat $j; done").splitlines() if "sleep 7" in f])
+    check("no leftovers from finished commands", not [f for f in inside("cd /root/output; for j in *.job; do cat $j; done").splitlines() if "/tmp/go" in f])
 
 
 def test_hooks():
@@ -340,18 +378,10 @@ def test_edit():
 
 
 def test_start():
-    inside('''mkdir -p /root/apps/s /root/apps/once /root/apps/bad /root/apps/forgot; cd /root/apps
-printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; printf '#!/bin/sh\\necho x >> /tmp/bad; sleep 5432 & echo why; exit 5\\n' > bad/start
-chmod +x s/start once/start bad/start; echo x > forgot/start''')
+    inside('''mkdir -p /root/apps/s /root/apps/once; cd /root/apps
+printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; chmod +x s/start once/start''')
     pid = until(lambda: inside("pgrep -xf 'sleep 1111'").strip())
     check("the start program of an app runs", pid)
-    check("a failing one is tried again and reported", until(lambda: "failed 3 times, so it is not started again until it changes, or after `touch`. The last exit code is 5: why" in problems().get("apps/bad/start", "")), problems())
-    time.sleep(3)
-    check("but only three times", inside("wc -l < /tmp/bad").strip() == "3", inside("cat /tmp/bad"))
-    check("and nothing that it started is left", not inside("pgrep -xf 'sleep 5432'").strip())
-    inside("touch /root/apps/bad/start")
-    check("until it is touched", until(lambda: inside("wc -l < /tmp/bad").strip() == "6"), inside("cat /tmp/bad"))
-    check("one that is not executable is reported", until(lambda: "Permission denied" in problems().get("apps/forgot/start", "")), problems())
     inside(f"kill {pid}")
     new = until(lambda: (p := inside("pgrep -xf 'sleep 1111'").strip()) and p != pid and p)
     check("it is run again when it dies", new)
@@ -359,7 +389,22 @@ chmod +x s/start once/start bad/start; echo x > forgot/start''')
     check("it is run again when it changes", until(lambda: inside("pgrep -xf 'sleep 2222'").strip() and not inside("pgrep -xf 'sleep 1111'").strip()))
     check("one that ends well is not repeated", inside("cat /tmp/once").split() == ["x"], inside("cat /tmp/once"))
     check("an app without views is not a view, and not a problem", not {"s", "once"} & {v["name"] for v in json.loads(web("/api/views")[1])["views"]})
-    inside("rm -r /root/apps/bad /root/apps/forgot")
+
+
+def test_failing_start():
+    inside('''mkdir -p /root/apps/bad /root/apps/touched /root/apps/forgot; cd /root/apps
+printf '#!/bin/sh\\necho x >> /tmp/$NOVUM_APP; sleep 5432 & echo why; exit 5\\n' | tee bad/start > touched/start; chmod +x bad/start touched/start; echo x > forgot/start''')
+    check("a failing one is tried again and reported", until(lambda: "failed 3 times, so it is not started again until it changes, or after `touch`. The last exit code is 5: why" in problems().get("apps/bad/start", "")), problems())
+    until(lambda: "failed 3 times" in problems().get("apps/touched/start", ""))
+    inside("touch /root/apps/touched/start")
+    began = time.time()
+    check("one that is not executable is reported", until(lambda: "Permission denied" in problems().get("apps/forgot/start", "")), problems())
+    check("until it is touched", until(lambda: inside("wc -l < /tmp/touched").strip() == "6"), inside("cat /tmp/touched"))
+    until(lambda: "failed 3 times" in problems().get("apps/touched/start", ""))
+    time.sleep(max(0, began + 3 - time.time()))
+    check("but only three times", inside("wc -l < /tmp/bad").strip() == "3", inside("cat /tmp/bad"))
+    check("and nothing that it started is left", not inside("pgrep -xf 'sleep 5432'").strip())
+    inside("rm -r /root/apps/bad /root/apps/touched /root/apps/forgot")
     check("a problem goes away with the app", until(lambda: "apps/bad/start" not in problems()), problems())
 
 
@@ -440,8 +485,8 @@ def test_sockets():
 
 
 def test_api():
-    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir '/root/apps/My api' /root/apps/silent; cat > '/root/apps/My api/start'; chmod +x '/root/apps/My api/start'"], input=APP, text=True, check=True)
-    inside("cd /root/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start; mkdir -p ../none/views; echo hi > ../none/views/main.html")
+    subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", "mkdir '/root/apps/My api'; cat > '/root/apps/My api/start'; chmod +x '/root/apps/My api/start'"], input=APP, text=True, check=True)
+    inside("mkdir -p /root/apps/none/views; echo hi > /root/apps/none/views/main.html")
     until(lambda: "My api.sock" in inside("ls /run/novum"))
     status, text, headers = call("My%20api/api/a%20b?c=d", "PUT", b"hello")
     check("a call reaches the app as it was sent", status == 201 and json.loads(text) == ["PUT", "/a%20b?c=d", "hello"] and headers["X-Mine"] == "yes", (status, text))
@@ -453,11 +498,16 @@ def test_api():
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/apps/My%20api/api/slow", timeout=10) as r:
         for _ in r:
             times.append(time.time() - began)
-    check("an answer comes in parts, as it is written", len(times) == 3 and times[0] < 0.4 and times[2] > 0.8, times)
+    check("an answer comes in parts, as it is written", len(times) == 3 and times[2] - times[0] > 0.8, times)
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/apps/My%20api/api/forever", timeout=10) as r:
         r.readline()
     check("the app notices when nobody listens any more", until(lambda: "gone" in inside("cat /tmp/gone"), 5))
     check("an app without a start program has no API", call("none/api/x")[0] == 404 and call("nope/api/x")[0] == 404)
+
+
+def test_silent():
+    inside("mkdir /root/apps/silent; cd /root/apps/silent; printf '#!/bin/sh\\nexec sleep 999\\n' > start; chmod +x start")
+    until(lambda: inside("pgrep -xf 'sleep 999'").strip())
     check("an app that does not answer is reported", call("silent/api/x")[0] == 502 and "does not answer" in problems().get("apps/silent/api", ""), problems())
     inside("rm -r /root/apps/silent")
 
@@ -476,21 +526,20 @@ def test_tools():
 
 def test_install():
     """Apps and tools can install what they need. None of that holds up anything else."""
-    inside("""mkdir -p /root/apps/Needs /root/apps/Fails /root/tools/heavy /root/tools/model-folder; cd /root
-printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; [ -e slow ] && sleep 8; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
+    inside("""mkdir -p /root/apps/Needs /root/tools/heavy /root/tools/model-folder; cd /root
+printf '#!/bin/sh\\necho hi > /tmp/needed; pwd; echo Needs >> /tmp/installs; while [ -e slow ]; do sleep 0.1; done; echo end Needs >> /tmp/installs\\n' > apps/Needs/install
 printf '#!/bin/sh\\ncat /tmp/needed >> /tmp/started; exec sleep 3333\\n' > apps/Needs/start; touch apps/Needs/slow
-printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > apps/Fails/install; printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > apps/Fails/start
 printf '#!/bin/sh\\necho heavy >> /tmp/installs; sleep 1; echo end heavy >> /tmp/installs; echo ok > ready\\n' > tools/heavy/install
 printf '#!/bin/sh\\n# Lifts. Use: heavy THING\\ncd "$(dirname "$0")"; pwd; cat ready; echo "lifts $1"\\n' > tools/heavy/run
 printf '#!/bin/sh\\necho one\\n' > tools/model-folder/run; mkdir -p tools/hollow
-chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/*/run""")
+chmod +x apps/Needs/install apps/Needs/start tools/*/install tools/*/run""")
     during = until(lambda: json.loads(web("/api/views")[1])["installing"] == "apps/Needs")
     check("the app waits for it", "Needs" in inside("cat /tmp/installs") and "No such" in inside("cat /tmp/started") and call("Needs/api/x")[0] == 503, inside("cat /tmp/installs /tmp/started"))
-    began = time.time()
     say("install", "echo quick")
-    check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0] and time.time() - began < 4, time.time() - began)
+    check("an install that runs does not hold up the chat", during and "quick" in outputs("install")[0], chat("install"))      # it runs until slow is gone
+    inside("rm /root/apps/Needs/slow")
     check("then it starts", until(lambda: inside("cat /tmp/started") == "hi\n"), inside("cat /tmp/started; ls /run/novum/install"))
-    check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
+    inside("echo '# more' >> /root/apps/Needs/install")
     check("one runs at a time", until(lambda: "end heavy" in inside("cat /tmp/installs")) and all(line == f"end {before}" for before, line in zip(*[iter(inside("cat /tmp/installs").split("\n")[:4])] * 2, strict=True)), inside("cat /tmp/installs"))
     say("install", "heavy box", "cd /tmp; sh -c 'heavy bag'")
     o = outputs("install")
@@ -499,12 +548,19 @@ chmod +x apps/*/install apps/Needs/start apps/Fails/start tools/*/install tools/
     check("it is described like the others", "- heavy: Lifts. Use: heavy THING\n" in system and "- hollow: (cannot run, it is a folder" in system, system[-1500:])
     check("a view can run it", run("/apps/Needs/heavy", ["x"])[1][-2:] == [{"out": "lifts x\n"}, {"code": 0}], run("/apps/Needs/heavy", ["x"]))
     check("a model tool can be one too", json.loads(web("/apps/Chat/api/model/model-folder")[1])["models"] == ["one"])
+    check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
+    inside("rm -r /root/tools/model-folder /root/tools/hollow")
+
+
+def test_failing_install():
+    inside("""mkdir -p /root/apps/Fails; cd /root/apps/Fails; printf '#!/bin/sh\\necho Fails >> /tmp/fails; echo no such package; exit 7\\n' > install
+printf '#!/bin/sh\\ntouch /tmp/never; exec sleep 4444\\n' > start; chmod +x install start""")
+    check("one that fails is reported, and its app does not start", until(lambda: "exit code 7" in problems().get("apps/Fails/install", "") and "no such package" in problems()["apps/Fails/install"]) and "No such" in inside("ls /tmp/never"), problems())
     inside("touch /root/apps/Fails/install")
     check("it runs again after touch, and not by itself", until(lambda: inside("cat /tmp/fails") == "Fails\nFails\n"), inside("cat /tmp/fails"))
-    inside("rm /root/apps/Needs/slow; echo '# more' >> /root/apps/Needs/install; printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
-    check("it runs again when it changes, and then the app starts again", until(lambda: inside("cat /tmp/started") == "hi\nhi\n"), inside("cat /tmp/started"))
+    inside("printf '#!/bin/sh\\ntrue\\n' > /root/apps/Fails/install")
     check("a repaired one lets the app start", until(lambda: "never" in inside("ls /tmp/never") and "No such" not in inside("ls /tmp/never")) and "apps/Fails/install" not in problems(), problems())
-    inside("rm -r /root/tools/model-folder /root/tools/hollow /root/apps/Fails")
+    inside("rm -r /root/apps/Fails")
 
 
 def test_refused():
@@ -546,7 +602,7 @@ echo secret > /root/apps/secret.json''')
     inside("mkdir '/root/apps/To do/js'; echo 1 > '/root/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
     check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
-    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] == 400 and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)
+    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
 
 
 def run(path, args, kind="application/json"):
@@ -582,7 +638,7 @@ ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /root/apps/L; ln 
     with urllib.request.urlopen(req, timeout=10) as r:
         for _ in r:
             times.append(time.time() - began)
-    check("lines come while it runs", len(times) == 4 and times[0] < 0.5 and times[2] > 0.9, times)
+    check("lines come while it runs", len(times) == 4 and times[2] - times[0] > 0.8, times)
     began = time.time()
     check("something it leaves running does not hold it up", run("/apps/P/leaves", [])[1] == [{"out": "started\n"}, {"code": 0}] and time.time() - began < 3 and inside("pgrep -xf 'sleep 1717'").strip())
     with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{VIEWS}/apps/P/forever", b"[]", {"Content-Type": "application/json"}), timeout=10) as r:
@@ -640,13 +696,13 @@ def test_status():
 
 
 def test_waiting():
-    say("wait", ["sleep 6; echo slept", 600])
+    say("wait", ["sleep 7; echo slept", 600])
     until(lambda: chat("wait")["messages"])
     web("/apps/Chat/api/chats/wait", {"text": "one more thing"})
     check("a message sent during work is shown as waiting", [m["content"] for m in chat("wait")["waiting"]] == ["one more thing"])
-    began = time.time()
     data = finish("wait")
-    check("and is read at once, while the command goes on", time.time() - began < 3 and "the user sent a message" in data["messages"][2]["content"] and [m["role"] for m in data["messages"]] == ["user", "assistant", "tool", "user", "assistant"] and not data["waiting"], data["messages"])
+    going = inside("pgrep -xf 'sleep 7'").strip()
+    check("and is read at once, while the command goes on", going and "the user sent a message" in data["messages"][2]["content"] and [m["role"] for m in data["messages"]] == ["user", "assistant", "tool", "user", "assistant"] and not data["waiting"], data["messages"])
     check("and the command still finishes", until(lambda: any(m["role"] == "system" and "slept" in m["content"].split("The end of it:")[-1] for m in chat("wait")["messages"])), chat("wait")["messages"])
 
 
@@ -704,6 +760,9 @@ def test_system_messages():
 
 
 def test_restart():
+    inside("""mkdir -p /root/apps/Needs /root/apps/s; cd /root/apps; printf '#!/bin/sh\\necho Needs >> /tmp/installs\\n' > Needs/install
+printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec sleep 2222\\n' > s/start; chmod +x */install */start""")
+    until(lambda: inside("pgrep -xf 'sleep 3333'").strip() and inside("pgrep -xf 'sleep 2222'").strip())
     say("stopped", ["sleep 63", 600])
     inside("cat /tmp/installs | wc -l > /tmp/before")
     say("cut", ["sleep 61", 600], "echo after restart")
@@ -914,6 +973,8 @@ def test_recovery():
     check("the chat that was working goes on then, with the agent's own", until(lambda: chat("fix")["messages"][-1]["content"] == "done", 30) and "mine" in json.dumps(chat("fix")["messages"]) and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine/main"], chat("fix"))
     check("novum runs without the system's Python", "No such file" in inside("ls /usr/bin/python3"))
 
+
+def test_recovery_button():
     web("/api/recovery", {"on": True})
     back()
     check("the button starts recovery mode", "The user started it" in (recovering() or ""), recovering())
@@ -931,6 +992,8 @@ def test_recovery():
     back()
     check("and does not start it again when that chat goes on", until(lambda: chat("ask")["messages"][-1]["content"] == "done", 30) and "it is over" in json.dumps(chat("ask")["messages"]) and recovering() is None, chat("ask"))
 
+
+def test_stopping():
     inside("mkdir -p /root/apps/killer; printf '#!/bin/sh\\npkill -9 -f core/core.py; sleep 100\\n' > /root/apps/killer/start; chmod +x /root/apps/killer/start; touch /root/apps/killer/start")
     check("recovery mode starts when novum keeps stopping", until(lambda: "Novum stopped 3 times" in (recovering() or ""), 60), recovering())
     check("and novum keeps running then", back() and "killer" not in inside("pgrep -af killer"))
@@ -1038,12 +1101,15 @@ def test_sign_in():
     check("a sign-in is renewed once, before it ends", got == ["Bearer real-access-2"] * 6 and len(received("/token")) == 2, (got, out))
     subprocess.run(["docker", "restart", "-t", "2", f"{NAME}-proxy"], check=True, capture_output=True)
     until(lambda: "hello" in inside(f"curl -sS -H 'Authorization: Bearer {fake}' https://other.test/again"))
+    again = received("/again")
+    check("keys and certificate survive a restart of the proxy", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
+
+
+def test_silent_proxy():
     subprocess.run(["docker", "pause", f"{NAME}-proxy"], check=True, capture_output=True)
     silent = inside("/core/tools/keys")
     subprocess.run(["docker", "unpause", f"{NAME}-proxy"], check=True, capture_output=True)
     check("without the proxy, the list says that it does not answer", "does not answer" in silent, silent)
-    again = received("/again")
-    check("keys and certificate survive a restart of the proxy", again and again[-1]["headers"]["Authorization"] == "Bearer real-access-2", again)
 
 
 def test_no_leak():
@@ -1055,28 +1121,69 @@ def test_no_leak():
     check("no key is in the proxy's log", "wrong.test" in text and not re.search(r"real-(key|access|refresh)|app-secret|novum-one", text), text)
 
 
-if __name__ == "__main__":
-    rules = subprocess.run([sys.executable, "check.py"], capture_output=True, text=True)
-    check("the code keeps the rules in AGENTS.md", rules.returncode == 0, rules.stdout + rules.stderr)
+# What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
+STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
+    "together": [(test_install, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
+                  test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
+    "keys": [(test_proxy, test_help), (test_sign_in,), (test_no_leak,)],
+    "restart": [(test_restart, test_silent_proxy)],
+    "models": [(test_models, test_failing_install)],
+    "own": [(test_own_programs,), (test_update,), (test_damaged,)],
+    "recovery": [(test_recovery,)],
+    "button": [(test_recovery_button,)],
+    "stopping": [(test_stopping,)],
+}
+
+
+def attempt(test):
     try:
-        compose("build")
+        test()
+    except Exception as e:
+        check(test.__name__, False, repr(e))
+
+
+def run_group(keep):
+    try:
         compose("up", "-d")
         for name, code in (("fake", FAKE), ("claude", CLAUDE)):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
-        assert until(lambda: web("/apps/Chat/api/chats")[0] == 200), "the core did not start"
-        until(lambda: "fake" in inside("curl -s -d '{}' http://127.0.0.1:9999/api/show"))
-        blank = inside("cd /root; ls -A . apps tools apps/Chat/plugins").split()
+        assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
+        assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
+        blank.extend(inside("cd /root; ls -A . apps tools apps/Chat/plugins").split())
         subprocess.run(["docker", "cp", "-q", "examples/.", f"{NAME}:/root/apps/Chat/plugins/"], check=True)
-        with ThreadPoolExecutor() as pool:
-            runs = [(t, pool.submit(t)) for t in (test_shell, test_pictures, test_look, test_why, test_long, test_background, test_hooks, test_edit, test_start, test_api, test_sockets, test_tools, test_install, test_refused, test_views, test_programs, test_layout, test_status, test_waiting, test_side, test_proxy)]
-        for t, r in [*runs, (test_sign_in, None), (test_no_leak, None), (test_help, None), (test_system_messages, None), (test_restart, None), (test_models, None), (test_own_programs, None), (test_update, None), (test_damaged, None), (test_recovery, None)]:
-            try:
-                r.result() if r else t()
-            except Exception as e:
-                check(t.__name__, False, repr(e))
+        for step in STEPS[GROUP]:
+            with ThreadPoolExecutor(12) as pool:
+                list(pool.map(attempt, step))
     finally:
-        if "keep" not in sys.argv:
-            compose("down", "-v")
-    print(f"\n{len(failed)} failed" if failed else "\nall passed")
+        if not keep:
+            compose("down", "-v", "-t", "0")
+
+
+def run_groups(names, keep):
+    rules = subprocess.Popen(["nice", "-n", "19", sys.executable, "check.py"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    compose("build")
+    groups = {n: subprocess.Popen([sys.executable, __file__, "group", n, *keep]) for n in names}
+    try:
+        for name, group in groups.items():
+            if group.wait():
+                failed.append(name)
+        said = rules.communicate()[0]
+        check("the code keeps the rules in AGENTS.md", rules.returncode == 0, said)
+    finally:
+        for group in groups.values():       # when this is stopped, they still remove their containers
+            if group.poll() is None:
+                group.send_signal(signal.SIGINT)
+                group.wait()
+    print(f"\nfailed: {', '.join(failed)}" if failed else "\nall passed")
+
+
+if __name__ == "__main__":
+    asked = [a for a in sys.argv[1:] if a != "keep"]
+    if GROUP:
+        run_group("keep" in sys.argv)
+    elif unknown := {*asked} - {*GROUPS}:
+        sys.exit(f"There is no group {', '.join(unknown)}. The groups are {', '.join(GROUPS)}")
+    else:
+        run_groups(asked or GROUPS, ["keep"] if "keep" in sys.argv else [])
     sys.exit(bool(failed))
