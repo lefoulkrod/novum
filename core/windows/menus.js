@@ -5,7 +5,7 @@ import { drag, float, stopDrag } from "./drag.js";
 import { GAP, close, groups, morph, small } from "./draw.js";
 import { go, launch, launcher } from "./launcher.js";
 import { save } from "./sync.js";
-import { drop, fold, grid, homeOf, kids, label, leaves, openTab, parentOf, part, ready, setPlace, shown, size, tile, was } from "./tree.js";
+import { collapse, drop, fold, grid, homeOf, kids, label, leaves, openTab, parentOf, part, ready, setPlace, shown, size, thin, tile, was } from "./tree.js";
 
 export function choose(x, y, n, name, from) {                // what can be done with a view, or with all the tabs of a group if no view is given: the same as by dragging
   const names = name ? [name] : shown(n), open = name || openTab(n), docked = !state.layout.windows.includes(n), filled = names.includes(state.big);
@@ -56,6 +56,7 @@ export function arrangements() {                             // for the whole pa
   return [
     !!last && ["reset", `Open ${label(last)} again`, () => go(last)],
     ["grid", "Arrange in a grid", grid],
+    ["header", thin() ? "Show the whole bar on top" : "Collapse the bar on top", collapse],
     ["tile", "Tile the windows", tile, { disabled: state.layout.windows.filter(n => shown(n).length && !n.minimized).length < 2 }, "T"],
   ];
 }

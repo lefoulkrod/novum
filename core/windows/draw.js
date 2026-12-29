@@ -5,7 +5,7 @@ import { drag, startBar, startEdge, startMove } from "./drag.js";
 import { pulse } from "./launcher.js";
 import { choose, chooseBar } from "./menus.js";
 import { first, save } from "./sync.js";
-import { LEAST, everywhere, fold, label, leaves, openTab, raise, ready, remember, shown, size, take, tidy } from "./tree.js";
+import { LEAST, everywhere, fold, label, leaves, openTab, raise, ready, remember, shown, size, take, thin, tidy } from "./tree.js";
 import { frameFor, frames } from "./views.js";
 
 export let GAP = 8;            // --gap in the style
@@ -52,6 +52,8 @@ export function draw() {
   if (!state.layout) return;
   const focus = document.activeElement?.dataset?.key;
   document.body.classList.toggle("whole", !!(state.layout.fill && ready(state.layout.fill)));
+  document.body.classList.toggle("thin", thin());
+  $("#collapse").title = $("#collapse").ariaLabel = thin() ? "Show the whole bar" : "Collapse this bar";
   small = stage.clientWidth < 640;
   const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap"));
   GAP = gap >= 0 ? gap : 8;
