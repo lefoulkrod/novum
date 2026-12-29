@@ -79,7 +79,7 @@ function mode(why) {
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something
   const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name).app).find(app => now.problems[`apps/${app}/start`] || now.problems[`apps/${app}/install`]);
-  return open ? `${open} does not run. If you cannot chat, use recovery mode` : now.installing ? `Installing what ${now.installing.replace(/^\w+\//, "")} needs` : "";
+  return open ? `${open} does not run. If you cannot chat, use recovery mode` : "";
 }
 
 let undo = false, undoTimer;
