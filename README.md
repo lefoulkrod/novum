@@ -25,9 +25,9 @@ Everything is a tool or an app. A tool is a command that runs and finishes. An a
 
 | | |
 |---|---|
-| `/root/tools` | Tools. Novum comes with `look`, which shows the agent a picture, and one for each service that has models |
+| `/root/tools` | Tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
 | `/root/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
-| `/core` | The core: the launcher, the part that runs apps, the web server, the window system, the shell and recovery mode. The agent can read it but not change it |
+| `/core` | The core: the launcher, the part that runs apps, the web server, the window system and recovery mode. The agent can read it but not change it |
 
 Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 

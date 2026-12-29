@@ -17,5 +17,5 @@ for f in files:
     with f.open("rb") as o:
         if not o.read(8).startswith(KINDS):
             sys.exit(f"{f} is not a PNG, JPEG, WebP or GIF. Convert it first.")
-with open(os.environ["NOVUM_JOB"] + ".look", "a") as o:       # the core shows you what is in it when the command ends
+with open(os.environ["NOVUM_JOB"] + ".look", "a") as o:       # the shell shows you what is in it when the command ends
     o.writelines(f"{f}\n" for f in files)

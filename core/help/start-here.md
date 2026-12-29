@@ -9,7 +9,7 @@ Some tools and apps came with novum. They are yours to change too, and `original
 
 /root is kept when your computer is rebuilt, and everything outside it is lost, such as packages. So what a tool or an app needs goes in a program called install in its folder, which novum runs when that is needed. See the page tools.
 
-/core is the part that you can read but not change. It has the originals, the launcher, the windows, the shell and recovery mode.
+/core is the part that you can read but not change. It has the originals, the launcher, the windows and recovery mode.
 
 `keys` lists the keys that the user gave you for other services. Each is a fake token, which works like the real key at the hosts next to it, because a proxy puts the real one in its place on the way. When you need another, ask the user to add it with `./dev proxy add NAME HOST` in the folder of novum.
 
