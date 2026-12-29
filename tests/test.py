@@ -25,6 +25,7 @@ from fakes import CLAUDE, FAKE
 from harness import (
     GROUP,
     GROUPS,
+    IMAGE,
     NAME,
     PORT,
     VIEWS,
@@ -988,6 +989,8 @@ def run_groups(names, keep):
             if group.poll() is None:
                 group.send_signal(signal.SIGINT)
                 group.wait()
+        if not keep:
+            subprocess.run(["docker", "image", "rm", "-f", IMAGE, f"{IMAGE}-secrets"], check=False, capture_output=True)
     print(f"\nfailed: {', '.join(failed)}" if failed else "\nall passed")
 
 

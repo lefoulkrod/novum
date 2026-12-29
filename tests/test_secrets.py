@@ -11,7 +11,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
-from harness import ENV, NAME, PORT, VIEWS, check, compose, inside, until, web
+from harness import IMAGE, NAME, PORT, VIEWS, check, compose, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
 
 SIGN_IN, WINDOW = PORT + 10, PORT + 11
@@ -66,7 +66,7 @@ def ask(method, path, body=None, **headers):
 
 def file(script, text=""):
     """Run a script beside the file with the secrets, which no other container can read."""
-    return subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{NAME}_keys:/data", "-w", "/data", ENV["NOVUM_IMAGE"], "sh", "-c", script], input=text, capture_output=True, text=True, check=True).stdout
+    return subprocess.run(["docker", "run", "--rm", "-i", "--network", "none", "-v", f"{NAME}_keys:/data", "-w", "/data", IMAGE, "sh", "-c", script], input=text, capture_output=True, text=True, check=True).stdout
 
 
 def test_fake_tokens():
