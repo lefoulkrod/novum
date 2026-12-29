@@ -11,7 +11,7 @@ body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; 
 header { flex: none; height: var(--bar-height); display: grid; grid-template-columns: 1fr minmax(0, 24rem) 1fr; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); position: relative; z-index: 2; }
 header button { min-height: 2rem; }
 .brand { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
-.brand svg { width: 1.375rem; height: 1.375rem; color: var(--color-accent); }
+.brand svg { width: 1.375rem; height: 1.375rem; }
 .side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; padding-right: 59px; }      /* the arrow and the recovery button are there. That one is not a part of the bar, so that it can always be reached. They are in line with the buttons of the window below */
 /* The button that opens the command center looks like the field that it opens */
 #find { width: 100%; justify-content: flex-start; padding: 0 var(--space-2) 0 var(--space-3); border-color: transparent; border-radius: var(--radius-full); background: var(--color-soft); color: var(--color-muted); font-weight: var(--weight-normal); }
