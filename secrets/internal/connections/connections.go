@@ -8,15 +8,28 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"novum/secrets/internal/files"
 )
+
+const usual = "Authorization" // the header that a secret can always go in
+
+// ErrEnded says that a service does not renew a sign-in any more, so the user has to sign in again.
+var ErrEnded = errors.New("the sign-in has ended")
+
+// Mistake is something wrong with what was asked, in words for who asked it. Any other error is a problem of the store.
+type Mistake string
+
+func (m Mistake) Error() string { return string(m) }
 
 // SignIn is what is needed to keep a sign-in alive.
 type SignIn struct {
@@ -31,7 +44,7 @@ type SignIn struct {
 type Connection struct {
 	Name   string   `json:"name"`
 	Hosts  []string `json:"hosts"`            // each with its port. The key goes nowhere else
-	Header string   `json:"header,omitempty"` // where the key goes besides Authorization
+	Header string   `json:"header,omitempty"` // where the key can go too, besides Authorization
 	Fake   string   `json:"fake"`
 	Key    string   `json:"key"`
 	SignIn *SignIn  `json:"sign_in,omitempty"` // nil for a key that does not change
@@ -53,9 +66,17 @@ func (c Connection) Show() Shown {
 		shown.Hosts[i] = strings.TrimSuffix(h, ":443")
 	}
 	if shown.Header == "" {
-		shown.Header = "Authorization"
+		shown.Header = usual
 	}
 	return shown
+}
+
+// Headers are where the key can go.
+func (c Connection) Headers() []string {
+	if c.Header == "" {
+		return []string{usual}
+	}
+	return []string{usual, c.Header}
 }
 
 // Store is a file with the connections. Commands and the running server use the same file at the same time.
@@ -96,6 +117,16 @@ func (s *Store) List() ([]Connection, error) {
 	return list, nil
 }
 
+// Shown gives what the agent may know of all connections.
+func (s *Store) Shown() ([]Shown, error) {
+	list, err := s.List()
+	shown := []Shown{}
+	for _, c := range list {
+		shown = append(shown, c.Show())
+	}
+	return shown, err
+}
+
 // For gives the connections that use a host. It has its port, as in Connection.Hosts.
 func (s *Store) For(host string) ([]Connection, error) {
 	list, err := s.List()
@@ -114,20 +145,22 @@ func (s *Store) Check(c Connection) error {
 	if err != nil {
 		return err
 	}
-	if taken(list, c.Name) {
+	if find(list, c.Name) >= 0 {
 		return errTaken(c.Name)
 	}
-	return check(&c)
+	_, err = tidy(c)
+	return err
 }
 
 // Add saves a new connection and gives it a fake token.
 func (s *Store) Add(c Connection) (Connection, error) {
-	if err := complete(&c); err != nil {
+	c, err := complete(c)
+	if err != nil {
 		return c, err
 	}
 	c.Fake = "novum-" + c.Name + "-" + rand.Text()
 	return c, s.change(func(list []Connection) ([]Connection, error) {
-		if taken(list, c.Name) {
+		if find(list, c.Name) >= 0 {
 			return nil, errTaken(c.Name)
 		}
 		return append(list, c), nil
@@ -136,19 +169,19 @@ func (s *Store) Add(c Connection) (Connection, error) {
 
 // Replace puts a new connection in the place of the one with its name. Only the fake token stays, so that what the agent made with it still works.
 func (s *Store) Replace(c Connection) (Connection, error) {
-	if err := complete(&c); err != nil {
+	c, err := complete(c)
+	if err != nil {
 		return c, err
 	}
-	err := s.change(func(list []Connection) ([]Connection, error) {
-		i := slices.IndexFunc(list, func(old Connection) bool { return old.Name == c.Name })
+	err = s.change(func(list []Connection) ([]Connection, error) {
+		i := find(list, c.Name)
 		if i < 0 {
-			return nil, fmt.Errorf("there is no secret called %s", c.Name)
+			return nil, errNone(c.Name)
 		}
 		if list[i].SignIn != nil { // it may be renewed at this moment, which would undo this
-			return nil, fmt.Errorf("%s is a sign-in. Remove it first", c.Name)
+			return nil, Mistake(c.Name + " is a sign-in. Remove it first")
 		}
 		c.Fake = list[i].Fake
-		list = slices.Clone(list)
 		list[i] = c
 		return list, nil
 	})
@@ -158,18 +191,17 @@ func (s *Store) Replace(c Connection) (Connection, error) {
 // Remove forgets a connection and its key.
 func (s *Store) Remove(name string) error {
 	return s.change(func(list []Connection) ([]Connection, error) {
-		left := slices.DeleteFunc(slices.Clone(list), func(c Connection) bool { return c.Name == name })
-		if len(left) == len(list) {
-			return nil, fmt.Errorf("there is no secret called %s", name)
+		i := find(list, name)
+		if i < 0 {
+			return nil, errNone(name)
 		}
-		return left, nil
+		return slices.Delete(list, i, i+1), nil
 	})
 }
 
 // Renew saves a new key for a sign-in. It does nothing if the connection was removed or replaced in the meantime.
 func (s *Store) Renew(renewed Connection) error {
 	return s.change(func(list []Connection) ([]Connection, error) {
-		list = slices.Clone(list)
 		for i, c := range list {
 			if c.Fake == renewed.Fake {
 				list[i] = renewed
@@ -194,7 +226,7 @@ func (s *Store) read() ([]Connection, error) {
 	return list, nil
 }
 
-// change lets one program at a time read the file, change it and put a new one in its place.
+// change lets one program at a time read the file, change it and put a new one in its place. What edit gets is its own, so it can change that.
 func (s *Store) change(edit func([]Connection) ([]Connection, error)) error {
 	lock, err := os.OpenFile(s.path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
@@ -215,65 +247,67 @@ func (s *Store) change(edit func([]Connection) ([]Connection, error)) error {
 	if err != nil {
 		return err
 	}
-	next, err := os.CreateTemp(filepath.Dir(s.path), "new-*") // only this user can read it
-	if err != nil {
-		return err
-	}
-	defer os.Remove(next.Name())
-	_, err = next.Write(data)
-	if err = errors.Join(err, next.Sync(), next.Close()); err != nil {
-		return err
-	}
-	return os.Rename(next.Name(), s.path)
+	return files.Write(s.path, data, 0o600)
 }
 
 var (
 	names   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	ports   = regexp.MustCompile(`^[0-9]{1,5}$`)
 	hosts   = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
-	headers = regexp.MustCompile(`^[A-Za-z0-9-]*$`)
+	headers = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
 	visible = regexp.MustCompile(`^[\x21-\x7e]+$`)
 )
 
-func taken(list []Connection, name string) bool {
-	return slices.ContainsFunc(list, func(c Connection) bool { return c.Name == name })
+// find gives the place of a connection in the list, or -1.
+func find(list []Connection, name string) int {
+	return slices.IndexFunc(list, func(c Connection) bool { return c.Name == name })
 }
 
 func errTaken(name string) error {
-	return fmt.Errorf("there is already a secret called %s. Replace it, or remove it first", name)
+	return Mistake("there is already a secret called " + name + ". Replace it, or remove it first")
 }
 
-func complete(c *Connection) error {
-	if err := check(c); err != nil {
-		return err
-	}
-	if !visible.MatchString(c.Key) {
-		return errors.New("the secret is empty, or has a space or another character in it that it cannot have")
-	}
-	return nil
+func errNone(name string) error {
+	return Mistake("there is no secret called " + name)
 }
 
-func check(c *Connection) error {
+// complete is tidy for a connection that has its key.
+func complete(c Connection) (Connection, error) {
+	c, err := tidy(c)
+	if err == nil && !visible.MatchString(c.Key) {
+		err = Mistake("the secret is empty, or has a space or another character in it that it cannot have")
+	}
+	return c, err
+}
+
+// tidy gives a new connection in the form that it is saved in, or says what is wrong with it.
+func tidy(c Connection) (Connection, error) {
 	if !names.MatchString(c.Name) {
-		return errors.New("a name has only small letters, digits and dashes")
+		return c, Mistake("a name has only small letters, digits and dashes")
 	}
 	if len(c.Hosts) == 0 {
-		return errors.New("say which hosts the secret is for, such as api.github.com")
+		return c, Mistake("say which hosts the secret is for, such as api.github.com")
 	}
-	c.Hosts = slices.Clone(c.Hosts)
-	for i, h := range c.Hosts {
+	var each []string
+	for _, h := range c.Hosts {
 		host, port, err := net.SplitHostPort(h)
 		if err != nil {
 			host, port = h, "443"
 		}
 		host = strings.ToLower(host)
-		if !hosts.MatchString(host) || !ports.MatchString(port) {
-			return fmt.Errorf("%q is not a host. Give only its name, such as api.github.com", h)
+		number, err := strconv.ParseUint(port, 10, 16)
+		if err != nil || number == 0 || !hosts.MatchString(host) {
+			return c, Mistake(fmt.Sprintf("%q is not a host. Give only its name, such as api.github.com", h))
 		}
-		c.Hosts[i] = net.JoinHostPort(host, port)
+		if h = net.JoinHostPort(host, strconv.FormatUint(number, 10)); !slices.Contains(each, h) {
+			each = append(each, h)
+		}
 	}
+	c.Hosts = each
 	if !headers.MatchString(c.Header) {
-		return fmt.Errorf("%q is not the name of a header", c.Header)
+		return c, Mistake(fmt.Sprintf("%q is not the name of a header", c.Header))
 	}
-	return nil
+	if http.CanonicalHeaderKey(c.Header) == usual {
+		c.Header = "" // it goes there anyway
+	}
+	return c, nil
 }

@@ -12,9 +12,12 @@ import (
 	"errors"
 	"io/fs"
 	"math/big"
+	"net"
 	"os"
 	"sync"
 	"time"
+
+	"novum/secrets/internal/files"
 )
 
 const day = 24 * time.Hour
@@ -28,12 +31,12 @@ type Authority struct {
 	made map[string]*tls.Certificate
 }
 
-// Open reads the authority from a file, or makes it. It writes its public half, which the agent gets, to public.
+// Open reads the authority from a file, or makes it. It writes its public half to public, where the core of novum waits for it.
 func Open(private, public string) (*Authority, error) {
 	data, err := os.ReadFile(private)
 	if errors.Is(err, fs.ErrNotExist) {
 		if data, err = create(); err == nil {
-			err = os.WriteFile(private, data, 0o600)
+			err = files.Write(private, data, 0o600)
 		}
 	}
 	if err != nil {
@@ -48,10 +51,10 @@ func Open(private, public string) (*Authority, error) {
 		return nil, errors.New("the authority has a key of the wrong kind")
 	}
 	a := &Authority{cert: pair.Leaf, key: key, made: map[string]*tls.Certificate{}}
-	return a, os.WriteFile(public, block("CERTIFICATE", pair.Leaf.Raw), 0o644)
+	return a, files.Write(public, block("CERTIFICATE", pair.Leaf.Raw), 0o644)
 }
 
-// For gives a certificate for a host.
+// For gives a certificate for a host, which is a name or an IP address.
 func (a *Authority) For(host string) (*tls.Certificate, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -63,9 +66,14 @@ func (a *Authority) For(host string) (*tls.Certificate, error) {
 		return nil, err
 	}
 	template := &x509.Certificate{
-		SerialNumber: serial(), Subject: pkix.Name{CommonName: host}, DNSNames: []string{host},
+		SerialNumber: serial(), Subject: pkix.Name{CommonName: host},
 		NotBefore: time.Now().Add(-day), NotAfter: time.Now().Add(30 * day),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		template.IPAddresses = []net.IP{ip}
+	} else {
+		template.DNSNames = []string{host}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, a.cert, &key.PublicKey, a.key)
 	if err != nil {

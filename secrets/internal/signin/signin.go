@@ -19,6 +19,9 @@ import (
 	"novum/secrets/internal/connections"
 )
 
+// errRefused is a service that understood what it was asked, and said no.
+var errRefused = errors.New("the service said no")
+
 const early = 2 * time.Minute // how long before its end a key is renewed
 
 // SignIns gets keys from services, and saves the renewed ones in a store.
@@ -98,7 +101,7 @@ func (s *SignIns) Ask(ctx context.Context, r Request, listen string, show func(l
 		return "", nil, errors.New("nobody signed in")
 	case a := <-answers:
 		if a.Get("code") == "" {
-			return "", nil, fmt.Errorf("the service said no: %q %q", a.Get("error"), a.Get("error_description"))
+			return "", nil, fmt.Errorf("%w: %q %q", errRefused, a.Get("error"), a.Get("error_description"))
 		}
 		in := connections.SignIn{TokenURL: r.TokenURL, ClientID: r.ClientID, ClientSecret: r.ClientSecret}
 		return s.fetch(ctx, in, url.Values{"grant_type": {"authorization_code"}, "code": {a.Get("code")},
@@ -106,7 +109,7 @@ func (s *SignIns) Ask(ctx context.Context, r Request, listen string, show func(l
 	}
 }
 
-// Key gives the key of a connection. It renews a sign-in that is about to end.
+// Key gives the key of a connection. It renews a sign-in that is about to end. The error is connections.ErrEnded if only signing in again helps.
 func (s *SignIns) Key(ctx context.Context, c connections.Connection) (string, error) {
 	if !ending(c) {
 		return c.Key, nil
@@ -139,6 +142,9 @@ func (s *SignIns) Key(ctx context.Context, c connections.Connection) (string, er
 	if err != nil {
 		if time.Now().Before(c.SignIn.Expires) {
 			return c.Key, nil
+		}
+		if errors.Is(err, errRefused) {
+			err = fmt.Errorf("%w: %w", connections.ErrEnded, err)
 		}
 		return "", err
 	}
@@ -175,6 +181,9 @@ func (s *SignIns) fetch(ctx context.Context, in connections.SignIn, form url.Val
 	}
 	err = json.NewDecoder(http.MaxBytesReader(nil, res.Body, 1<<20)).Decode(&answer)
 	if err != nil || answer.Key == "" {
+		if answer.Error != "" && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
+			return "", nil, fmt.Errorf("%w: status %d %q", errRefused, res.StatusCode, answer.Error)
+		}
 		return "", nil, fmt.Errorf("the service gave no key: status %d %q", res.StatusCode, answer.Error)
 	}
 	if answer.Refresh != "" {

@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 dev = [
     "import-linter>=2.18",
     "mypy>=2.5.0",
+    "playwright>=1.66.1",        # the tests use the Secrets window in a browser
     "ruff>=0.17.8",
 ]
 
@@ -36,11 +37,11 @@ extend-ignore-names = ["do_*"]        # Python's web server calls them by these 
 [tool.mypy]
 strict = true
 files = ["."]
-mypy_path = "core:core/built-in/apps/Chat"
+mypy_path = "core:core/built-in/apps/Chat:tests"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]         # the tests are checked too, but need no types of their own
-module = ["tests.*"]
+module = ["check", "fakes", "harness", "test", "test_secrets"]
 disallow_untyped_defs = false
 disallow_untyped_calls = false
 disallow_incomplete_defs = false

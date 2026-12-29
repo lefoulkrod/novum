@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,138 +74,74 @@ func New(self string, store *connections.Store, keys Keys, authority *certs.Auth
 
 // ServeHTTP answers a program that asks to be connected to a host, or for the list of fake tokens.
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// The right name shows that it is not a website that made its own name point here.
-	if r.Method == http.MethodGet && r.Host == p.self && r.URL.Path == "/secrets" {
+	switch {
+	case r.Method == http.MethodConnect:
+		p.connect(w, r)
+	case r.Method == http.MethodGet && r.Host == p.self && r.URL.Path == "/secrets": // the right name shows that it is not a website that made its own name point here
 		p.show(w)
-		return
-	}
-	if r.Method != http.MethodConnect {
+	default:
 		http.Error(w, "This proxy is only for https. Connect to http addresses directly.", http.StatusBadRequest)
-		return
 	}
-	host := strings.ToLower(r.Host)
-	found, err := p.store.For(host)
-	if err != nil {
-		p.log.Print(err)
-		http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
-		return
-	}
-	var out net.Conn
-	if len(found) == 0 {
-		if out, err = p.dial.DialContext(r.Context(), "tcp", host); err != nil {
-			http.Error(w, fmt.Sprintf("Cannot connect to %s: %v", host, err), http.StatusBadGateway)
-			return
-		}
-	}
-	in, early, err := http.NewResponseController(w).Hijack()
-	if err != nil {
-		p.log.Print(err)
-		if out != nil {
-			out.Close()
-		}
-		return
-	}
-	in.SetDeadline(time.Time{})
-	first, _ := early.Reader.Peek(early.Reader.Buffered()) // what the program sent without waiting for the answer
-	first = bytes.Clone(first)
-	if _, err := io.WriteString(in, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
-		in.Close()
-		if out != nil {
-			out.Close()
-		}
-		return
-	}
-	if out == nil {
-		p.opened <- &conn{Conn: in, target: host, first: first}
-		return
-	}
-	tunnel(in, out, first)
 }
 
 // show lists the connections with their fake tokens.
 func (p *Proxy) show(w http.ResponseWriter) {
-	list, err := p.store.List()
+	shown, err := p.store.Shown()
 	if err != nil {
-		p.log.Print(err)
-		http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
+		p.unreadable(w, err)
 		return
-	}
-	shown := []connections.Shown{}
-	for _, c := range list {
-		shown = append(shown, c.Show())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(shown)
 }
 
-// swap puts the real key where the agent wrote the fake one.
-func (p *Proxy) swap(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _ := r.Context().Value(targetKey{}).(string)
-		// One server can hold the sites of many people, and picks one by this name. It has to be the one the key is for.
-		if strings.ToLower(r.Host) != host && strings.ToLower(r.Host)+":443" != host {
-			http.Error(w, fmt.Sprintf("You connected to %s but asked for %s.", host, r.Host), http.StatusMisdirectedRequest)
-			return
+// connect opens the connection to a host with a saved key, and passes any other on as it is.
+func (p *Proxy) connect(w http.ResponseWriter, r *http.Request) {
+	host := strings.ToLower(r.Host)
+	found, err := p.store.For(host)
+	if err != nil {
+		p.unreadable(w, err)
+		return
+	}
+	if len(found) > 0 {
+		if in, first, err := accept(w); err == nil {
+			p.opened <- &conn{Conn: in, target: host, first: first}
 		}
-		r.URL.Scheme, r.URL.Host = "https", host
-		found, err := p.store.For(host)
-		if err != nil {
-			p.log.Print(err)
-			http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
-			return
-		}
-		for _, c := range found {
-			for _, name := range []string{"Authorization", c.Header} {
-				for i, value := range r.Header.Values(name) {
-					put, ok := place(value, c.Fake)
-					if !ok {
-						continue
-					}
-					if r.Method == http.MethodTrace {
-						http.Error(w, "TRACE sends a secret back, so it is not allowed.", http.StatusMethodNotAllowed)
-						return
-					}
-					key, err := p.keys.Key(r.Context(), c)
-					if err != nil {
-						p.log.Printf("%s: %v", c.Name, err)
-						http.Error(w, fmt.Sprintf("The sign-in for %s has ended. Ask the user to sign in again.", c.Name), http.StatusBadGateway)
-						return
-					}
-					r.Header.Values(name)[i] = put(key)
-				}
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
+		return
+	}
+	out, err := p.dial.DialContext(r.Context(), "tcp", host)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Cannot connect to %s: %v", host, err), http.StatusBadGateway)
+		return
+	}
+	in, first, err := accept(w)
+	if err != nil {
+		out.Close()
+		return
+	}
+	tunnel(in, out, first)
 }
 
-// place finds the fake token in a header: alone, after a word such as Bearer, or as the name or password of a Basic login.
-func place(value, fake string) (func(key string) string, bool) {
-	kind, token, two := strings.Cut(value, " ")
-	switch {
-	case value == fake:
-		return func(key string) string { return key }, true
-	case !two:
-		return nil, false
-	case token == fake:
-		return func(key string) string { return kind + " " + key }, true
-	case !strings.EqualFold(kind, "Basic"):
-		return nil, false
+// accept tells the program that it is connected. It gives the connection, and what the program sent already, without waiting for that answer.
+func accept(w http.ResponseWriter) (net.Conn, []byte, error) {
+	in, early, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return nil, nil, err
 	}
-	login, err := base64.StdEncoding.DecodeString(token)
-	name, password, _ := strings.Cut(string(login), ":")
-	if err != nil || (name != fake && password != fake) {
-		return nil, false
+	in.SetDeadline(time.Time{})
+	first, _ := early.Reader.Peek(early.Reader.Buffered())
+	first = bytes.Clone(first)
+	if _, err := io.WriteString(in, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
+		in.Close()
+		return nil, nil, err
 	}
-	return func(key string) string {
-		if name == fake {
-			name = key
-		}
-		if password == fake {
-			password = key
-		}
-		return kind + " " + base64.StdEncoding.EncodeToString([]byte(name+":"+password))
-	}, true
+	return in, first, nil
+}
+
+// unreadable answers when the store does not work.
+func (p *Proxy) unreadable(w http.ResponseWriter, err error) {
+	p.log.Print(err)
+	http.Error(w, "The saved secrets cannot be read.", http.StatusInternalServerError)
 }
 
 func (p *Proxy) failed(w http.ResponseWriter, r *http.Request, err error) {

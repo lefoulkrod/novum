@@ -9,5 +9,8 @@ COPY --from=uv /usr/local/bin/uv /usr/local/bin/uv
 RUN GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@latest
 COPY pyproject.toml uv.lock /tools/
 RUN cd /tools && UV_PYTHON_INSTALL_DIR=/python UV_PROJECT_ENVIRONMENT=/venv uv sync -q --frozen
+# A browser, in the version that this Playwright knows
+ENV PLAYWRIGHT_BROWSERS_PATH=/browsers
+RUN /venv/bin/playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
 RUN mkdir -m 777 /cache
 ENV PATH=/venv/bin:$PATH HOME=/cache GOCACHE=/cache/go GOMODCACHE=/cache/mod PYTHONDONTWRITEBYTECODE=1
