@@ -1,6 +1,6 @@
 # Rules for novum
 
-Run `./dev check` after every change, and `./dev test` before you open a pull request. Both need only Docker. `check.py` has the detailed code rules, and says what to do when one is broken.
+Run `./dev check` after every change. `./dev test` runs it too. Both need only Docker.
 
 ## Tests
 
@@ -8,7 +8,6 @@ Test at public API boundaries: HTTP, commands, files, or what a package exports.
 
 ## Code
 
-- This is a work in progress. Do not keep code for backwards compatibility. Change things and delete the old way.
 - Keep the core small. If the agent can build it, leave it out. What the agent may change goes in `core/originals`.
 - The agent is smart. Tell it clearly how things are before you add a rule or a protection.
 - The core knows nothing about chats, and Chat knows nothing about a service that has models.
