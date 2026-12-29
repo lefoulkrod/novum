@@ -1,5 +1,6 @@
 // For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
-// and gets a message {novum: 1, tokens: "<the tokens that /home/agent/style.css sets>", shared: {<what views told each other>}} from the page.
+// and gets a message
+// {novum: 1, tokens: "<the tokens that /home/agent/style.css sets>", shared: {<what views told each other>}, open: <if it is on the page now>} from the page.
 const novum = (() => {
   const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
   let shared = null;                                  // not known yet
@@ -35,8 +36,16 @@ const novum = (() => {
     look();
     return look;                                      // reads again now, without waiting for the next second
   }
+  let open = true, seen = !document.hidden;           // if this view is on the page, and if the user can see it
+  const watchers = [];
+  const see = () => {
+    const now = open && !document.hidden;
+    if (now !== seen) { seen = now; watchers.forEach(use => use(seen)); }
+  };
+  document.addEventListener("visibilitychange", see);
   addEventListener("message", e => {
     if (e.source !== parent || e.data?.novum !== 1) return;
+    if (typeof e.data.open === "boolean") { open = e.data.open; see(); }
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
     if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
     shared = e.data.shared;
@@ -108,6 +117,8 @@ const novum = (() => {
     // The page
     view,                                             // the name of this view in the layout
     show: view => tell({ show: view }),               // opens a view, or brings it to the front
+    seen: use => { watchers.push(use); use(seen); },  // calls use(true) or use(false) now, and each time the user begins or stops seeing this view. A view that
+                                                      // is not seen keeps running: in a tab behind another one, minimized, or in a page in the background
   };
   return api;
 })();

@@ -1,7 +1,7 @@
 // ---- dragging ----
 
 import { $, el, stage, state } from "./common.js";
-import { GAP, arrange, draw, groups, pick, put } from "./draw.js";
+import { GAP, arrange, draw, groups, move, pick, put } from "./draw.js";
 import { save } from "./sync.js";
 import { LEAST, drop, fill, label, leaves, oldPlace, openTab, part, raise, setPlace, shown, size, take, tidy } from "./tree.js";
 
@@ -40,26 +40,36 @@ function again(e, ...what) {
 
 export function startBar(e, b) {                             // the line between two docked parts. A double click makes both the same size
   if (e.button) return;
-  const a = size(b.a), both = a + size(b.b), least = Math.min(LEAST * b.each, both / 2);
-  if (again(e, b.a, b.b)) { b.a.size = b.b.size = both / 2; save(true); return; }
-  const d = start(e, (dx, dy) => {
-    b.a.size = Math.min(both - least, Math.max(least, a + (b.row ? dx : dy) * b.each));
-    b.b.size = both - b.a.size;
-    draw();
-  }, good => { if (good) save(); else { b.a.size = a; b.b.size = both - a; draw(); } });
-  if (d) d.bar = b;
+  const a = size(b.a), z = size(b.b);
+  if (again(e, b.a, b.b)) { b.a.size = b.b.size = (a + z) / 2; save(true); return; }
+  start(e, (dx, dy) => { b.el.classList.add("on"); setBar(b, a, z, b.row ? dx : dy); },
+    good => { if (good) save(); else { b.a.size = a; b.b.size = z; draw(); } });
+}
+function setBar(b, a, z, by) {                               // moves the line by some pixels, from where the parts had the sizes a and z
+  const least = Math.min(LEAST * b.each, (a + z) / 2);
+  b.a.size = Math.min(a + z - least, Math.max(least, a + by * b.each));
+  b.b.size = a + z - b.a.size;
+  move();
+}
+let later;
+export function moveBar(e, b) {                              // the same with the arrow keys
+  const by = (b.row ? { ArrowLeft: -16, ArrowRight: 16 } : { ArrowUp: -16, ArrowDown: 16 })[e.key];
+  if (!by || drag || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  setBar(b, size(b.a), size(b.b), by);
+  clearTimeout(later); later = setTimeout(save, 300);        // once, when the key is let go
 }
 export function startEdge(e, g, side) {                      // the edges and corners of a window
-  const was = oldPlace(g.n), W = stage.clientWidth, H = stage.clientHeight;
-  raise(g.n);
+  const was = oldPlace(g.n), W = stage.clientWidth, H = stage.clientHeight, from = { x: g.x, y: g.y, w: g.w, h: g.h };
+  if (raise(g.n)) draw();
   start(e, (dx, dy) => {
-    let { x, y, w, h } = g;
+    let { x, y, w, h } = from;
     if (side.includes("left")) { const right = x + w; x = Math.max(0, Math.min(right - 160, x + dx)); w = right - x; }
     if (side.includes("right")) w = Math.min(W - x, Math.max(160, w + dx));
     if (side.includes("top")) { const bottom = y + h; y = Math.max(0, Math.min(bottom - LEAST, y + dy)); h = bottom - y; }
     if (side.includes("bottom")) h = Math.min(H - y, Math.max(LEAST, h + dy));
     setPlace(g.n, { x, y, w, h });
-    draw();
+    move();
   }, good => { if (!good) Object.assign(g.n, was); save(); });
 }
 function magnet(r, n, e) {                            // lines a window up with the page and the other windows when it comes close. Alt turns that off
@@ -93,7 +103,7 @@ export function startMove(e, g) {                            // a tab, or a whol
       key = null;
       const w = g.window ? g.w : Math.min(g.w, W * .5), h = g.window ? g.h : Math.min(g.h, H * .6);
       at = magnet({ w, h, x: x - (moved ? px : Math.min(px, w - 40)), y: y - py }, g.n, ev);
-      if (moved) { setPlace(g.n, at); draw(); }
+      if (moved) { setPlace(g.n, at); move(); }
     }
     point(to || !moved ? at : null, to?.line, to?.says ? `${says}, ${to.says}` : says, !!to);
   }, good => {
