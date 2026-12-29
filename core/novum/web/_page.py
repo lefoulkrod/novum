@@ -112,7 +112,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|problems|log|recovery)", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|recovery)", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -125,6 +125,12 @@ class Page(BaseHTTPRequestHandler):
             self.site.report(str(body.get("view")), str(wrong)[:500] if wrong else None)
         elif self.path == "/api/log":
             return self.log(body)
+        elif self.path == "/api/scheme":
+            scheme = body.get("scheme")
+            if scheme not in ("light", "dark", None):
+                return self.send({"error": "scheme must be light, dark or null"}, code=400)
+            if not self.site.layout.set_scheme(scheme):
+                return self.send({"error": "the style cannot be changed"}, code=409)
         elif self.path == "/api/recovery":
             return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
         else:

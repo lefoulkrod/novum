@@ -751,6 +751,13 @@ def test_layout():
     inside("echo 'body { color: blue }' > /home/agent/style.css")
     web("/api/layout/reset", {})
     check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
+    styled = "/* :root { color-scheme: x } */\n:root {\n  --gap: 1px;   /* mine */\n}\n@media print { :root { color-scheme: light } }"
+    inside(f"cat > /home/agent/style.css <<'X'\n{styled}\nX")
+    check("the user can make it dark", web("/api/scheme", {"scheme": "dark"})[0] == 200 and "{\n  color-scheme: dark;\n  --gap: 1px;" in web("/style.css")[1] and inside("stat -c %U /home/agent/style.css") == "agent\n", web("/style.css")[1])
+    check("then light, and as the screen is, and the rest stays", web("/api/scheme", {"scheme": "light"})[0] == 200 and "color-scheme: dark" not in web("/style.css")[1] and web("/api/scheme", {"scheme": None})[0] == 200 and web("/style.css")[1] == styled + "\n", web("/style.css")[1])
+    inside("rm /home/agent/style.css")
+    check("without a style there is one only while it is needed", web("/api/scheme", {"scheme": "dark"})[0] == 200 and "dark" in web("/style.css")[1] and web("/api/scheme", {"scheme": None})[0] == 200 and now()["style"] is None)
+    check("nothing else can be set", web("/api/scheme", {"scheme": "red; }"})[0] == 400 and now()["style"] is None)
     check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
 
 
