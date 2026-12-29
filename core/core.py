@@ -30,7 +30,7 @@ USER = "agent"       # who the agent's programs run as. The core is root, so tha
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
 RECOVERY = INTERNAL / "recovery"     # if it is on, and what is saved there
-CERTIFICATE = Path("/proxy/proxy.pem")       # of the proxy, which puts the real secrets in what programs send
+CERTIFICATE = Path("/secrets/certificate.pem")     # of the secrets container, which puts the real secrets in what programs send
 ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
@@ -58,7 +58,7 @@ def main() -> None:
     try:
         trust(CERTIFICATE)
     except OSError as e:
-        problems.set("proxy", f"programs do not trust the proxy, so what `secrets` lists does not work. {e}")
+        problems.set("secrets", f"programs do not trust the secrets container, so what `secrets` lists does not work. {e}")
     normal = not recovery.on
     if normal:
         for folder in (APPS, TOOLS):

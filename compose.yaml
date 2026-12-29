@@ -8,12 +8,12 @@ services:
     environment:
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       MODEL: ${MODEL:-deepseek-v4.1-flash:cloud}
-      HTTPS_PROXY: http://proxy:8080            # it puts real secrets in place of fake ones
-      https_proxy: http://proxy:8080
+      HTTPS_PROXY: http://secrets:8080          # it puts real secrets in place of fake ones
+      https_proxy: http://secrets:8080
       NO_PROXY: localhost,127.0.0.1,host.docker.internal
       no_proxy: localhost,127.0.0.1,host.docker.internal
       NODE_USE_ENV_PROXY: "1"                   # Node and Python do not look at these by themselves
-      NODE_EXTRA_CA_CERTS: /proxy/proxy.pem
+      NODE_EXTRA_CA_CERTS: /secrets/certificate.pem
       REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
       SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -24,17 +24,17 @@ services:
       - home:/home/agent        # the agent's: its apps, tools and chats, everything it makes
       - ./core:/core:ro         # the core, and the Chat and tools that novum comes with
       - python:/novum:ro        # the Python that novum runs on. Docker fills it from the image
-      - certificate:/proxy:ro   # what makes this computer trust the proxy
-    depends_on: [proxy]
-    cap_drop: [NET_RAW]         # with it, sudo could take what others in this network send each other, such as a secret on its way to the proxy
+      - certificate:/secrets:ro # what makes this computer trust the secrets container
+    depends_on: [secrets]
+    cap_drop: [NET_RAW]         # with it, sudo could take what others in this network send each other, such as a secret on its way to the Secrets window
     shm_size: 1gb
     mem_limit: 8g
     restart: unless-stopped
 
-  proxy:                        # holds the secrets, out of the agent's reach
-    build: proxy
-    image: ${NOVUM_IMAGE:-novum}-proxy
-    container_name: ${NOVUM_NAME:-novum}-proxy
+  secrets:                      # holds the secrets, out of the agent's reach, and puts them in what the agent sends
+    build: secrets
+    image: ${NOVUM_IMAGE:-novum}-secrets
+    container_name: ${NOVUM_NAME:-novum}-secrets
     environment:
       RETURN_URL: http://localhost:${NOVUM_SIGN_IN:-4110}/callback
     ports:

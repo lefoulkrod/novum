@@ -3,7 +3,7 @@
 #
 #   ./dev up            build and start novum, or bring it up to date
 #   ./dev down          stop it. It keeps what the agent made and your secrets
-#   ./dev proxy ...     add, list or remove the secrets that the proxy holds. ./dev proxy help says how
+#   ./dev secrets ...   add, list or remove the secrets that the agent can use but not see. ./dev secrets help says how
 #   ./dev check         check the rules in AGENTS.md
 #   ./dev test          check the rules, then test novum in throwaway containers
 #   ./dev format        format the Go code
@@ -25,12 +25,12 @@ tools() {
 command=${1:-help}
 [ $# -eq 0 ] || shift
 case $command in
-  up) docker compose up -d --build "$@" ;;
+  up) docker compose up -d --build --remove-orphans "$@" ;;
   down) docker compose down ;;
-  proxy) if [ -t 0 ]; then t=-it; else t=-i; fi; docker exec $t "${NOVUM_NAME:-novum}-proxy" /proxy "$@" ;;
+  secrets) if [ -t 0 ]; then t=-it; else t=-i; fi; docker exec $t "${NOVUM_NAME:-novum}-secrets" /secrets "$@" ;;
   check) tools python3 check.py ;;
   test) tools python3 test.py "$@" ;;
-  format) tools gofmt -w proxy ;;
+  format) tools gofmt -w secrets ;;
   run) tools "$@" ;;
   *) sed -n '2,/^set -e/{/^set -e/d;s/^# \{0,1\}//;p}' "$0" ;;
 esac

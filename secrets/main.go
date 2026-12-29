@@ -1,5 +1,5 @@
-// The proxy holds the secrets that the agent may use but never see. The agent has a fake token for each. When it sends one to
-// the service it belongs to, the proxy puts the real one in its place.
+// Secrets holds what the agent may use but never see. The agent has a fake token for each. All that the agent sends goes through
+// here, as a proxy, and when a fake token is on its way to the service it belongs to, the real one is put in its place.
 //
 // This file reads the settings and connects the packages in internal/. They read no settings themselves.
 package main
@@ -21,22 +21,22 @@ import (
 
 	"golang.org/x/term"
 
-	"novum/proxy/internal/certs"
-	"novum/proxy/internal/connections"
-	"novum/proxy/internal/forward"
-	"novum/proxy/internal/page"
-	"novum/proxy/internal/signin"
+	"novum/secrets/internal/certs"
+	"novum/secrets/internal/connections"
+	"novum/secrets/internal/forward"
+	"novum/secrets/internal/page"
+	"novum/secrets/internal/signin"
 )
 
 const (
 	saved     = "/data/connections.json"
 	authority = "/data/authority.pem"
-	public    = "/public/proxy.pem" // the agent's computer can read this one
+	public    = "/public/certificate.pem" // the agent's computer can read this one
 	port      = ":8080"
-	self      = "proxy" + port // its address in compose.yaml
-	returns   = ":4110"        // open only while you sign in
-	window    = ":4111"        // the Secrets window of novum
-	core      = "/core/"       // of novum. The agent cannot change it either
+	self      = "secrets" + port // its address in compose.yaml
+	returns   = ":4110"          // open only while you sign in
+	window    = ":4111"          // the Secrets window of novum
+	core      = "/core/"         // of novum. The agent cannot change it either
 )
 
 // What the Secrets window is made of.
@@ -45,7 +45,7 @@ var files = map[string]string{
 	"/novum.css": core + "novum.css",
 }
 
-const help = `The proxy holds secrets for the agent. The agent gets a list with a fake token for each.
+const help = `This holds secrets for the agent. The agent gets a list with a fake token for each.
 
   add [--header NAME] NAME HOST...
       Save a secret, such as a key or a password. It works only for these hosts. Most services take it in the Authorization header.
@@ -103,7 +103,7 @@ func serve(store *connections.Store, signIns *signin.SignIns) error {
 		return err
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags)
-	logger.Print("the proxy is on port ", port[1:])
+	logger.Print("secrets is on port ", port[1:])
 	servers := []*http.Server{
 		{Addr: port, Handler: forward.New(self, store, signIns, certificates, logger)},
 		{Addr: window, Handler: page.New(store, files, logger)},

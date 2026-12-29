@@ -1,4 +1,4 @@
-// Package certs makes the certificates that let the proxy open the agent's traffic to a service.
+// Package certs makes the certificates that let Secrets open the agent's traffic to a service.
 package certs
 
 import (
@@ -85,7 +85,7 @@ func create() ([]byte, error) {
 		return nil, err
 	}
 	template := &x509.Certificate{
-		SerialNumber: serial(), Subject: pkix.Name{CommonName: "novum proxy"},
+		SerialNumber: serial(), Subject: pkix.Name{CommonName: "novum secrets"},
 		NotBefore: time.Now().Add(-day), NotAfter: time.Now().Add(3650 * day),
 		KeyUsage: x509.KeyUsageCertSign, IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true,
 	}

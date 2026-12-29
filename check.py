@@ -123,7 +123,7 @@ def main():
 def check_code():
     for tool, args in [*TOOLS.items(), *GO.items()]:
         try:
-            r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "proxy", env={**os.environ, "PYTHONPATH": f"{CORE}:{CHAT}"}, capture_output=True, text=True, check=False)
+            r = subprocess.run([tool, *args], cwd=ROOT if tool in TOOLS else ROOT / "secrets", env={**os.environ, "PYTHONPATH": f"{CORE}:{CHAT}"}, capture_output=True, text=True, check=False)
         except FileNotFoundError:
             sys.exit(f"{tool} is not here. Use: ./dev check")
         if r.returncode or (tool == "gofmt" and r.stdout):
