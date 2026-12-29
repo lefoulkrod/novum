@@ -6,7 +6,8 @@ from novum.problems import Problems
 
 HOW = ("The user started recovery mode. Only the built-in Chat and tools run, and nothing in the agent's home is loaded. It is all still there: "
        "apps with their data, such as Chat with its conversations, in {home}/apps, tools in {home}/tools, and {home}/layout.json, {home}/style.css and "
-       "{home}/.profile. This conversation is kept apart from those. `original restore NAME` puts the built-in version of an app or a tool back. "
+       "{home}/.profile. This conversation is kept apart from those. Deleting the agent's version of Chat or a tool brings the built-in one back, but "
+       "{home}/apps/Chat/data has the conversations and must stay. "
        "Repair nothing until the user asks for it, and run `recovery off` when the user wants to leave. {wrong}")
 
 

@@ -22,7 +22,6 @@ preview = true
 explicit-preview-rules = true
 
 [tool.ruff.lint.per-file-ignores]
-"core/tools/original" = ["E402"]
 "core/core.py" = ["E402"]       # they have to say where the packages are before they import them
 "core/originals/apps/Chat/main.py" = ["E402"]
 

@@ -25,13 +25,15 @@ Everything is a tool or an app. A tool is one file, a command that runs and fini
 
 | | |
 |---|---|
-| `/home/agent/tools` | Tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
-| `/home/agent/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
-| `/core` | The core: the launcher, the part that runs apps, the web server, the window system and recovery mode. The agent can read it but not change it |
+| `/home/agent/tools` | The agent's tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
+| `/home/agent/apps` | The agent's apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
+| `/core` | The Chat and tools that novum comes with, and the core: the launcher, the part that runs apps, the web server, the window system and recovery mode. The agent can read it but not change it |
 
 The core runs as root. All that is the agent's, such as Chat, its commands and its apps, runs as an ordinary user, `agent`. So a command such as `pkill python` cannot stop novum by accident. The agent can still do almost anything with `sudo`, such as install packages. That is no wall against an agent that means to break out.
 
-Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts the built-in Chat back and keeps the changed one.
+The built-in Chat and tools run from `/core/originals`, so a new version of novum always brings the newest. When you ask the agent to change one, it makes its own version in its home, and that runs instead. To go back, it deletes its version. Your chats stay.
+
+After an update, ask the agent to look for updates. It reads in `/core/changes` what is new, and takes over what is useful for its own versions.
 
 An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/home/agent/apps/Chat/data`.
 

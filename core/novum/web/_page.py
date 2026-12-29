@@ -23,7 +23,7 @@ def page_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 
 class Page(BaseHTTPRequestHandler):
-    """The page, the original views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
+    """The page, the built-in views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
     # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
     call_headers = {"Content-Security-Policy": "sandbox"}

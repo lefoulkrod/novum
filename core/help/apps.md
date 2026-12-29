@@ -99,15 +99,15 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 
 ## Chat
 
-Chat came with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. Change it where it is, in /home/agent/apps/Chat. Its views load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
+Chat comes with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. For much of what you may want of it, a plugin is enough. They are in /home/agent/apps/Chat/data/plugins, and /core/originals/apps/Chat/chat/plugins/_plugins.py says what they can do.
+
+For the rest, make your own version, in /home/agent/apps/Chat. How to do that, how to go back to the built-in one and how to look for updates is in built-in.md. When you change its views, they load again at once. The loop does not, so first try what you changed in a second one, which leaves your chats alone:
 
     NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /home/agent/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
 
 Then run `touch /home/agent/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
 
-`original restore Chat` puts the built-in Chat back. Your version goes to /home/agent/replaced, and the chats stay. A new version of novum brings a new Chat only if you did not change its files. Plugins do not count. If you did, you are told about the new version.
-
-Chat needs no `install`. If you give it one, nobody can talk to you until that is done, or at all if it fails. So keep what a plugin needs out of it. If that is missing after a rebuild, you are told that the plugin fails, and can install it again.
+Chat needs no `install`. If you give yours one, nobody can talk to you until that is done, or at all if it fails. So keep what a plugin needs out of it. If that is missing after a rebuild, you are told that the plugin fails, and can install it again.
 
 A program can wake you with a message: `curl -H 'Content-Type: application/json' -d '{"text": "It is 8 AM"}' http://localhost:4100/apps/Chat/api/chats/<id>`. A new id starts a new chat.
 

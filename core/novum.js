@@ -63,7 +63,7 @@ const novum = (() => {
     save: async (file, value) => void await post(at(file, "data/"), value ?? null),
     watch: (file, use) => follow(() => api.load(file), use),      // calls use(value) now, and each time the file changes
 
-    // Programs. They are executable files in the app's own folder, or tools in /home/agent/tools, in any language. They run in the app's folder.
+    // Programs. They are executable files in the app's own folder, or tools, in any language. They run in the app's folder.
     // const text = await novum.run("forecast", "Denver")          gives what it prints. If it fails, this throws an error with code and output.
     // const job = novum.run("build", line => show(line))          calls show with each line it prints, while it runs. await job for the end.
     // job.stop() ends the program, and so does closing the view. Keep to a few at once: a browser allows all views together 6 requests at a time.
