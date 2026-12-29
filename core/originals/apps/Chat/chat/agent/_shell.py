@@ -28,7 +28,7 @@ class Shell:
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
             "name": "shell",
-            "description": f"Run a bash command as root. Each call is a new shell in {self._home}. If a command takes longer "
+            "description": f"Run a bash command. You are an ordinary user, and can use sudo. Each call is a new shell in {self._home}. If a command takes longer "
                            "than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
                            "ends, even after you have answered the user, so do not keep checking on it. To see a picture, run `look FILE`.",
             "parameters": {"type": "object", "required": ["command"], "properties": {

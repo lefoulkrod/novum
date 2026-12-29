@@ -25,15 +25,17 @@ Everything is a tool or an app. A tool is one file, a command that runs and fini
 
 | | |
 |---|---|
-| `/root/tools` | Tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
-| `/root/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
+| `/home/agent/tools` | Tools. Novum comes with `shell`, which runs the agent's commands, `look`, which shows it a picture, and one for each service that has models |
+| `/home/agent/apps` | Apps. Novum comes with Chat: the chat, its history, its plugins and the agent loop |
 | `/core` | The core: the launcher, the part that runs apps, the web server, the window system and recovery mode. The agent can read it but not change it |
+
+The core runs as root. All that is the agent's, such as Chat, its commands and its apps, runs as an ordinary user, `agent`. So a command such as `pkill python` cannot stop novum by accident. The agent can still do almost anything with `sudo`, such as install packages. That is no wall against an agent that means to break out.
 
 Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
 
-An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/root/apps/Chat/data`.
+An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/home/agent/apps/Chat/data`.
 
-Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/root/style.css`.
+Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command K on a Mac, finds views and actions. A view can also fill the whole page. The look is in `/home/agent/style.css`.
 
 ## Models
 
@@ -80,7 +82,7 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 |---|---|
 | Restart, keep everything | `docker restart novum` |
 | See what happened | `docker exec novum cat /run/novum/logs/novum.log` |
-| Look inside | `docker exec -it novum bash` |
+| Look inside | `docker exec -it -u agent novum bash` |
 | Start over, delete everything it made and your keys | `docker compose down -v` |
 | Run the tests | `./dev test` |
 | Check the rules in AGENTS.md | `./dev check` |

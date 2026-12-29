@@ -1,7 +1,7 @@
 #!/novum/bin/python3
 """Puts back what novum came with. Use: original, original restore NAME, or original keep NAME
 
-Without a name it lists what came with novum, and if yours was changed. restore puts the original back, moves yours to /root/replaced, and leaves
+Without a name it lists what came with novum, and if yours was changed. restore puts the original back, moves yours to /home/agent/replaced, and leaves
 the data of an app as it is. keep goes on with yours after you have looked at a new version."""
 import sys
 from pathlib import Path
@@ -10,7 +10,7 @@ sys.path.insert(0, "/core")
 
 from novum.originals import Originals
 
-HOME = Path("/root")
+HOME = Path("/home/agent")
 
 originals = Originals(Path("/core/originals"), HOME, HOME / ".originals.json", HOME / "replaced")
 states = originals.states()

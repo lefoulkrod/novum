@@ -1,15 +1,15 @@
 import json
+import os
 import re
 import select
 import socket
-import subprocess
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import IO, Any
 
 from novum.apps import App
-from novum.files import write_json
+from novum.files import make_folder, write_json
 
 from ._page import Page, Server
 from ._site import Site
@@ -47,7 +47,7 @@ class AgentViews(Page):
             file = re.fullmatch(r"data/([\w-][\w.-]*)", name)
             if not file:
                 return self.send({"error": "bad request"}, code=400)
-            app.data.mkdir(exist_ok=True)
+            make_folder(app.data)
             write_json(app.data / file[1], value)
             return self.send({"ok": True})
         program = self.site.apps.program(app, name)
@@ -68,20 +68,25 @@ class AgentViews(Page):
             except OSError:     # the view is gone, which is noticed below
                 pass
 
-        def pass_on(pipe: IO[bytes] | None, kind: str) -> None:
-            for line in pipe or ():
-                tell({kind: line.decode(errors="replace")})
+        def pass_on(pipe: IO[bytes], kind: str) -> None:
+            with pipe:
+                for line in pipe:
+                    tell({kind: line.decode(errors="replace")})
 
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        (out, to_out), (err, to_err) = _pipe(), _pipe()
+        readers = [threading.Thread(target=pass_on, args=a, daemon=True) for a in ((out, "out"), (err, "err"))]
         try:
-            proc = self.site.programs.start([program, *args], app.folder, subprocess.PIPE, subprocess.PIPE, PYTHONUNBUFFERED="1", NOVUM_DATA=str(app.data))
+            with to_out, to_err:        # the program has its own then, and they end when it does
+                proc = self.site.programs.start([program, *args], app.folder, to_out, to_err, PYTHONUNBUFFERED="1", NOVUM_DATA=str(app.data))
         except OSError as e:
+            out.close()
+            err.close()
             tell({"err": f"{e}\n"})
             return tell({"code": 126})
-        readers = [threading.Thread(target=pass_on, args=a, daemon=True) for a in ((proc.stdout, "out"), (proc.stderr, "err"))]
         for r in readers:
             r.start()
         while proc.poll() is None:
@@ -92,3 +97,9 @@ class AgentViews(Page):
         for r in readers:
             r.join(1)       # not for ever, because something it left running can hold on to the output
         tell({"code": proc.returncode})
+
+
+def _pipe() -> tuple[IO[bytes], IO[bytes]]:
+    """Where to read, and where to write."""
+    read, write = os.pipe()
+    return open(read, "rb"), open(write, "wb")

@@ -16,8 +16,8 @@ import time
 from pathlib import Path
 
 RECOVERY = "NOVUM_RECOVERY" in os.environ       # then nothing of the agent's is used: not its tools, and not its profile
-HOME, OUTPUT = Path("/root"), Path("/tmp/shell")
-TOOLS = "/core/tools" if RECOVERY else "/root/tools:/core/tools"
+HOME, OUTPUT = Path("/home/agent"), Path("/tmp/shell")
+TOOLS = "/core/tools" if RECOVERY else "/home/agent/tools:/core/tools"
 SHOW = 20_000       # characters of output that are shown
 KEEP = 24 * 3600    # seconds that output is kept after something last wrote to it
 
@@ -56,6 +56,14 @@ def ended(proc, job):
     return status
 
 
+def end(proc):
+    """The second time as root, for what the command started with sudo."""
+    with contextlib.suppress(OSError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    with contextlib.suppress(OSError):
+        subprocess.run(["sudo", "-n", "kill", "-KILL", "--", f"-{proc.pid}"], stdin=subprocess.DEVNULL, capture_output=True, check=False)
+
+
 def pictures(job):
     """The pictures the command wants the model to see. The program look writes them down."""
     file = job.with_suffix(".look")
@@ -89,8 +97,7 @@ def main():
     began = time.monotonic()
     while proc.poll() is None and not asked["hurry"] and (asked["stop"] or time.monotonic() - began < args.wait):
         if asked["stop"]:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)
+            end(proc)
         time.sleep(0.02)
 
     running = proc.returncode is None
@@ -102,8 +109,7 @@ def main():
     if running:
         while proc.poll() is None:
             if asked["stop"]:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(proc.pid, signal.SIGKILL)
+                end(proc)
             time.sleep(0.1)
         print(json.dumps({"status": ended(proc, job), "end": part(out, 2000, end=True).strip(), "images": pictures(job)}), flush=True)
 

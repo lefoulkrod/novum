@@ -54,11 +54,11 @@ def run(name, port, jobs, wipe):
             time.sleep(1)
         s, last = data["stats"], data["messages"][-1]
         end = "TIMED OUT" if data["running"] else data["error"] or last.get("content", "")
-        kept = subprocess.run(["docker", "exec", name, "ls", "/root", "/root/tools", "/root/apps/Chat/plugins"], capture_output=True, text=True).stdout.split()
+        kept = subprocess.run(["docker", "exec", name, "ls", "/home/agent", "/home/agent/tools", "/home/agent/apps/Chat/plugins"], capture_output=True, text=True).stdout.split()
         print(f"{name} job {n} {job}: {s['steps']} steps, {s['tokens_in']} in, {s['tokens_out']} out, "
               f"{time.time() - start:.0f}s, kept {kept}\n    {end[:500]!r}", flush=True)
         if wipe and n == 1:
-            subprocess.run(["docker", "exec", name, "sh", "-c", "rm -rf /root/* /root/.originals.json /tmp/*"], check=True)
+            subprocess.run(["docker", "exec", name, "sh", "-c", "rm -rf /home/agent/* /home/agent/.originals.json /tmp/*"], check=True)
             subprocess.run(["docker", "restart", name], check=True, capture_output=True)      # novum copies its originals again
             wait(port)
             print(f"{name}: notes, scripts and chats deleted", flush=True)

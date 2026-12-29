@@ -4,15 +4,17 @@ it. Everything else is an app or a tool, also the chat and the agent itself. The
 This file reads the settings and connects the packages in novum/. They read no settings themselves."""
 import hashlib
 import os
+import shutil
 import sys
 import threading
 import time
 from pathlib import Path
 
-CORE, HOME, RUN = Path(__file__).resolve().parent, Path("/root"), Path("/run/novum")       # start.sh knows the places in RUN too
+CORE, HOME, RUN = Path(__file__).resolve().parent, Path("/home/agent"), Path("/run/novum")       # start.sh knows the places in RUN too
 sys.path.insert(0, str(CORE))
 
 from novum.apps import Apps, Installs, Runner
+from novum.files import make_folder
 from novum.layout import Layout
 from novum.logs import Logs
 from novum.originals import Originals
@@ -22,18 +24,20 @@ from novum.recovery import Recovery
 from novum.web import Site, page_server, views_server
 
 APPS, TOOLS, ORIGINALS = HOME / "apps", HOME / "tools", CORE / "originals"
+USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
+SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
 RECOVERY = INTERNAL / "recovery"     # why it is on, and what is saved there
 ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
-def make_folder(folder: Path, problems: Problems) -> None:
+def make_agent_folder(folder: Path, problems: Problems) -> None:
     """A file with that name is moved aside, so that it cannot stop novum."""
     if folder.exists() and not folder.is_dir():
         aside = folder.with_name(f"{folder.name}.{int(time.time())}")
         folder.rename(aside)
         problems.set(str(folder), f"it was a file and must be a folder, so it was moved to {aside}")
-    folder.mkdir(parents=True, exist_ok=True)
+    make_folder(folder)
 
 
 def release() -> str:
@@ -52,7 +56,7 @@ def main() -> None:
     originals = Originals(ORIGINALS, HOME, HOME / ".originals.json", HOME / "replaced")
     if normal:
         for folder in (APPS, TOOLS):
-            make_folder(folder, problems)
+            make_agent_folder(folder, problems)
         for name, wrong in originals.update().items():
             problems.set(f"the original of {name}", wrong)
         path, env = [TOOLS, CORE / "tools"], {}
@@ -60,9 +64,12 @@ def main() -> None:
     else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed
         path, env = [CORE / "tools", ORIGINALS / "tools"], {"NOVUM_RECOVERY": "user" if recovery.by_user else "repair"}
         apps = Apps(ORIGINALS / "apps", ORIGINALS / "tools", ORIGINALS / "apps", RECOVERY / recovery.id)
-    programs = Programs({**os.environ, "PATH": ":".join([*map(str, path), os.environ["PATH"]]), **env})
+    for folder in [SHARED] if normal else [SHARED, RECOVERY / recovery.id]:
+        make_folder(folder)
+        shutil.chown(folder, USER, USER)
+    programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, path), os.environ["PATH"]]), **env})
     installs = Installs(apps, INTERNAL / "install", programs, problems, logs)
-    runner = Runner(apps, installs, INTERNAL, programs, problems, logs)
+    runner = Runner(apps, installs, INTERNAL, SHARED, programs, problems, logs)
     place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)

@@ -2,7 +2,7 @@
 
    The tokens below are the whole look. The page, Chat and History take every color, size, corner and shadow from them,
    so changing a token changes it everywhere. Use them in your own styles too: color: var(--color-muted).
-   /root/style.css can set them for everything at once: the tokens in its :root rule reach the page and every view that uses novum.js.
+   /home/agent/style.css can set them for everything at once: the tokens in its :root rule reach the page and every view that uses novum.js.
    All of this is in a layer, so any style of your own wins over it.
    Buttons: <button class="primary"> is the main action, <button class="quiet"> has no border. */
 @layer novum {

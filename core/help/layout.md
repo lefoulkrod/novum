@@ -1,9 +1,9 @@
-# /root/layout.json: where the windows are
+# /home/agent/layout.json: where the windows are
 
 The user changes this file by dragging, and you by editing it. The page follows it at once. Read it before you change it.
 
 ```bash
-cat > /root/layout.json <<'EOF_LAYOUT'
+cat > /home/agent/layout.json <<'EOF_LAYOUT'
 {
   "docked": {"row": [
     {"tabs": ["Chat/history"], "size": 1},
@@ -16,7 +16,7 @@ EOF_LAYOUT
 ```
 
 - docked fills the page. Rows and columns can hold each other. size is compared to the parts beside it, and is 1 if left out.
-- A view is called `<app>/<view>`, such as Notes/main for /root/apps/Notes/views/main.html.
+- A view is called `<app>/<view>`, such as Notes/main for /home/agent/apps/Notes/views/main.html.
 - windows float over the rest, in percent of the page. The last one is in front. One with "minimized": true is only a button in the bar on top.
 - closed views stay closed. A view that is nowhere in the file opens on the right. If you want it somewhere else, put it in the file before you make the view.
 - "fill": "Notes/main" makes one view the whole page, without tabs and without the bar on top. Use it to build an interface of your own. Remove it to get the windows back.

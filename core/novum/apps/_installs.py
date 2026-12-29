@@ -64,11 +64,11 @@ class Installs:
             file = self._logs.of_install(name)
             file.unlink(missing_ok=True)
             with file.open("ab") as log:
-                proc = self._programs.start([script], script.parent, log, log, NOVUM_INSTALL=name)
+                proc = self._programs.start([script], script.parent, log, log)
         except OSError as e:
             return self._failed(name, version, str(e))
         self._now = {"name": name, "version": version, "proc": proc, "began": time.time()}
-        self._pid.write_text(str(proc.pid))
+        self._pid.write_text(self._programs.note(proc))
 
     def _watch(self, now: dict[str, Any]) -> None:
         name, code, log = now["name"], now["proc"].poll(), self._logs.of_install(now["name"])
@@ -92,10 +92,7 @@ class Installs:
 
     def _left_over(self) -> bool:
         """If one still runs from before the core restarted. To end it could leave a package half installed."""
-        try:
-            return b"NOVUM_INSTALL=" in Path(f"/proc/{int(self._pid.read_text())}/environ").read_bytes()
-        except (OSError, ValueError):
-            return False
+        return self._programs.find(self._pid) is not None
 
 
 def _version(script: Path) -> str:

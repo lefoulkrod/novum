@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import os
 import signal
@@ -6,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from novum.files import tail
+from novum.files import make_folder, tail
 from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
@@ -22,13 +23,14 @@ class Runner:
     """Keeps the program called start of each app running. It gets the path of a socket in NOVUM_SOCKET, where it can answer the calls to its API, and
     the folder for what it saves in NOVUM_DATA."""
 
-    def __init__(self, apps: Apps, installs: Installs, run: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
-        """run is a folder for the sockets, and for a note of what runs."""
-        self._apps, self._installs, self._run, self._programs, self._problems, self._logs = apps, installs, run, programs, problems, logs
+    def __init__(self, apps: Apps, installs: Installs, run: Path, sockets: Path, programs: Programs, problems: Problems, logs: Logs) -> None:
+        """run is a folder for a note of what runs. sockets is one that the apps can write in."""
+        self._apps, self._installs, self._run, self._sockets = apps, installs, run, sockets
+        self._programs, self._problems, self._logs = programs, problems, logs
 
     def socket(self, app: str) -> Path:
         """The path of a socket has at most 107 bytes, and the name of an app can be longer."""
-        return self._run / f"{hashlib.sha256(os.fsencode(app)).hexdigest()[:16]}.sock"
+        return self._sockets / f"{hashlib.sha256(os.fsencode(app)).hexdigest()[:16]}.sock"
 
     def keep_running(self, also: Callable[[], None]) -> None:
         """Look after them for ever. also() is called every second."""
@@ -50,11 +52,9 @@ class Runner:
     def _kill_leftovers(self) -> None:
         """What still runs from before the core restarted."""
         for f in self._run.glob("*.pid"):
-            try:
-                if f"NOVUM_APP={f.stem}\0" in Path(f"/proc/{f.read_text()}/environ").read_text():
-                    os.killpg(int(f.read_text()), signal.SIGKILL)
-            except (OSError, ValueError):
-                pass
+            if pid := self._programs.find(f):
+                with contextlib.suppress(OSError):
+                    os.killpg(pid, signal.SIGKILL)
             f.unlink()
 
     def _end(self, s: dict[str, Any]) -> None:
@@ -92,8 +92,8 @@ class Runner:
         if not s["done"]:
             s["done"] = True                # if it cannot even be started, trying again does not help
             self.socket(name).unlink(missing_ok=True)
-            app.data.mkdir(parents=True, exist_ok=True)
+            make_folder(app.data)
             with log.open("ab") as f:
                 s["proc"] = self._programs.start([script], script.parent, f, f, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)), NOVUM_DATA=str(app.data))
             s.update(began=now, done=False)
-            (self._run / f"{name}.pid").write_text(str(s["proc"].pid))
+            (self._run / f"{name}.pid").write_text(self._programs.note(s["proc"]))

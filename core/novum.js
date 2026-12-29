@@ -1,10 +1,10 @@
 // For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
-// and gets a message {novum: 1, tokens: "<the tokens that /root/style.css sets>", shared: {<what views told each other>}} from the page.
+// and gets a message {novum: 1, tokens: "<the tokens that /home/agent/style.css sets>", shared: {<what views told each other>}} from the page.
 const novum = (() => {
   const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
   let shared = null;                                  // not known yet
   const looks = [];
-  const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /root/style.css sets, as in the page
+  const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /home/agent/style.css sets, as in the page
   const at = (file, folder = "") => `/apps/${encodeURIComponent(app)}/${folder}${encodeURIComponent(file)}`;
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
@@ -63,7 +63,7 @@ const novum = (() => {
     save: async (file, value) => void await post(at(file, "data/"), value ?? null),
     watch: (file, use) => follow(() => api.load(file), use),      // calls use(value) now, and each time the file changes
 
-    // Programs. They are executable files in the app's own folder, or tools in /root/tools, in any language. They run in the app's folder.
+    // Programs. They are executable files in the app's own folder, or tools in /home/agent/tools, in any language. They run in the app's folder.
     // const text = await novum.run("forecast", "Denver")          gives what it prints. If it fails, this throws an error with code and output.
     // const job = novum.run("build", line => show(line))          calls show with each line it prints, while it runs. await job for the end.
     // job.stop() ends the program, and so does closing the view. Keep to a few at once: a browser allows all views together 6 requests at a time.
