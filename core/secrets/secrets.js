@@ -52,38 +52,33 @@ async function list() {
 
 // ---- the form: a new secret, or another one in the place of old ----
 
-let old = null, hosts = [];
+let old = null;
 function form(s) {
   const place = s && known.get(s.name);
-  old = s; hosts = place ? [...place.hosts] : [];
+  old = s;
   $("form").reset(); said("");
+  $("#hosts").value = place ? place.hosts.join("\n") : "";
   $("#one h1").textContent = s ? `Replace ${s.name}` : "Add secret";
   $("#named").hidden = !!s; $("#what").textContent = s ? "New secret" : "Secret";
   $("#header").value = place?.header ?? USUAL;
   $("details").open = $("#header").value !== USUAL || !!s && !place && s.header !== USUAL;
-  $("#hint").textContent = s && !place ? `Enter this again, to be sure that it is right. The old one goes to ${s.hosts.join(", ")}${s.header === USUAL ? "" : `, in the header ${s.header}`}.` : "It is never sent anywhere else.";
-  chips(); show(true);
+  $("#hint").textContent = s && !place ? `Enter this again, to be sure that it is right. The old one goes to ${s.hosts.join(", ")}${s.header === USUAL ? "" : `, in the header ${s.header}`}.` : "One address on each line. The secret is never sent anywhere else.";
+  lines(); show(true);
   $(s ? "#secret" : "#name").focus();
 }
 function show(one) { $("#one").hidden = !one; $("#all").hidden = one; if (!one) $("form").reset(); }
-function chips() {
-  $("#hosts").replaceChildren(...hosts.map(h => el("li", { textContent: h }, el("button", { type: "button", textContent: "×", ariaLabel: `Take away ${h}`, onclick: () => { hosts = hosts.filter(o => o !== h); chips(); $("#host").focus(); } }))));
-}
-function take() {                                     // the address that is typed. People paste a whole one, so only the host of it is taken
-  for (const h of $("#host").value.split(/[\s,]+/).map(h => h.replace(/^https:\/\//i, "").replace(/\/.*$/, "").toLowerCase())) if (h && !hosts.includes(h)) hosts.push(h);
-  $("#host").value = ""; chips();
-}
-$("#more").onclick = () => { take(); $("#host").focus(); };
-$("#host").onkeydown = e => { if (e.key === "Enter" && e.target.value.trim()) { e.preventDefault(); take(); } };
+const lines = () => { $("#hosts").rows = $("#hosts").value.split("\n").length; };      // the box is as high as what is in it
+$("#hosts").oninput = lines;
+// People paste a whole address, so only the host of it is taken
+const typed = () => [...new Set($("#hosts").value.split(/[\s,]+/).map(h => h.replace(/^https:\/\//i, "").replace(/\/.*$/, "").toLowerCase()).filter(Boolean))];
 $("#add").onclick = $("#none button").onclick = () => form(null);
 const back = () => { show(false); said(""); ($("#add").hidden ? $("#none button") : $("#add")).focus(); };
 $("#back").onclick = back;
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#one").hidden) back(); });
 $("form").onsubmit = async e => {
   e.preventDefault();
-  take();
-  const name = old?.name ?? $("#name").value.trim().toLowerCase().replace(/\s+/g, "-"), secret = $("#secret").value.trim(), header = $("#header").value.trim() || USUAL;
-  const missing = !name ? ["#name", "Give it a name."] : !secret ? ["#secret", "Enter the secret."] : !hosts.length ? ["#host", "Add an address, such as api.github.com."] : null;
+  const hosts = typed(), name = old?.name ?? $("#name").value.trim().toLowerCase().replace(/\s+/g, "-"), secret = $("#secret").value.trim(), header = $("#header").value.trim() || USUAL;
+  const missing = !name ? ["#name", "Give it a name."] : !secret ? ["#secret", "Enter the secret."] : !hosts.length ? ["#hosts", "Enter an address, such as api.github.com."] : null;
   if (missing) { said(missing[1], true); $(missing[0]).focus(); return; }
   const save = $("form > .primary");
   save.disabled = true;
