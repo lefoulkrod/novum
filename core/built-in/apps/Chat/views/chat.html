@@ -106,7 +106,7 @@
 
   /* A new chat */
   .welcome { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-4) 0; text-align: center; }
-  .welcome svg { width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-2); color: var(--color-accent); }
+  .welcome svg { width: 2.75rem; height: 2.75rem; margin-bottom: var(--space-2); }
   .welcome h1 { margin: 0; }
   .welcome p { margin: 0; max-width: 30rem; color: var(--color-muted); text-wrap: balance; }
   .ideas { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); margin-top: var(--space-4); }
@@ -169,7 +169,7 @@
   [hidden] { display: none !important; }
 </style>
 <svg hidden>
-  <symbol id="i-logo" viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor"/><path d="M12 6.5c.6 3.2 2.3 4.9 5.5 5.5-3.2.6-4.9 2.3-5.5 5.5-.6-3.2-2.3-4.9-5.5-5.5 3.2-.6 4.9-2.3 5.5-5.5z" style="fill: var(--color-on-accent)"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 96 96"><rect x="4" y="4" width="88" height="88" rx="21" fill="#fdf6e9" stroke="none"/><path d="M27 32C32 28 35 31 34.5 38L32 70C34 48 43 31 54 31C66 31 61 48 59.5 58C58.5 67 64 72 73 63" fill="none" stroke="#e0412f" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-command" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 9.5l3 2.5-3 2.5M13 15h3.5"/></symbol>
   <symbol id="i-thinking" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/></symbol>
@@ -224,7 +224,7 @@ const press = (cls, drawing, text, act) => {        // a button with a drawing a
 const first = text => String(text ?? "").trim().split("\n")[0];
 const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, "");      // a line of markdown without its signs
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
-const IDEAS = ["Make me a shopping list I can see next to this chat", "Show this week's weather in a view", "Make a notes view that saves what I type"];
+const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Build a game I can play on a break"];
 const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
 const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && !(chat.error && p.problem.includes(chat.error)));      // an install that fails is told only to the agent, which repairs it
 
@@ -543,7 +543,7 @@ function picker(root) {
 
 function welcome() {
   const all = el("div", "welcome"), ideas = el("div", "ideas");
-  all.innerHTML = icon("logo", "") + "<h1>What would you like to make?</h1><p>Ask for something. novum builds it on its own computer and shows it next to this chat.</p>";
+  all.innerHTML = icon("logo", "") + "<h1>What can I build for you?</h1><p>An app, a game, a tracker, or a tool for something you do every day. Just say what you want in your own words, and I'll build it. Then keep changing it until it's right.</p>";
   ideas.append(...IDEAS.map(text => press("", "", text, () => { main.box.value = text; main.fit(); main.box.focus(); })));
   all.append(ideas);
   return [all];
@@ -553,7 +553,7 @@ function welcome() {
 let open, every = [], sides = [], sideId = null, quote = "";       // sideId: the side question in the panel, or null for one not asked yet. quote: what it is about
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
-  placeholder: "Ask for something", label: "Message", keep: "draft", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
+  placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
   send: text => chats.send(text),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {
