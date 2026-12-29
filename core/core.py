@@ -58,7 +58,7 @@ def main() -> None:
         for folder in (APPS, TOOLS):
             make_agent_folder(folder, problems)
         for name, wrong in originals.update().items():
-            problems.set(f"the original of {name}", wrong)
+            problems.set(f"the built-in {name}", wrong)
         path, env = [TOOLS, CORE / "tools"], {}
         apps = Apps(APPS, TOOLS, ORIGINALS / "apps")
     else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed

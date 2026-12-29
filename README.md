@@ -5,7 +5,7 @@ An AI agent with its own Linux computer. It has the barest minimum of a core, an
 - **Everything is a program.** Tools, plugins and the agent loop are programs, in any language.
 - **Everything can be changed.** The agent can change anything outside a small core, also the chat and its own loop.
 - **It corrects itself.** When the agent breaks something, it is told, and repairs it.
-- **There is always a way back.** Recovery mode runs the originals, which the agent cannot touch.
+- **There is always a way back.** Recovery mode runs the built-in Chat and tools, which the agent cannot touch.
 
 ## Start it
 
@@ -31,7 +31,7 @@ Everything is a tool or an app. A tool is one file, a command that runs and fini
 
 The core runs as root. All that is the agent's, such as Chat, its commands and its apps, runs as an ordinary user, `agent`. So a command such as `pkill python` cannot stop novum by accident. The agent can still do almost anything with `sudo`, such as install packages. That is no wall against an agent that means to break out.
 
-Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts an original back and keeps the changed one.
+Chat and the tools are copied from `/core/originals` when novum first starts, and the agent edits those copies. A new version of novum brings new ones, except for what the agent changed. It is told about those. `docker exec novum /core/tools/original restore Chat` puts the built-in Chat back and keeps the changed one.
 
 An app that needs something installed has a program called `install` in its folder. Novum runs it when the container is new. What an app saves is in the folder `data` inside it. Your chats are in `/home/agent/apps/Chat/data`.
 
@@ -51,7 +51,7 @@ Each service is one program, such as `model-ollama` and `model-anthropic`. They 
 
 ## When something breaks
 
-Small problems are reported to the agent, which fixes them. `novum.log` says when each one began and when it was gone. It is in `/run/novum/logs`, with a log for each app and each `install`. If the agent can't reply, says that its commands fail, or can't repair something, start recovery mode: press the round button at the top right, or open http://localhost:4100/?recovery. It runs the original Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there. It is told what was wrong, and repairs it when you ask. Leave with the same button, or ask the agent to.
+Small problems are reported to the agent, which fixes them. `novum.log` says when each one began and when it was gone. It is in `/run/novum/logs`, with a log for each app and each `install`. If the agent can't reply, says that its commands fail, or can't repair something, start recovery mode: press the round button at the top right, or open http://localhost:4100/?recovery. It runs the built-in Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there. It is told what was wrong, and repairs it when you ask. Leave with the same button, or ask the agent to.
 
 ## Keys
 
