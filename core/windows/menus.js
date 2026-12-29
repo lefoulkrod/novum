@@ -12,11 +12,14 @@ export function choose(x, y, n, name, from) {                // what can be done
   const rest = shown(n).filter(t => !names.includes(t)), lone = docked && !leaves(state.layout.docked).some(k => shown(k).some(t => !names.includes(t)));      // nothing to dock it beside
   const to = side => () => { drop({ side }, names, open); save(true); };
   const snap = where => () => { setPlace(n, part(where)); save(true); };
-  popup(x, y, [
+  const places = full() ? [["back", "Show all windows", () => fill(null), null, "↓"]] : [
     ["fill", "Fill the page", () => fill(open)],
     docked && ["float", "Float as a window", () => { const g = groups.find(g => g.n === n); float(names, { ...g, x: g.x + 24, y: g.y + 24 }, open); }, null, "F"],
     ...docked ? [] : [["minimize", "Minimize", () => minimize(n)], ["snap-left", "Snap to the left half", snap("left"), null, "←"], ["snap-right", "Snap to the right half", snap("right"), null, "→"]],
     ...lone ? [] : [["dock-left", "Dock on the left", to("left"), null, docked && "←"], ["dock-right", "Dock on the right", to("right"), null, docked ? "→" : "F"], ["dock-top", "Dock at the top", to("top")], ["dock-bottom", "Dock at the bottom", to("bottom")]],
+  ];
+  popup(x, y, [
+    ...places,
     null,
     ["close", names.length > 1 ? `Close all ${names.length} tabs` : "Close", () => close(...names), null, names.length === 1 && "W"],
     rest.length > 0 && ["close", "Close the other tabs", () => close(...rest)],
@@ -60,7 +63,7 @@ export function chooseBar(e, b) {                            // the line between
 export function arrangements() {                             // for the whole page
   const last = [...was.keys()].findLast(name => ready(name) && !homeOf(name));
   return [
-    !!full() && ["windows", "Show all windows", () => fill(null), null, "↓"],
+    !!full() && ["back", "Show all windows", () => fill(null), null, "↓"],
     !!last && ["reset", `Open ${label(last)} again`, () => go(last)],
     ["grid", "Arrange in a grid", grid],
     ["header", thin() ? "Show the whole bar on top" : "Collapse the bar on top", collapse],

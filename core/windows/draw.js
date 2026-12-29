@@ -1,6 +1,6 @@
 // ---- drawing. The iframes never move in the page, only on it, because moving one would load it again ----
 
-import { $, el, icon, stage, state } from "./common.js";
+import { $, el, icon, placeRescue, stage, state } from "./common.js";
 import { drag, moveBar, startBar, startEdge, startMove } from "./drag.js";
 import { launch, pulse } from "./launcher.js";
 import { choose, chooseBar } from "./menus.js";
@@ -27,11 +27,13 @@ export function arrange() {                                  // the tree as rect
       at += GAP;
     });
   };
-  if (full()) {         // one view is the whole page
-    groups.push({ n: { tabs: [full()], open: full() }, x: 0, y: 0, w: W, h: H, z: 1 });
+  if (full()) {         // one view is the whole page, with the tabs that are beside it
+    const home = homeOf(full()) ?? { tabs: [full()] };
+    home.open = full();
+    groups.push({ n: home, x: 0, y: 0, w: W, h: H, z: 1 });
   } else if (small) {   // a phone: everything is a tab
     const names = everywhere().flatMap(shown);
-    if (names.length) groups.push({ n: { tabs: names, open: names.includes(state.front) ? state.front : names.find(t => leaves(first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
+    if (names.length) groups.push({ n: { tabs: names, open: [state.front, state.layout.fill].find(t => names.includes(t)) ?? names.find(t => leaves(first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
   } else {
     if (state.layout.docked && shown(state.layout.docked).length) place(state.layout.docked, 0, 0, W, H);
     const last = state.layout.windows.findLast(n => shown(n).length && !n.minimized);
@@ -49,11 +51,11 @@ const ids = new Map(), id = name => ids.get(name) ?? ids.set(name, ids.size).siz
 export function draw() {
   if (!state.layout) return;
   const focus = document.activeElement?.dataset?.at;
+  small = stage.clientWidth < 640;
   document.body.classList.toggle("full", !!full());
-  $("#windows").hidden = !full();
   document.body.classList.toggle("thin", thin());
   $("#collapse").title = $("#collapse").ariaLabel = thin() ? "Show the whole bar" : "Collapse this bar";
-  small = stage.clientWidth < 640;
+  seatRescue();
   const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap"));
   GAP = gap >= 0 ? gap : 8;
   const all = arrange();
@@ -106,6 +108,12 @@ export function draw() {
   }
   order.textContent = rules.join("\n"); before = sizes; lifted = now;
   if (focus) stage.querySelector(`[data-at="${CSS.escape(focus)}"]`)?.focus();
+}
+// The thin bar has only the arrow, and the recovery button comes back with the rest of the bar.
+// It is there too if a style hides the arrow, or if the bar is not really thin because its style did not load
+const bar = $("header"), arrow = $("#collapse");
+export function seatRescue() {
+  placeRescue(!arrow.offsetWidth ? 15 : thin() && bar.offsetHeight < 40 ? null : 43);
 }
 function placeBar(b) { put(b.el, b, 2); b.el.ariaValueNow = Math.round(100 * size(b.a) / (size(b.a) + size(b.b))); }
 function placeView(g) {                               // under the tabs of its group, inside the border
@@ -171,7 +179,9 @@ function drawGroup(g) {
     const more = button("more", "Move or close " + label(on), () => { const r = more.getBoundingClientRect(); choose(r.left, r.bottom + 4, g.n, on, more); });
     more.ariaHasPopup = "menu";
     if (g.window) strip.append(button("minimize", "Minimize", () => minimize(g.n)));
-    strip.append(more, button("fill", "Fill the page", () => fill(on)));
+    const page = full() ? button("back", "Show all windows", () => fill(null)) : button("fill", "Fill the page", () => fill(on));
+    page.dataset.at = "fill " + on;                   // it keeps the focus when it turns into the other one
+    strip.append(more, page);
     strip.onpointerdown = e => startMove(e, g);
     strip.oncontextmenu = e => { e.preventDefault(); choose(e.clientX, e.clientY, g.n, e.target.closest(".tab")?.dataset.name); };      // a tab, or all of them by the empty part
   }
@@ -195,10 +205,13 @@ export function pick(n, name) {
   state.current = name;
   if (small) { state.front = name; draw(); return; }
   if (openTab(n) === name && !raise(n)) return;
-  n.open = name; raise(n); save();
+  n.open = name; raise(n);
+  if (full()) state.layout.fill = name;
+  save();
 }
 export function close(...names) {
+  const { fill } = state.layout, home = names.includes(fill) && homeOf(fill);
   for (const name of names) { if (homeOf(name)) remember(name); take([name]); tidy(); }
-  if (names.includes(state.layout.fill)) delete state.layout.fill;
+  if (names.includes(fill)) { const next = home && openTab(home); if (next) state.layout.fill = next; else delete state.layout.fill; }      // the next tab is the whole page then
   state.layout.closed.push(...names); save(true);
 }

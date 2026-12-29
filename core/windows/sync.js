@@ -143,5 +143,5 @@ export async function unreset() {
   try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
   refresh();
 }
-recovery.also.push(() => full() && ["windows", "Show all windows", () => fill(null)]);       // in the menu of the recovery button
+recovery.also.push(() => full() && ["back", "Show all windows", () => fill(null)]);       // in the menu of the recovery button
 $("#undo").onclick = unreset;
