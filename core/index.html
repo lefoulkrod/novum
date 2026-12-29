@@ -113,7 +113,7 @@ const rescue = $("#rescue"), recover = on => post("/api/recovery", { on }).then(
 for (const [k, v] of Object.entries({ display: "flex", visibility: "visible", opacity: "1", position: "fixed", top: "8px", right: "12px", bottom: "auto", left: "auto", "z-index": "2147483647", width: "32px", height: "32px", "min-height": "0", transform: "none", translate: "none", scale: "1", "clip-path": "none", filter: "none", "pointer-events": "auto", padding: "0" })) rescue.style.setProperty(k, v, "important");
 const recoveryItems = (on = recovering) => [on ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only the originals. Nothing is deleted"]];
 rescue.onclick = async () => {
-  const on = known ? recovering : await fetch("/api/views", { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then(now => !!now.recovery).catch(() => false);
+  const on = known ? recovering : await fetch("/api/views", { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then(now => now.recovery).catch(() => false);
   const r = rescue.getBoundingClientRect();
   popup(r.right, r.bottom + 4, [...recoveryItems(on), ...also.map(item => { try { return item() || false; } catch { return false; } })], rescue);
 };

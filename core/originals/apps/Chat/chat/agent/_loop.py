@@ -51,10 +51,6 @@ class Agent:
             self._branch(side_of, cid)
         self._start(cid, {"role": "user", "content": text})
 
-    def wake(self, cid: str, text: str) -> None:
-        """A message from novum. It can start a chat."""
-        self._start(cid, {"role": "system", "content": text})
-
     def _branch(self, source: str, cid: str) -> None:
         with self._lock:
             if self._chats.read(cid) or not self._chats.read(source):

@@ -26,6 +26,8 @@ class Layout:
         version = ""
         try:
             version = str(self.file.stat().st_mtime_ns)
+            if not self.file.is_file():     # to read a pipe never ends
+                raise OSError("it is not a file")
             value = json.loads(self.file.read_text())
             json.dumps(value, allow_nan=False)      # a browser cannot read NaN
             wrong = _mistake(value)

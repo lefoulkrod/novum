@@ -13,7 +13,7 @@ from chat.programs import Programs
 from ._turn import Turn
 
 WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
-TRY = 30            # seconds that the shell gets for a command that does nothing
+TRY = 30            # seconds that the shell gets to answer, besides wait
 
 type Notify = Callable[[str, str, list[str]], None]        # is given the chat, a text and the pictures to show with it
 
@@ -21,9 +21,9 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 class Shell:
     """The one tool the model has. It is a tool like the others, so the agent can change it."""
 
-    def __init__(self, tool: Path, recovery: Path, home: Path, background: Path, repairing: bool, programs: Programs) -> None:
-        """home is where commands run. recovery is the program that starts recovery mode. repairing says that it is already on. background is a folder for a note of each command that runs there."""
-        self._tool, self._recovery, self._home, self._background, self._repairing, self._programs = tool, recovery, home, background, repairing, programs
+    def __init__(self, tool: Path, home: Path, background: Path, programs: Programs) -> None:
+        """home is where commands run. background is a folder for a note of each command that runs there."""
+        self._tool, self._home, self._background, self._programs = tool, home, background, programs
 
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
@@ -47,9 +47,8 @@ class Shell:
         except (TypeError, ValueError):
             wait = WAIT
         try:
-            proc = self._start(command, wait)
+            proc = self._programs.start([self._tool, "--wait", str(wait)], self._tool.parent, subprocess.PIPE, given=command)
         except OSError as e:        # it is gone, or it is not executable
-            self._check(None)
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}, False
         began, first = time.monotonic(), _first(proc)
         hurried = False
@@ -64,10 +63,7 @@ class Shell:
         said = first.value
         if not said:
             self._programs.kill(proc)
-            self._check(None)
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell stopped with exit code {proc.wait()}, the result is not known]"}, False
-        if said["status"] != "exit code 0" and not turn.stop:       # find out if it is the command or the shell that does not work
-            self._check(said)
         status = said["status"]
         if said["running"]:
             why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn.hurry and wait > 0 else ""
@@ -83,26 +79,6 @@ class Shell:
             result["images"] = said["images"]
         return result, said["running"] and wait > 0
 
-    def _start(self, command: str, wait: float) -> subprocess.Popen[bytes]:
-        return self._programs.start([self._tool, "--wait", str(wait)], self._tool.parent, subprocess.PIPE, given=command)
-
-    def _check(self, said: dict[str, Any] | None) -> None:
-        """Without a shell the agent can repair nothing. If it does not even run echo, novum starts again in recovery mode."""
-        if self._repairing or (said and said["running"] and said["content"].strip()):
-            return
-        try:
-            proc = self._start("echo ok", TRY)
-            line = _first(proc)
-            line.ready(TRY + 10)
-            if line.value and line.value["content"].strip() == "ok":
-                return
-            self._programs.kill(proc)
-            wrong = f"It printed {line.text[:500]!r}"
-        except OSError as e:
-            wrong = str(e)
-        self._programs.run([self._recovery, "on", f"The shell does not work any more. {self._tool} could not run `echo ok`. {wrong}"], "")
-        time.sleep(TRY)     # novum ends this program now. Until then, no more steps without a shell
-
     def report_lost(self, notify: Notify) -> None:
         """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""
         for file in self._background.glob("*.job"):
@@ -117,7 +93,6 @@ class _Line:
 
     def __init__(self, proc: subprocess.Popen[bytes], **parts: type) -> None:
         """parts are what must be in it."""
-        self.text = ""
         self.value: dict[str, Any] | None = None        # None if it printed none, or one without those parts
         self._parts = parts
         self._thread = threading.Thread(target=self._read, args=(proc,), daemon=True)
@@ -125,8 +100,7 @@ class _Line:
 
     def _read(self, proc: subprocess.Popen[bytes]) -> None:
         try:
-            self.text = proc.stdout.readline().decode(errors="replace") if proc.stdout else ""
-            value = json.loads(self.text)
+            value = json.loads(proc.stdout.readline().decode(errors="replace") if proc.stdout else "")
         except ValueError:
             return
         if isinstance(value, dict) and all(isinstance(value.get(k), kind) for k, kind in self._parts.items()):

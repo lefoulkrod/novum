@@ -100,7 +100,7 @@ class Page(BaseHTTPRequestHandler):
             place, version, wrong = site.layout.read()
             style = str(site.layout.style.stat().st_mtime_ns) if site.layout.style.is_file() else None
             self.send({"views": site.apps.views(), "layout": place, "first": site.layout.first(), "version": version, "problem": wrong, "style": style,
-                       "release": site.release, "recovery": site.recovery.why, "problems": site.problems.all()})
+                       "release": site.release, "recovery": site.recovery.on, "problems": site.problems.all()})
         else:
             app, name = self.app()
             if app and self.may_show():
@@ -124,8 +124,7 @@ class Page(BaseHTTPRequestHandler):
             wrong = body.get("problem")
             self.site.report(str(body.get("view")), str(wrong)[:500] if wrong else None)
         elif self.path == "/api/recovery":
-            why = body.get("why")
-            return self.send({"restarts": self.site.recovery.enter(str(why) if why else None) if body.get("on") else self.site.recovery.leave()})
+            return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})
