@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keys</title>
+<link rel="stylesheet" href="/novum.css">
+<link rel="stylesheet" href="/keys.css">
+<main>
+  <h1>Keys</h1>
+  <p class="note">Your agent can use a key, but never sees it. It can do all that the key allows, so give it one with few rights.</p>
+  <ul id="saved" aria-label="Your keys"></ul>
+  <h2 id="add">Add a key</h2>
+  <div id="services" role="group" aria-labelledby="add"></div>
+  <form id="new" autocomplete="off" hidden>
+    <p id="about"></p>
+    <label class="other">Name<input id="name" placeholder="weather" autocapitalize="off" spellcheck="false"></label>
+    <label class="other">Addresses it is for<input id="hosts" placeholder="api.weather.com" autocapitalize="off" spellcheck="false"></label>
+    <label>Key<input id="key" type="password" autocomplete="new-password" required></label>
+    <details class="other"><summary>The service wants the key in another header</summary>
+      <label>Header<input id="header" placeholder="Authorization" autocapitalize="off" spellcheck="false"></label></details>
+    <div class="buttons"><button class="primary">Save</button><button type="button" class="quiet" id="cancel">Cancel</button></div>
+  </form>
+  <p id="said" role="status"></p>
+</main>
+<script src="/keys.js"></script>
+</html>

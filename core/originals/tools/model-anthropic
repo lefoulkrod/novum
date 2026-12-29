@@ -18,8 +18,7 @@ from urllib.parse import urlsplit
 
 NAME = "model-anthropic"        # the key in a message under which its own data is kept
 URL, KEY = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), Path("/home/agent/keys/anthropic")
-NO_KEY = ("There is no key for Anthropic yet. To add one, run `./dev proxy add --header X-Api-Key anthropic api.anthropic.com` in the folder of novum, "
-          "on the computer that it runs on. Claude works right after that.")
+NO_KEY = "There is no key for Anthropic yet. Add one in the Keys window, which the button with a key on top of the page opens. Claude works right after that."
 LONGEST = 64_000                # tokens in one message, with its thinking
 PICTURES, STEP = 20, 10         # with more pictures than this, the oldest are left out, some at a time, because each change of old messages costs thinking and cache
 BIGGEST = 4_500_000             # bytes of a picture

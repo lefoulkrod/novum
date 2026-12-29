@@ -29,7 +29,7 @@ GROUPS = ("together", "keys", "restart", "models", "own", "recovery", "button", 
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": os.environ.get("NOVUM_IMAGE", "novum"),
-       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10)}
+       "OLLAMA_URL": "http://127.0.0.1:9999", "MODEL": "fake", "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_KEYS": str(PORT + 11)}
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
 # A command can be [command, wait, why], and {"together": [...]} is several in one step.
 FAKE = r'''
@@ -1216,6 +1216,30 @@ def test_proxy():
     check("a removed key is not used again", received("/removed")[0]["headers"]["Authorization"] == f"Bearer {fake}", received("/removed"))
 
 
+def test_keys_page():
+    """What the Keys window calls. The agent can call it too, and say that it is a browser."""
+    port, new = PORT + 11, {"name": "page", "hosts": ["api.test"], "header": "X-Api-Key", "key": "real-key-4"}
+
+    def ask(method, path, body=None, **headers):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body else None, {k.replace("_", "-"): v for k, v in headers.items()}, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return r.status, r.read().decode(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(), e.headers
+    parts = re.findall(r'(?:src|href)="(/[^"]+)"', ask("GET", "/")[1])
+    check("the Keys window has all its files", len(parts) == 3 and all(ask("GET", p)[0] == 200 for p in [*parts, "/services.json"]), parts)
+    check("no page can have it in a frame", "frame-ancestors 'none'" in ask("GET", "/")[2]["Content-Security-Policy"])
+    others = [{"Origin": f"http://127.0.0.1:{VIEWS}"}, {"Origin": f"http://127.0.0.1:{PORT}", "Sec_Fetch_Site": "same-site"}, {"Host": f"evil.test:{port}", "Origin": f"http://evil.test:{port}"}]
+    check("views and other websites cannot use it", [ask("POST", "/keys", new, **o)[0] for o in others] == [403] * 3 and '"page"' not in ask("GET", "/keys")[1])
+    code, said, _ = ask("POST", "/keys", new, Origin=f"http://127.0.0.1:{port}", Sec_Fetch_Site="same-origin")
+    check("a key can be added", code == 200 and "real-key" not in said and json.loads(said) in json.loads(inside("/core/tools/keys --json")), said)
+    agent = "curl -s -H 'Host: localhost:4111' http://proxy:4111/keys"
+    said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "key": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"key": "real-key-5'; {agent}""")
+    check("the agent cannot read it there, or have it sent to another host", "already" in said and "real-key" not in said and "other.test" not in said and '"hosts":["api.test"]' in said, said)
+    check("a key can be removed", ask("DELETE", "/keys/page")[0] == 200 and ask("DELETE", "/keys/page")[0] == 400 and '"page"' not in ask("GET", "/keys")[1])
+
+
 def test_sign_in():
     args = ["login", "--auth", "https://api.test/authorize?prompt=consent", "--token", "https://api.test/token", "--scope", "read write", "mail", "other.test"]
     p = subprocess.Popen(["docker", "exec", "-i", f"{NAME}-proxy", "/proxy", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -1263,7 +1287,7 @@ def test_no_leak():
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
-    "keys": [(test_proxy, test_help), (test_sign_in,), (test_no_leak,)],
+    "keys": [(test_proxy, test_help), (test_keys_page,), (test_sign_in,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_proxy)],
     "models": [(test_models, test_failing_install)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],

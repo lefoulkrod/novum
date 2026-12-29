@@ -1,0 +1,6 @@
+[
+  {"name": "anthropic", "title": "Anthropic", "hosts": ["api.anthropic.com"], "header": "X-Api-Key", "get": "https://platform.claude.com/keys/api-keys"},
+  {"name": "openai", "title": "OpenAI", "hosts": ["api.openai.com"], "header": "Authorization", "get": "https://platform.openai.com/settings/organization/api-keys"},
+  {"name": "openrouter", "title": "OpenRouter", "hosts": ["openrouter.ai"], "header": "Authorization", "get": "https://openrouter.ai/keys"},
+  {"name": "github", "title": "GitHub", "hosts": ["api.github.com", "github.com", "uploads.github.com"], "header": "Authorization", "get": "https://github.com/settings/personal-access-tokens"}
+]

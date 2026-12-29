@@ -19,7 +19,7 @@ elif len(sys.argv) > 1:
         sys.exit(f"There is no key called {sys.argv[1]}. There is {', '.join(k['name'] for k in keys) or 'none at all'}.")
     print(found[0])
 elif not keys:
-    print("There are no keys yet. The user adds one with `./dev proxy add NAME HOST` in the folder of novum.")
+    print("There are no keys yet. The user adds one in the Keys window, which the button with a key on top of the page opens.")
 else:
     for k in keys:
         print(f"{k['name']}: {k['fake']}\n    for {', '.join(k['hosts'])}, in the header {k['header']}" + (" or Authorization" if k["header"] != "Authorization" else ""))
