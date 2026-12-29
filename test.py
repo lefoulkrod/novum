@@ -732,7 +732,7 @@ def test_layout():
     check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
     inside("""echo '{"docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "mine": 2, "fill": "Notes"}' > /home/agent/layout.json""")
     check("extra keys in a layout are left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
-    unusable = ["[]", "{}", '{"docked": {"row": [5]}}', '{"docked": {"tabs": "Chat"}}', '{"docked": {"tabs": ["a"], "size": "big"}}', '{"windows": {}}', '{"windows": [], "closed": 1}', '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
+    unusable = ["[]", "{}", '{"docked": {"row": [5]}}', '{"docked": {"tabs": "Chat"}}', '{"docked": {"tabs": ["a"], "size": "big"}}', '{"windows": {}}', '{"windows": [], "closed": 1}', '{"windows": [], "header": 1}', '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
     check("one that cannot be used is reported", all(inside(f"cat > /home/agent/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
     inside("echo 'body { color: red }' > /home/agent/style.css")
     parts = re.findall(r'(?:src|href)="(/[^"]+)"', web("/")[1])
