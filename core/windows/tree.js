@@ -107,6 +107,12 @@ export function show(name) {
   if (full()) state.layout.fill = name;
   if (old !== JSON.stringify(state.layout)) save(true); else morph();
 }
+export function join(name, mate) {                    // shows a view as a tab beside another one, from wherever it is
+  const home = homeOf(mate);
+  if (!home || home.tabs.includes(name)) return show(name);
+  drop({ into: mate }, [name], name);
+  save(true);
+}
 export function raise(n) {
   const i = state.layout.windows.indexOf(n);
   if (i < 0 || i === state.layout.windows.length - 1) return false;

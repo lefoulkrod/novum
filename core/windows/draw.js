@@ -2,7 +2,7 @@
 
 import { $, el, icon, stage, state } from "./common.js";
 import { drag, startBar, startEdge, startMove } from "./drag.js";
-import { pulse } from "./launcher.js";
+import { launch, pulse } from "./launcher.js";
 import { choose, chooseBar } from "./menus.js";
 import { first, save } from "./sync.js";
 import { LEAST, everywhere, fill, full, homeOf, label, leaves, minimize, openTab, raise, remember, show, shown, size, take, thin, tidy } from "./tree.js";
@@ -131,7 +131,7 @@ function drawGroup(g) {
   }
   tabs.onwheel = e => { tabs.scrollLeft += e.deltaY || e.deltaX; };
   strip.onauxclick = e => { const name = e.button === 1 && e.target.closest(".tab")?.dataset.name; if (name) close(name); };      // the middle button closes a tab
-  strip.append(tabs, el("div", "space"));
+  strip.append(tabs, button("plus", "Open a view here", () => launch(on)), el("div", "space"));
   if (!small) {
     const more = button("more", "Move or close " + label(on), () => { const r = more.getBoundingClientRect(); choose(r.left, r.bottom + 4, g.n, on, more); });
     more.ariaHasPopup = "menu";
