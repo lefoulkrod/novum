@@ -19,7 +19,7 @@ EOF_STYLE
 - Write the selector as `:root` and nothing else. Only the tokens in such a rule reach the views.
 - light-dark(a, b) is a on a light screen and b on a dark one. Put `color-scheme: dark` in the rule to make everything dark on every screen.
 - When you change --color-accent, set --color-on-accent too. It is the text on the accent, and it must be easy to read there. The same goes for --color-text on --color-surface.
-- Use tokens for everything they cover. Any other rule in this file reaches only the page around the views, and it can break when the page changes. If you need one, /core/page/page.css has the names, such as .group, .strip and .tab.
+- Use tokens for everything they cover. Any other rule in this file reaches only the page around the views, and it can break when the page changes. If you need one, /core/windows/windows.css has the names, such as .group, .strip and .tab.
 - In a view of your own, link /novum.css and use the tokens, such as `color: var(--color-muted)` and `padding: var(--space-3)`. Then the view follows the look, and any restyle. `<button class="primary">` is the main action. `<button class="quiet">` has no border.
 - A style in the view itself wins over the tokens' defaults, so a view can still look different on purpose.
 

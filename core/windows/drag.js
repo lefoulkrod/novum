@@ -1,5 +1,11 @@
 // ---- dragging ----
 
+import { $, el, stage, state } from "./common.js";
+import { GAP, arrange, draw, groups, morph, pick, put } from "./draw.js";
+import { save } from "./sync.js";
+import { LEAST, drop, label, leaves, oldPlace, openTab, part, raise, setPlace, shown, size, take, tidy } from "./tree.js";
+
+export let drag = null;        // what is being moved
 const hint = $("#hint");
 const NEAR = 8;         // pixels: a window that is moved this close to an edge lines up with it
 const SPOT = 36;        // pixels: from one place to drop on to the next
@@ -17,7 +23,7 @@ stage.addEventListener("pointermove", e => {
   const r = stage.getBoundingClientRect();
   drag.move(dx, dy, e.clientX - r.left, e.clientY - r.top, e);
 });
-function stopDrag(good) {
+export function stopDrag(good) {
   if (!drag) return;
   const d = drag;
   drag = null; point(null); mark([]); document.body.classList.remove("busy");
@@ -32,7 +38,7 @@ function again(e, ...what) {
   return twice;
 }
 
-function startBar(e, b) {                             // the line between two docked parts. A double click makes both the same size
+export function startBar(e, b) {                             // the line between two docked parts. A double click makes both the same size
   if (e.button) return;
   const a = size(b.a), both = a + size(b.b), least = Math.min(LEAST * b.each, both / 2);
   if (again(e, b.a, b.b)) { b.a.size = b.b.size = both / 2; save(true); return; }
@@ -43,7 +49,7 @@ function startBar(e, b) {                             // the line between two do
   }, good => { if (good) save(); else { b.a.size = a; b.b.size = both - a; draw(); } });
   if (d) d.bar = b;
 }
-function startEdge(e, g, side) {                      // the edges and corners of a window
+export function startEdge(e, g, side) {                      // the edges and corners of a window
   const was = oldPlace(g.n), W = stage.clientWidth, H = stage.clientHeight;
   raise(g.n);
   start(e, (dx, dy) => {
@@ -66,13 +72,13 @@ function magnet(r, n, e) {                            // lines a window up with 
   const near = (v, most, list) => Math.max(0, Math.min(most, list.find(l => Math.abs(l - v) < NEAR) ?? v));
   return { ...r, x: near(r.x, W - r.w, xs), y: near(r.y, H - r.h, ys) };
 }
-function startMove(e, g) {                            // a tab, or a whole group by the empty part of its strip
+export function startMove(e, g) {                            // a tab, or a whole group by the empty part of its strip
   if (e.button || e.target.closest(".small")) return;
   const name = e.target.closest(".tab")?.dataset.name, all = shown(g.n);
-  if (again(e, g.n)) { big = g.big ? null : name || openTab(g.n); morph(); return; }      // a double click fills the page
-  if (current !== (current = name || openTab(g.n))) draw();
+  if (again(e, g.n)) { state.big = g.big ? null : name || openTab(g.n); morph(); return; }      // a double click fills the page
+  if (state.current !== (state.current = name || openTab(g.n))) draw();
   if (name) pick(g.n, name); else if (raise(g.n)) save();
-  if (big) return;
+  if (state.big) return;
   const names = name ? [name] : all, open = name || openTab(g.n), was = oldPlace(g.n);
   const moved = g.window && names.length === all.length;      // a whole window goes with the pointer itself. Anything else is shown as an outline
   const says = names.length > 1 ? `${label(open)} and ${names.length - 1} more` : label(open);
@@ -97,12 +103,12 @@ function startMove(e, g) {                            // a tab, or a whole group
     if (to?.snap) { setPlace(g.n, at); save(); } else if (to) { drop(to, names, open); save(); } else if (moved) save(); else float(names, at, open, true);
   });
 }
-function float(names, r, open, dropped) {             // as a window, at a place on the stage
+export function float(names, r, open, dropped) {             // as a window, at a place on the stage
   const W = stage.clientWidth, H = stage.clientHeight, w = Math.min(r.w, W * .5), h = Math.min(r.h, H * .6);
   let { x, y } = r;
   while (groups.some(g => g.window && Math.abs(g.x - x) < 4 && Math.abs(g.y - y) < 4)) { x += 24; y += 24; }       // not right on another window
   take(names); tidy();
-  layout.windows.push(setPlace({ tabs: names, open }, { w, h, x: Math.max(0, Math.min(W - w, x)), y: Math.max(0, Math.min(H - h, y)) }));
+  state.layout.windows.push(setPlace({ tabs: names, open }, { w, h, x: Math.max(0, Math.min(W - w, x)), y: Math.max(0, Math.min(H - h, y)) }));
   save(!dropped);
 }
 // The places to drop on are drawn while something is moved: around the middle of the part under the pointer, and at the sides of the page.
@@ -113,7 +119,7 @@ function target(x, y, from, names) {
   const stays = n => shown(n).find(t => !names.includes(t));      // a view that is still there after the drop. It names its group
   const g = groups.filter(g => !(whole && g.n === from && g.window)).sort((a, b) => b.z - a.z).find(g => x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h);
   const other = g && !(whole && g.n === from), spots = [];
-  if (layout.windows.includes(from) || leaves(layout.docked).some(stays)) {
+  if (state.layout.windows.includes(from) || leaves(state.layout.docked).some(stays)) {
     spots.push({ side: "left", x: 22, y: H / 2, reach: 22 }, { side: "right", x: W - 22, y: H / 2, reach: 22 }, { side: "top", x: W / 2, y: 22, reach: 22 }, { side: "bottom", x: W / 2, y: H - 22, reach: 22 });
     for (const s of spots) s.says = `at the ${s.side} of the page`;
   }
@@ -127,7 +133,7 @@ function target(x, y, from, names) {
   const on = spots.find(s => Math.abs(x - s.x) <= (s.reach || SPOT / 2) && Math.abs(y - s.y) <= (s.reach || SPOT / 2));
   mark(spots, on);
   if (on) return { into: on.into, side: on.side, beside: on.beside, says: on.says };
-  if (whole && layout.windows.includes(from) && (x <= 2 || x >= W - 2)) {
+  if (whole && state.layout.windows.includes(from) && (x <= 2 || x >= W - 2)) {
     const where = (y < H / 4 ? "top " : y > H * 3 / 4 ? "bottom " : "") + (x <= 2 ? "left" : "right");
     return { snap: where, at: part(where), says: where.includes(" ") ? where + " corner of the page" : where + " half of the page" };
   }
@@ -140,9 +146,9 @@ function target(x, y, from, names) {
   return null;
 }
 function outcome(to, names, open) {                   // where the views would be after a drop. It is tried on a copy of the layout
-  const real = layout;
-  layout = structuredClone(real);
-  try { drop(to, names, open); return arrange().groups.find(g => g.n.tabs.includes(names[0])); } finally { layout = real; }
+  const real = state.layout;
+  state.layout = structuredClone(real);
+  try { drop(to, names, open); return arrange().groups.find(g => g.n.tabs.includes(names[0])); } finally { state.layout = real; }
 }
 let marks = "";         // the places to drop on that are drawn now
 function mark(spots, on) {

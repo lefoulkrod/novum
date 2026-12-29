@@ -1,5 +1,14 @@
 // ---- keeping in step with the layout file ----
 
+import { $, el, post, recovery, stage, state } from "./common.js";
+import { drag } from "./drag.js";
+import { draw, morph } from "./draw.js";
+import { arrive, everywhere, homeOf, shown, was } from "./tree.js";
+import { frames, recall, reload, tell } from "./views.js";
+
+export let views = [];         // what /api/views said last
+let version = null;     // of the layout file
+export let first = null;       // the layout that novum starts with
 let release;            // the version of novum that this page is of
 let saves = 0, saving = Promise.resolve();      // how many saves are not done, and the last of them
 
@@ -15,7 +24,8 @@ function understand(l) {                              // take what makes sense, 
   };
   return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
 }
-let style = null, look = null, tokens = "";      // which version of style.css is on, its element, and the tokens it sets. The views get those too
+let style = null, look = null;      // which version of style.css is on, and its element
+export let tokens = "";        // what it sets. The views get those too
 function restyle(now) {
   if (now === style) return;
   style = now;
@@ -27,23 +37,23 @@ function restyle(now) {
     const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
     tokens = [...look?.sheet?.cssRules || []].filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
     stage.querySelectorAll("iframe").forEach(tell);
-    if (layout) draw();
+    if (state.layout) draw();
   };
   if (!look) return done();
   look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
   document.head.append(look);
 }
-function save(smooth) {
+export function save(smooth) {
   if (smooth) morph(); else draw();
   saves++;
-  const mine = JSON.stringify(layout);
+  const mine = JSON.stringify(state.layout);
   // One at a time, because each needs the version that the one before it made.
   saving = saving.then(async () => {
     const r = await post("/api/layout", { layout: JSON.parse(mine), version });
     if (r.ok) version = (await r.json()).version; else version = null;      // the agent changed the file: take that one
   }).catch(() => { version = null; }).finally(() => { saves--; });
 }
-async function refresh() {
+export async function refresh() {
   const began = version;
   let now;
   try { now = await (await fetch("/api/views")).json(); }
@@ -55,16 +65,16 @@ async function refresh() {
     restyle(now.style ?? null);
     first = now.first;
     mode(now.recovery);
-    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: built-in Chat and tools" : lost);
+    $("#status").textContent = now.problem ? "The layout file has a mistake: " + now.problem : down(now) || (now.recovery ? "Recovery mode: built-in Chat and tools" : "");
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
-    if (now.layout && now.version !== version) { layout = understand(now.layout); version = now.version; changed = true; }
-    if (!layout) { layout = understand(first); changed = true; }
+    if (now.layout && now.version !== version) { state.layout = understand(now.layout); version = now.version; changed = true; }
+    if (!state.layout) { state.layout = understand(first); changed = true; }
     if (!now.layout) version = now.version;
-    const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !layout.closed.includes(v.name));
+    const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
     if (fresh.length && now.layout) {
-      for (const v of fresh) if (v.built_in) layout.closed.push(v.name); else { arrive(v.name); front = v.name; }
+      for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
     reload();
@@ -73,48 +83,38 @@ async function refresh() {
 
 addEventListener("recovery", () => { version = null; });       // novum starts again: read the layout anew
 function mode(on) {
-  known = true;
-  if (recovering !== on) { recovering = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
-  document.body.classList.toggle("recovering", recovering);
+  recovery.known = true;
+  if (recovery.on !== on) { recovery.on = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); state.big = null; state.layout = null; version = null; was.clear(); }
+  document.body.classList.toggle("recovering", recovery.on);
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
                                                       // An install that fails is for the agent to repair, so it is shown only for novum's own apps, because without them nobody can tell it
   const wrong = (v, what) => now.problems.some(p => p.in === `apps/${v.app}/${what}`);
-  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => wrong(v, "start") || v.built_in && wrong(v, "install"));
+  const open = state.layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => wrong(v, "start") || v.built_in && wrong(v, "install"));
   return open ? `${open.app} does not run. If you cannot chat, use recovery mode` : "";
 }
 
-let undo = false, undoTimer;
-async function reset() {
+export let undo = false;       // if there is a reset to undo
+let undoTimer;
+export async function reset() {
   await saving;
   const r = await post("/api/layout/reset");
   if (!r.ok) throw Error("reset did not work");
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
-  frames.clear(); big = null; front = null; version = null; layout = null; was.clear(); restyle(null);
+  frames.clear(); state.big = null; state.front = null; version = null; state.layout = null; was.clear(); restyle(null);
 }
 function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
   undo = on; $("#undo").hidden = !on;
   clearTimeout(undoTimer);
   if (on) undoTimer = setTimeout(() => offer(false), 10000);
 }
-async function resetAll() {
+export async function resetAll() {
   try { await reset(); offer(true); } catch { $("#status").textContent = "Reset did not work. Try again."; }
   refresh();
 }
-async function unreset() {
+export async function unreset() {
   try { offer(false); await saving; await post("/api/layout/undo"); version = null; } catch { $("#status").textContent = "Undo did not work. Try again."; }
   refresh();
 }
-also.push(() => layout?.fill && ["back", "Show all windows", () => { delete layout.fill; save(true); }]);       // in the menu of the recovery button
+recovery.also.push(() => state.layout?.fill && ["back", "Show all windows", () => { delete state.layout.fill; save(true); }]);       // in the menu of the recovery button
 $("#undo").onclick = unreset;
-
-new ResizeObserver(() => layout && draw()).observe(stage);
-
-(async () => {
-  await asked;                              // /?recovery, in index.html
-  if (location.search === "?reset") {       // for when a view hangs the page, or a style hides the button: nothing is loaded before this
-    while (!await reset().then(() => true, () => false)) await new Promise(r => setTimeout(r, 1000));
-    history.replaceState(null, "", "/");
-  }
-  while (true) { await refresh(); await new Promise(r => setTimeout(r, 500)); }
-})();
