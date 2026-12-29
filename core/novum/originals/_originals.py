@@ -102,7 +102,7 @@ class Originals:
     def _copied(self) -> dict[str, Any]:
         try:
             value = json.loads(self._record.read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError):
             return {}
         return {k: v for k, v in value.items() if isinstance(v, dict)} if isinstance(value, dict) else {}
 
@@ -127,6 +127,8 @@ def _files(at: Path) -> Files:
 def _hash(file: Path) -> str:
     """Of what is in it, and if it can be run."""
     try:
+        if not file.is_file():      # to read a pipe never ends
+            return "it is not a file"
         return hashlib.sha256(file.read_bytes()).hexdigest() + (" can run" if os.access(file, os.X_OK) else "")
     except OSError:
         return "it cannot be read"

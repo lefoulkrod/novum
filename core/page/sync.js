@@ -72,9 +72,9 @@ async function refresh() {
 }
 
 addEventListener("recovery", () => { version = null; });       // novum starts again: read the layout anew
-function mode(why) {
+function mode(on) {
   known = true;
-  if (recovering !== !!why) { recovering = !!why; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
+  if (recovering !== on) { recovering = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); big = null; layout = null; version = null; was.clear(); }
   document.body.classList.toggle("recovering", recovering);
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.

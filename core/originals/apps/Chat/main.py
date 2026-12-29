@@ -19,8 +19,6 @@ from chat.model import Model
 from chat.plugins import Plugins, Tools
 from chat.programs import Programs
 
-BEGIN = "Novum started in recovery mode by itself. Find out what is wrong, repair it, and tell the user what it was."
-
 
 def make_folder(folder: Path) -> None:
     """A file with that name is moved aside, so that it cannot stop the agent."""
@@ -30,7 +28,7 @@ def make_folder(folder: Path) -> None:
 
 
 def main() -> None:
-    recovery = os.environ.get("NOVUM_RECOVERY")     # "user" if the user started it, or "repair". This file is the original then, and so are the tools
+    recovery = "NOVUM_RECOVERY" in os.environ       # This file is the original then, and so are the tools
     originals = CORE / "originals" / "tools"
     tools = originals if recovery else HOME / "tools"
     folders = [DATA / "chats"] if recovery else [DATA / "chats", APP / "plugins", tools]
@@ -45,13 +43,11 @@ def main() -> None:
     chats = Chats(DATA / "chats", DATA / "steps.jsonl")
     plugins = Plugins(APP / "plugins", RUN / "internal" / "agent", programs)
     model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs)
-    shell = Shell(tools / "shell", CORE / "tools" / "recovery", HOME, DATA / "background", bool(recovery), programs)
+    shell = Shell(tools / "shell", HOME, DATA / "background", programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], RUN / "problems.json", Tools(tools), plugins, chats, model)
     agent = Agent(chats, model, shell, briefing, plugins, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
-    if recovery == "repair" and not chats.ids():
-        agent.wake("Recovery", BEGIN)
     api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model).serve_forever()
 
 

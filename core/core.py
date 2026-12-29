@@ -27,16 +27,16 @@ APPS, TOOLS, ORIGINALS = HOME / "apps", HOME / "tools", CORE / "originals"
 USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
-RECOVERY = INTERNAL / "recovery"     # why it is on, and what is saved there
+RECOVERY = INTERNAL / "recovery"     # if it is on, and what is saved there
 ASKED = 75          # tells start.sh that the core did not stop by itself
 
 
 def make_agent_folder(folder: Path, problems: Problems) -> None:
-    """A file with that name is moved aside, so that it cannot stop novum."""
-    if folder.exists() and not folder.is_dir():
+    """Anything else with that name is moved aside, so that it cannot stop novum. It can be a file, or a link to nothing."""
+    if os.path.lexists(folder) and not folder.is_dir():
         aside = folder.with_name(f"{folder.name}.{int(time.time())}")
         folder.rename(aside)
-        problems.set(str(folder), f"it was a file and must be a folder, so it was moved to {aside}")
+        problems.set(str(folder), f"it was not a folder and must be one, so it was moved to {aside}")
     make_folder(folder)
 
 
@@ -51,8 +51,8 @@ def main() -> None:
     logs = Logs(RUN / "logs")
     problems = Problems(RUN / "problems.json", logs)
     # A moment later, so that whoever asked for it still gets an answer
-    recovery = Recovery(RECOVERY / "why", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
-    normal = recovery.why is None
+    recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
+    normal = not recovery.on
     originals = Originals(ORIGINALS, HOME, HOME / ".originals.json", HOME / "replaced")
     if normal:
         for folder in (APPS, TOOLS):
@@ -62,7 +62,7 @@ def main() -> None:
         path, env = [TOOLS, CORE / "tools"], {}
         apps = Apps(APPS, TOOLS, ORIGINALS / "apps")
     else:       # the originals themselves run, and what they save is kept apart. Nothing in the agent's home is loaded or changed
-        path, env = [CORE / "tools", ORIGINALS / "tools"], {"NOVUM_RECOVERY": "user" if recovery.by_user else "repair"}
+        path, env = [CORE / "tools", ORIGINALS / "tools"], {"NOVUM_RECOVERY": "1"}
         apps = Apps(ORIGINALS / "apps", ORIGINALS / "tools", ORIGINALS / "apps", RECOVERY / recovery.id)
     for folder in [SHARED] if normal else [SHARED, RECOVERY / recovery.id]:
         make_folder(folder)

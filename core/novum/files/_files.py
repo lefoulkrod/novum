@@ -21,7 +21,7 @@ def make_folder(folder: Path) -> None:
 
 def write_json(file: Path, value: Any) -> None:
     new = file.with_name(f".{file.name}.{time.time_ns()}")      # so that nobody reads half a file
-    new.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n")
+    new.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", errors="backslashreplace")      # the name of a file can have bytes that are no text
     hand_over(new)
     new.replace(file)
 

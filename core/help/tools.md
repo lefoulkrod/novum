@@ -23,7 +23,7 @@ These came with novum. Those in /home/agent/tools are yours to change, and `orig
 | | |
 |---|---|
 | `look FILE` | Shows you a picture |
-| `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If yours stops working, novum starts in recovery mode, where the original runs |
+| `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If yours stops working, ask the user to start recovery mode, where the original runs |
 | `model-ollama`, `model-anthropic` | Ask a model. The loop that runs you uses them too. See models.md |
 
 These are in /core/tools, and cannot be changed:
@@ -32,4 +32,4 @@ These are in /core/tools, and cannot be changed:
 |---|---|
 | `keys` | Lists the keys you can use, as fake tokens. `keys NAME` prints one, such as in `curl -H "Authorization: Bearer $(keys github)"` |
 | `original` | Lists what came with novum and what you changed, and puts originals back |
-| `recovery on` or `off` | Starts novum with only the originals, or with everything again |
+| `recovery off` | Ends recovery mode, so that novum runs with everything again |

@@ -1,19 +1,16 @@
 // The chats, for a view of Chat: <script src="/novum.js"></script><script src="/apps/Chat/chats.js"></script>. It uses only novum.js and the API of Chat.
 const chats = (() => {
   const OPEN = "Chat/open";                           // what the views share: the chat the user has open. "" is a new one
-  let begun;                                          // what is open before the user opened any: the chat that novum began in recovery mode, or a new one
-  const open = () => { const id = novum.shared(OPEN); return id === null ? begun : id; };      // undefined is not known yet
+  const open = () => { const id = novum.shared(OPEN); return id === null ? "" : id; };      // undefined is not known yet
   const call = (path, value) => novum.api("chats" + path, value);
-  const all = async () => { const list = await call(""); begun ??= list.some(c => c.id === "Recovery") ? "Recovery" : ""; return list; };
   const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
   const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
   const looks = [], again = () => looks.forEach(look => look());
   const follow = (read, use) => { const look = novum.follow(read, use); looks.push(look); return look; };
   const api = {
     list: use => follow(async () =>                   // calls use([{id, title, running, open, side}, ...]) now, and at each change
-      (await all()).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
+      (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
     follow: (use, other) => follow(async () => {      // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
-      if (begun === undefined) await all();
       const id = other ? other() : open();            // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
       return id ? { id, ...await call("/" + id) } : id === "" ? none : undefined;
     }, use),
