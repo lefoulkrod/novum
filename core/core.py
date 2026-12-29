@@ -48,7 +48,7 @@ def release() -> str:
 
 def main() -> None:
     INTERNAL.mkdir(parents=True, exist_ok=True)
-    logs = Logs(RUN / "logs")
+    logs = Logs(RUN / "logs", INTERNAL / "pipes")
     problems = Problems(RUN / "problems.json", logs)
     # A moment later, so that whoever asked for it still gets an answer
     recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
@@ -74,7 +74,7 @@ def main() -> None:
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
     layout = Layout(place / "layout.json", place / "style.css", CORE / "layout.json", apps)
-    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, recovery)
+    site = Site(CORE, release(), apps, installs, runner, layout, programs, problems, logs, recovery)
 
     def look() -> None:
         logs.cut()

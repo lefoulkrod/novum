@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from novum.files import make_folder, tail
+from novum.files import make_folder
 from novum.logs import Logs
 from novum.problems import Problems
 from novum.programs import Programs
@@ -41,6 +41,7 @@ class Runner:
             for name in [n for n in running if n not in found]:
                 self._end(running.pop(name))
                 self._problems.set(f"apps/{name}/start", None)
+                self._problems.forget(name)
             for name, app in found.items():
                 try:
                     self._look_after(app, running.setdefault(name, {"proc": None, "version": None, "fails": 0, "done": False}))
@@ -72,7 +73,6 @@ class Runner:
             if 0 <= now - changed < 2:      # it may still be being written
                 return
             self._end(s)
-            log.unlink(missing_ok=True)
             self._problems.set(key, None)
             s.update(proc=None, version=(changed, installed), fails=0, done=False)
         elif s["proc"]:
@@ -88,12 +88,14 @@ class Runner:
             s["fails"] += code != 0
             s["done"] = code == 0 or s["fails"] == TRIES
             stopped = ", so it is not started again until it changes, or after `touch`" if s["done"] else ""
-            self._problems.set(key, f"failed {s['fails']} times{stopped}. The last exit code is {code}: {tail(log)}" if code else None)
+            self._problems.set(key, f"failed {s['fails']} times{stopped}. The last exit code is {code}: {s['printed'].end()}" if code else None)
         if not s["done"]:
             s["done"] = True                # if it cannot even be started, trying again does not help
             self.socket(name).unlink(missing_ok=True)
             make_folder(app.data)
-            with log.open("ab") as f:
-                s["proc"] = self._programs.start([script], script.parent, f, f, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)), NOVUM_DATA=str(app.data))
+            self._problems.forget(name)
+            to, s["printed"] = self._logs.begin(log)
+            with to:
+                s["proc"] = self._programs.start([script], script.parent, to, to, NOVUM_APP=name, NOVUM_SOCKET=str(self.socket(name)), NOVUM_DATA=str(app.data))
             s.update(began=now, done=False)
             (self._run / f"{name}.pid").write_text(self._programs.note(s["proc"]))

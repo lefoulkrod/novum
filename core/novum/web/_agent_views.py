@@ -81,7 +81,7 @@ class AgentViews(Page):
         readers = [threading.Thread(target=pass_on, args=a, daemon=True) for a in ((out, "out"), (err, "err"))]
         try:
             with to_out, to_err:        # the program has its own then, and they end when it does
-                proc = self.site.programs.start([program, *args], app.folder, to_out, to_err, PYTHONUNBUFFERED="1", NOVUM_DATA=str(app.data))
+                proc = self.site.programs.start([program, *args], app.folder, to_out, to_err, PYTHONUNBUFFERED="1", NOVUM_APP=app.name, NOVUM_DATA=str(app.data))
         except OSError as e:
             out.close()
             err.close()

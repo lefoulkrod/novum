@@ -24,7 +24,3 @@ def write_json(file: Path, value: Any) -> None:
     new.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", errors="backslashreplace")      # the name of a file can have bytes that are no text
     hand_over(new)
     new.replace(file)
-
-
-def tail(path: Path, n: int = 800) -> str:
-    return path.read_text(errors="replace")[-n:].strip() if path.exists() else ""

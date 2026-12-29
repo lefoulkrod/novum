@@ -5,6 +5,7 @@ import secrets
 from pathlib import Path
 from typing import Any
 
+from chat.problems import Problems
 from chat.programs import Programs
 
 TOOLS = "model-*"   # what a model tool is called. /core/help/models.md says what it does
@@ -19,12 +20,12 @@ class Model:
     """What answers in every chat: one model of one model tool. A file says which, as {"tool": "model-ollama", "model": "name"}. The picker
     writes it, and the agent can too. It is read before each step."""
 
-    def __init__(self, setting: Path, first: tuple[str, str], tools: Path, originals: Path, programs: Programs) -> None:
+    def __init__(self, setting: Path, first: tuple[str, str], tools: Path, originals: Path, programs: Programs,
+                 problems: Problems) -> None:
         """first is the tool and the model when there is no setting. tools is the folder with the tools. originals has those that novum came with,
         for when the agent breaks one."""
-        self._setting, self._first, self._tools, self._originals, self._programs = setting, first, tools, originals, programs
+        self._setting, self._first, self._tools, self._originals, self._programs, self._problems = setting, first, tools, originals, programs, problems
         self._limits: dict[tuple[str, str], int] = {}
-        self.problems: dict[str, str] = {}      # what is wrong with the setting, or with a tool that the agent made or changed
 
     def tools(self) -> list[str]:
         """Every model tool there is."""
@@ -41,9 +42,9 @@ class Model:
         except FileNotFoundError:
             tool, model = self._first
         except (OSError, ValueError, LookupError, TypeError) as e:
-            self.problems[key] = f"it cannot be used, so {' '.join(self._first)} answers. {type(e).__name__}: {e}"
+            self._problems.set(key, f"it cannot be used, so {' '.join(self._first)} answers. {type(e).__name__}: {e}")
             return self._first
-        self.problems.pop(key, None)
+        self._problems.set(key, None)
         return tool, model
 
     def pick(self, tool: str, model: str) -> None:
@@ -73,12 +74,12 @@ class Model:
         if not self._is_original(tool, program):
             try:
                 reply = self._reply(program, model, given)
-                self.problems.pop(key, None)
+                self._problems.set(key, None)
                 return reply
             except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with an original, the agent can still work and repair its own
                 tool, model = (tool, model) if (self._originals / tool).exists() else self._first
                 program = self._originals / tool
-                self.problems[key] = f"it did not work, so {program} {model} was used. {e}"
+                self._problems.set(key, f"it did not work, so {program} {model} was used. {e}")
         return self._reply(program, model, given)
 
     def _find(self, tool: str) -> Path:

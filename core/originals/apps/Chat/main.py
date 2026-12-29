@@ -17,6 +17,7 @@ from chat.api import api_server
 from chat.chats import Chats
 from chat.model import Model
 from chat.plugins import Plugins, Tools
+from chat.problems import Problems
 from chat.programs import Programs
 
 
@@ -38,17 +39,19 @@ def main() -> None:
             make_folder(folder)
 
     make_folders()
-    # Not what is only for this program. Without it, a copy that the agent tries leaves the chats of this one alone.
+    # Not what is only for this program and its plugins. Without it, a copy that the agent tries leaves the chats of this one alone.
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")})
-    chats = Chats(DATA / "chats", DATA / "steps.jsonl")
-    plugins = Plugins(APP / "plugins", RUN / "internal" / "agent", programs)
-    model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs)
+    own = {k: v for k, v in os.environ.items() if k == "NOVUM_APP"}      # what these log is of this app
+    problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
+    chats = Chats(DATA / "chats", DATA / "steps.jsonl", problems)
+    plugins = Plugins(APP / "plugins", RUN / "internal" / "agent", programs, own, problems)
+    model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, originals, programs, problems)
     shell = Shell(tools / "shell", HOME, DATA / "background", programs)
-    briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], RUN / "problems.json", Tools(tools), plugins, chats, model)
-    agent = Agent(chats, model, shell, briefing, plugins, make_folders)
+    briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], Tools(tools), plugins, problems)
+    agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
-    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model).serve_forever()
+    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, problems).serve_forever()
 
 
 if __name__ == "__main__":

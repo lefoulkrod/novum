@@ -19,14 +19,14 @@ class Recovery:
         self.id = str(int(file.stat().st_mtime)) if self.on else ""     # another one each time it starts
         if self.on:
             wrong = file.read_text().strip()
-            problems.set("novum", HOW.format(home=home, wrong=f"This was wrong when it started:\n{wrong}" if wrong else "Novum knew of no problem when it started."))
+            problems.set("novum", HOW.format(home=home, wrong=f"This was wrong when it started:\n{wrong}" if wrong else "Novum knew of no problem when it started."), most=None)
 
     def enter(self) -> bool:
         """Starts novum again in recovery mode, unless it is on. What was wrong until now is kept, because it cannot be seen from there."""
         change = not self.on
         if change:
             self._file.parent.mkdir(parents=True, exist_ok=True)
-            self._file.write_text("\n".join(f"Problem in {what}: {wrong}" for what, wrong in self._problems.all().items()), errors="backslashreplace")
+            self._file.write_text("\n".join(f"Problem in {p['in']}: {p['problem']}" for p in self._problems.all()), errors="backslashreplace")
             self._logs.say("recovery mode is turned on")
             self._restart()
         return change

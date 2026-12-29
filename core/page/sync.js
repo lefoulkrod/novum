@@ -79,7 +79,8 @@ function mode(on) {
 }
 function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
                                                       // An install that fails is for the agent to repair, so it is shown only for novum's own apps, because without them nobody can tell it
-  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => now.problems[`apps/${v.app}/start`] || v.own && now.problems[`apps/${v.app}/install`]);
+  const wrong = (v, what) => now.problems.some(p => p.in === `apps/${v.app}/${what}`);
+  const open = layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => wrong(v, "start") || v.own && wrong(v, "install"));
   return open ? `${open.app} does not run. If you cannot chat, use recovery mode` : "";
 }
 

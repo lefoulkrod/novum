@@ -232,11 +232,17 @@ def until(test, wait=20):
 
 def problems():
     """What is wrong now, as the core writes it down."""
-    return json.loads(inside("cat /run/novum/problems.json"))
+    return by_place(json.loads(inside("cat /run/novum/problems.json")))
+
+
+def by_place(found):
+    """What each thing has wrong. Chat says itself what it is that is wrong, such as plugins/x/before."""
+    return dict(p["problem"].split(": ", 1) if p["in"] == "apps/Chat" else (p["in"], p["problem"]) for p in found)
 
 
 def chat(cid):
-    return json.loads(web(f"/apps/Chat/api/chats/{cid}")[1])
+    found = json.loads(web(f"/apps/Chat/api/chats/{cid}")[1])
+    return {**found, "problems": by_place(found["problems"])}
 
 
 def say(cid, *commands):
@@ -391,6 +397,28 @@ def test_edit():
     check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
 
 
+def test_log():
+    """The command log, of an app, one of its programs and the agent."""
+    inside(r"""mkdir -p /home/agent/apps/Told/views; cd /home/agent/apps/Told; echo hi > views/main.html
+printf '#!/bin/sh\nlog from a view\nlog --problem of a view\n' > say; printf '#!/bin/sh\necho begun\nlog all is well; log --problem the key was rejected > first; log --problem the key was rejected > again; log --problem "no\nroom" > second; exec sleep 7777\n' > start; chmod +x say start""")
+    until(lambda: inside("cat /home/agent/apps/Told/second").strip().isdigit())
+    first, again, second = inside("cd /home/agent/apps/Told; cat first again second").split()
+    mine = lambda: [(str(p["id"]), p["problem"]) for p in json.loads(inside("cat /run/novum/problems.json")) if p["in"] == "apps/Told"]     # noqa: E731
+    check("an app reports a problem, which keeps its id while it is open", first == again != second and mine() == [(first, "the key was rejected"), (second, "no\nroom")], (first, again, second, mine()))
+    check("it is in the log of the app, with what it logs and prints", log("Told") == f"[starting]\nbegun\nall is well\nPROBLEM {first} in apps/Told: the key was rejected\nPROBLEM {second} in apps/Told: no\n    room\n", log("Told"))
+    say("told", f"log --fixed {second}; log --fixed {second}; log", "log by hand; log --problem hands; tail -n 1 /run/novum/logs/agent.log")
+    o = outputs("told")
+    check("the agent is told, and can close it", any(f"Problem {first} in apps/Told: the key was rejected" in r[-1]["content"] for r in requests("told")) and mine() == [(first, "the key was rejected")], (o, mine()))
+    check("the command says what is wrong with how it is used", f"There is no open problem {second}." in o[0] and "Use: log TEXT" in o[0], o[0])
+    check("what the agent logs itself is in agent.log", " by hand\n" in inside("cat /run/novum/logs/agent.log") and problems().get("agent") == "hands", (o[1], problems()))
+    inside(f"/core/tools/log --fixed {o[1].split()[0]}")
+    ran = web("/apps/Told/say", [], port=VIEWS)[1]
+    check("a program that a view runs is of its app", "from a view" in log("Told") and mine()[-1][1] == "of a view", (ran, mine()))
+    inside("cd /home/agent/apps/Told; printf '#!/bin/sh\necho once more; exec sleep 7777\n' > start")
+    check("what it reported is cleared when it starts again, and its log goes on", until(lambda: not mine() and log("Told").endswith("[starting]\nonce more\n")) and "begun" in log("Told"), (mine(), log("Told")))
+    inside("rm -r /home/agent/apps/Told")
+
+
 def test_start():
     inside('''mkdir -p /home/agent/apps/s /home/agent/apps/once; cd /home/agent/apps
 printf '#!/bin/sh\\nexec sleep 1111\\n' > s/start; printf '#!/bin/sh\\necho x >> /tmp/once\\n' > once/start; chmod +x s/start once/start''')
@@ -476,9 +504,13 @@ def receive(s, end):
 
 
 def novum_log(what):
-    """The lines of novum.log about a problem, without the time. A line that goes on is one."""
-    lines = re.split(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", inside("cat /run/novum/logs/novum.log"), flags=re.M)
-    return [line.strip() for line in lines if re.match(rf"problem( gone)?: {re.escape(what)}(:|$)", line.strip())]
+    """The first line of each problem in novum.log that is about this, and when it was fixed."""
+    return [line for line in log("novum").splitlines() if re.match(rf"(PROBLEM|FIXED) \d+ in {re.escape(what)}(:|$)", line)]
+
+
+def log(name):
+    """A log without the times. A line that has none stays as it is, with a mark."""
+    return "".join(line[20:] if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line) else f"NO TIME: {line}" for line in inside(f"cat '/run/novum/logs/{name}.log'").splitlines(True))
 
 
 def test_logs():
@@ -491,14 +523,15 @@ chmod +x Logs/* Logs-install/* novum/*''')
     subprocess.run(["docker", "exec", "-i", "-u", "agent", NAME, "sh", "-c", f"cat > /home/agent/apps/{long}/start; chmod +x /home/agent/apps/{long}/start"], input=APP, text=True, check=True)
     check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start"))), novum_log("apps/Logs/start"))
     inside("cd /home/agent/apps/Logs; echo x > secret; touch start")
-    check("and when it was repaired", until(lambda: novum_log("apps/Logs/start")[-1] == "problem gone: apps/Logs/start" and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
-    logs = until(lambda: "needs of the app" in (found := inside("cd /run/novum/logs; head -n 1 Logs-install*.log")) and "I am Logs-install" in found)
+    check("and when it was repaired", until(lambda: re.fullmatch(r"FIXED \d+ in apps/Logs/start", novum_log("apps/Logs/start")[-1]) and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
+    logs = until(lambda: "needs of the app" in (found := inside("cd /run/novum/logs; head -n 2 Logs-install*.log")) and "I am Logs-install" in found)
     check("no two share a log, whatever they are called", logs, inside("cd /run/novum/logs; head -n 1 *"))
     check("an app with a long name has an API too", until(lambda: call(f"{long}/api/x")[0] == 201), problems())
-    log = until(lambda: "more" in (text := inside("cat /run/novum/logs/novum_.log")) and text)
-    check("a long log keeps its newest half, and goes on", log and 400_000 < len(log) < 600_000 and log.endswith("\n299999\n300000\nthe end\nmore\n") and "\0" not in log, (log or "")[-100:])
+    until(lambda: "more" in log("novum_"))
+    said, size = log("novum_"), int(inside("wc -c < /run/novum/logs/novum_.log"))
+    check("a long log keeps its newest half, and goes on", 400_000 < size < 1_000_000 and said.endswith("\n299999\n300000\nthe end\nmore\n") and "\0" not in said and "NO TIME" not in said, (size, said[-100:]))
     inside("yes 'not the newest' | head -c 1100000 | sudo tee -a /run/novum/logs/novum.log > /dev/null; mkdir /home/agent/apps/hollow")
-    check("so does the log of novum itself", until(lambda: "problem: apps/hollow: it needs" in (text := inside("cat /run/novum/logs/novum.log")) and len(text) < 600_000), len(inside("cat /run/novum/logs/novum.log")))
+    check("so does the log of novum itself", until(lambda: " in apps/hollow: it needs" in (text := inside("cat /run/novum/logs/novum.log")) and len(text) < 600_000), len(inside("cat /run/novum/logs/novum.log")))
     check("novum keeps only these in its folder", inside("ls /run/novum").split() == ["internal", "logs", "problems.json"], inside("ls /run/novum"))
     inside(f"cd /home/agent; rm -r apps/Logs apps/novum apps/Logs-install apps/{long} apps/hollow")
 
@@ -798,8 +831,8 @@ def test_user():
     web("/api/layout", {"layout": page["layout"], "version": page["version"]})
     inside("""mkdir -p /home/agent/apps/Root/views; cd /home/agent/apps/Root; echo hi > views/main.html; printf '#!/bin/sh\\nid -un; echo oops >> /dev/stderr; [ -w $NOVUM_DATA ] && echo can save\\n' > who; cp who start
 printf '#!/bin/sh\\nid -un; sudo sh -c "id -un; echo hi > /etc/installed; echo \\\\$HOME"\\n' > install; chmod +x who start install""")
-    check("the programs of an app run as the user agent", until(lambda: inside("cat /run/novum/logs/Root.log") == "agent\noops\ncan save\n"), inside("cat /run/novum/logs/Root.log"))
-    check("an install does too, and can use sudo", inside("cat /etc/installed /run/novum/logs/Root-install.log").startswith("hi\nagent\nroot\n/root\n"), inside("cat /run/novum/logs/Root-install.log"))
+    check("the programs of an app run as the user agent", until(lambda: log("Root") == "[starting]\nagent\noops\ncan save\n"), log("Root"))
+    check("an install does too, and can use sudo", (inside("cat /etc/installed"), log("Root-install")) == ("hi\n", "[starting]\nagent\nroot\n/root\n[exit code 0]\n"), log("Root-install"))
     web("/apps/Root/data/saved.json", {"a": 1}, port=VIEWS)
     lines = run("/apps/Root/who", [])[1]
     check("so does what a view runs", {"out": "agent\n"} in lines and {"err": "oops\n"} in lines and {"out": "can save\n"} in lines, lines)
@@ -1033,6 +1066,7 @@ def test_recovery():
     check("a shell that does nothing does not start it", "exit code 1" in outputs("fix")[1] and recovering() is False, outputs("fix"))
     inside("echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py; touch /home/agent/apps/Chat/start")
     check("nor does a Chat that does not run", until(lambda: "failed 3 times" in problems().get("apps/Chat/start", "")) and recovering() is False, problems())
+    inside("for i in 1 2 3 11; do NOVUM_APP=Mine /core/tools/log --problem \"it is broken $i\" $(printf 'x%.0s' $(seq 1500)); done; NOVUM_APP=Chat /core/tools/log what Chat said last")
     before = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("other websites cannot start it", web("/api/recovery", {"on": True}, "text/plain")[0] == 400)
     web("/api/recovery", {"on": True})
@@ -1044,12 +1078,13 @@ def test_recovery():
     say("rescue", "id -un; look x; echo $PATH; ls /home/agent/apps; tail -n 1 /home/agent/apps/Chat/data/chats/fix.jsonl")
     o = outputs("rescue")
     last = requests("rescue")[-1][-1]["content"]
-    check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "/home/agent/apps", "original restore", "Repair nothing until the user asks", "recovery off")), last)
+    check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "Problem in apps/Mine: it is broken 11", "x" * 1500, "/home/agent/apps", "original restore", "Repair nothing until the user asks", "recovery off")), last)
     check("the shell works there as the same user, with only the original tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and '"done"' in o[0], o)
     pick("model-ollama", "blind")
     pick("model-ollama", "fake")
     after = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
+    check("what the agent's Chat logged is still there", "what Chat said last" in log("Chat"), log("Chat")[-2000:])
     say("rescue", "rm /home/agent/.profile; original restore Chat", "recovery off")
     check("the agent can repair it and leave", until(lambda: recovering() is False and web("/apps/Chat/api/chats")[0] == 200, 40), recovering())
     say("fix", "look x")
@@ -1076,8 +1111,8 @@ def test_stopping():
     for n in range(1, 5):
         inside("sudo pkill -9 -f core/core.py")
         check(f"novum starts again when it stops, time {n}", back() and recovering() is False, recovering())
-    said = inside("cat /run/novum/logs/novum.log")
-    check("the log says so", said.count("novum stopped with exit code 137, starting it again") == 4 and "recovery" not in said, said[-3000:])
+    said = log("novum")
+    check("the log says so, with the time on every line", "NO TIME" not in said and said.count("novum stopped with exit code 137, starting it again") == 4 and "recovery" not in said, said[-3000:])
     inside("cd; mv tools gone; ln -s /nowhere tools; mkdir $'apps/\\xff'; rm layout.json; mkfifo layout.json; head -c 200000 /dev/zero | tr '\\0' '[' > .originals.json; sudo pkill -9 -f core/core.py")
     time.sleep(1)
     check("nothing in the agent's home keeps it from starting", until(lambda: "it is not a file" in web("/api/views")[1]) and "it was not a folder" in problems().get("/home/agent/tools", ""), problems())
@@ -1212,7 +1247,7 @@ def test_no_leak():
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
-    "together": [(test_install, test_logs, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
+    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_status, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
     "keys": [(test_proxy, test_help), (test_sign_in,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_proxy)],

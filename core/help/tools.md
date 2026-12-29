@@ -31,5 +31,6 @@ These are in /core/tools, and cannot be changed:
 | | |
 |---|---|
 | `keys` | Lists the keys you can use, as fake tokens. `keys NAME` prints one, such as in `curl -H "Authorization: Bearer $(keys github)"` |
+| `log` | `log TEXT` writes in the log, `log --problem TEXT` reports a problem and prints its id, and `log --fixed ID` says that it is gone. See apps.md |
 | `original` | Lists what came with novum and what you changed, and puts the built-in version back |
 | `recovery off` | Ends recovery mode, so that novum runs with everything again |
