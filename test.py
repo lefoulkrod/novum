@@ -702,7 +702,9 @@ def test_layout():
     check("one that cannot be used is reported", all(inside(f"cat > /home/agent/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
     inside("echo 'body { color: red }' > /home/agent/style.css")
     parts = re.findall(r'(?:src|href)="(/[^"]+)"', web("/")[1])
-    check("every file of the page is there, and nothing else of the core", "/page/sync.js" in parts and all(web(p)[0] == 200 for p in parts) and web("/page/../core.py")[0] == web("/page/")[0] == 404, parts)
+    for part in parts:        # the modules that each file names are found on the way
+        parts += [p for p in (f"/windows/{name}" for name in re.findall(r'^import .* from "\./([^"]+)"', web(part)[1], re.M)) if p not in parts]
+    check("every file of the page is there, and nothing else of the core", "/windows/sync.js" in parts and all(web(p)[0] == 200 for p in parts) and web("/windows/../core.py")[0] == web("/windows/")[0] == 404, parts)
     check("the page gets the agent's style", now()["style"] and "red" in web("/style.css")[1])
     check("a broken layout file is reported", now()["layout"] is None and "cannot be read" in now()["problem"], now())
     until(lambda: "/home/agent/layout.json" in problems())

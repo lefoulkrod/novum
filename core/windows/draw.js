@@ -1,6 +1,18 @@
 // ---- drawing. The iframes never move in the page, only on it, because moving one would load it again ----
 
-function arrange() {                                  // the tree as rectangles on the stage
+import { $, el, icon, stage, state } from "./common.js";
+import { drag, startBar, startEdge, startMove } from "./drag.js";
+import { pulse } from "./launcher.js";
+import { choose, chooseBar } from "./menus.js";
+import { first, save } from "./sync.js";
+import { LEAST, everywhere, fold, label, leaves, openTab, raise, ready, remember, shown, size, take, tidy } from "./tree.js";
+import { frameFor, frames } from "./views.js";
+
+export let GAP = 8;            // --gap in the style
+export let groups = [];        // what is drawn: the windows and docked parts
+export let small = false;      // if this is a phone
+
+export function arrange() {                                  // the tree as rectangles on the stage
   const W = stage.clientWidth, H = stage.clientHeight, bars = [];
   let groups = [];
   const place = (n, x, y, w, h) => {
@@ -15,20 +27,20 @@ function arrange() {                                  // the tree as rectangles 
       at += GAP;
     });
   };
-  if (layout.fill && ready(layout.fill)) {      // one view is the whole page
-    groups.push({ n: { tabs: [layout.fill], open: layout.fill }, x: 0, y: 0, w: W, h: H, z: 1, whole: true });
+  if (state.layout.fill && ready(state.layout.fill)) {      // one view is the whole page
+    groups.push({ n: { tabs: [state.layout.fill], open: state.layout.fill }, x: 0, y: 0, w: W, h: H, z: 1, whole: true });
   } else if (small) {   // a phone: everything is a tab
     const names = everywhere().flatMap(shown);
-    if (names.length) groups.push({ n: { tabs: names, open: names.includes(front) ? front : names.find(t => leaves(first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
+    if (names.length) groups.push({ n: { tabs: names, open: names.includes(state.front) ? state.front : names.find(t => leaves(first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
   } else {
-    if (layout.docked && shown(layout.docked).length) place(layout.docked, 0, 0, W, H);
-    const last = layout.windows.findLast(n => shown(n).length && !n.minimized);
-    layout.windows.forEach((n, i) => {
+    if (state.layout.docked && shown(state.layout.docked).length) place(state.layout.docked, 0, 0, W, H);
+    const last = state.layout.windows.findLast(n => shown(n).length && !n.minimized);
+    state.layout.windows.forEach((n, i) => {
       if (!shown(n).length || n.minimized) return;
       const w = Math.min(W, Math.max(160, (n.width ?? 45) / 100 * W)), h = Math.min(H, Math.max(LEAST, (n.height ?? 55) / 100 * H));
       groups.push({ n, w, h, x: Math.max(0, Math.min(W - w, (n.left ?? 25) / 100 * W)), y: Math.max(0, Math.min(H - h, (n.top ?? 20) / 100 * H)), z: 10 + 3 * i, window: true, front: n === last });
     });
-    const only = big && groups.find(g => shown(g.n).includes(big));
+    const only = state.big && groups.find(g => shown(g.n).includes(state.big));
     if (only) { groups = [Object.assign(only, { x: 0, y: 0, w: W, h: H, big: true })]; bars.length = 0; }
   }
   return { groups, bars };
@@ -36,16 +48,16 @@ function arrange() {                                  // the tree as rectangles 
 const order = document.head.appendChild(document.createElement("style"));
 let lifted = new Set(), before = new Map();
 const ids = new Map(), id = name => ids.get(name) ?? ids.set(name, ids.size).size - 1;      // a number for each view, for a name that a style can hold
-function draw() {
-  if (!layout) return;
+export function draw() {
+  if (!state.layout) return;
   const focus = document.activeElement?.dataset?.key;
-  document.body.classList.toggle("whole", !!(layout.fill && ready(layout.fill)));
+  document.body.classList.toggle("whole", !!(state.layout.fill && ready(state.layout.fill)));
   small = stage.clientWidth < 640;
   const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap"));
   GAP = gap >= 0 ? gap : 8;
   const all = arrange();
   groups = all.groups;
-  if (!groups.some(g => g.big)) big = null;
+  if (!groups.some(g => g.big)) state.big = null;
 
   stage.querySelectorAll(".group, .bar, .edge").forEach(e => e.remove());
   for (const b of all.bars) {
@@ -62,8 +74,8 @@ function draw() {
     if (g.window && !g.big) stage.append(...drawEdges(g));
   }
   $("#empty").hidden = groups.length > 0;
-  $("#shelf").replaceChildren(...layout.windows.filter(n => n.minimized && shown(n).length && !small).map(n => {      // the minimized windows
-    const name = openTab(n), b = el("button", "", { innerHTML: icon("float"), title: `Show ${label(name)} again`, onclick: () => { current = name; fold(n, false); } });
+  $("#shelf").replaceChildren(...state.layout.windows.filter(n => n.minimized && shown(n).length && !small).map(n => {      // the minimized windows
+    const name = openTab(n), b = el("button", "", { innerHTML: icon("float"), title: `Show ${label(name)} again`, onclick: () => { state.current = name; fold(n, false); } });
     b.append(el("span", "", { textContent: shown(n).length > 1 ? `${label(name)} +${shown(n).length - 1}` : label(name) }));
     b.style.viewTransitionName = "group-" + id(name);       // morph shrinks the window into it
     return b;
@@ -90,18 +102,18 @@ function draw() {
   if (focus) stage.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
 }
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-function morph() {                                    // draw, and let the browser slide what moved to its new place
+export function morph() {                                    // draw, and let the browser slide what moved to its new place
   if (!document.startViewTransition || calm.matches || drag || document.hidden) return draw();
   let drawn = false;
   document.startViewTransition(() => { drawn = true; draw(); }).ready.catch(() => {});      // it is skipped when the next one starts
   setTimeout(() => drawn || draw(), 300);             // a page that is not being painted would wait for this
 }
-function put(e, r, z) {
+export function put(e, r, z) {
   Object.assign(e.style, { left: r.x + "px", top: r.y + "px", width: Math.max(0, r.w) + "px", height: Math.max(0, r.h) + "px", zIndex: z });
   return e;
 }
 function drawGroup(g) {
-  const box = el("div", "group" + (g.window ? " window" : "") + (g.front ? " front" : "") + (shown(g.n).includes(current) ? " active" : "") + (shown(g.n).includes(pulse) ? " found" : "")), strip = el("div", "strip"), tabs = el("div", "tabs");
+  const box = el("div", "group" + (g.window ? " window" : "") + (g.front ? " front" : "") + (shown(g.n).includes(state.current) ? " active" : "") + (shown(g.n).includes(pulse) ? " found" : "")), strip = el("div", "strip"), tabs = el("div", "tabs");
   const button = (name, label, act) => el("button", "small", { innerHTML: icon(name), title: label, ariaLabel: label, onclick: act });
   const all = shown(g.n), on = openTab(g.n);
   tabs.role = "tablist";
@@ -125,7 +137,7 @@ function drawGroup(g) {
     const more = button("more", "Move or close " + label(on), () => { const r = more.getBoundingClientRect(); choose(r.left, r.bottom + 4, g.n, on, more); });
     more.ariaHasPopup = "menu";
     if (g.window && !g.big) strip.append(button("minimize", "Minimize", () => fold(g.n, true)));
-    strip.append(more, button(g.big ? "back" : "fill", g.big ? "Back to its place" : "Fill the page", () => { big = g.big ? null : on; morph(); }));
+    strip.append(more, button(g.big ? "back" : "fill", g.big ? "Back to its place" : "Fill the page", () => { state.big = g.big ? null : on; morph(); }));
     strip.onpointerdown = e => startMove(e, g);
     strip.oncontextmenu = e => { e.preventDefault(); choose(e.clientX, e.clientY, g.n, e.target.closest(".tab")?.dataset.name); };      // a tab, or all of them by the empty part
   }
@@ -142,14 +154,14 @@ function drawEdges(g) {                               // over the view, and a li
       w: side === "top" || side === "bottom" ? w + 2 * OUT : t, h: side === "left" || side === "right" ? h + 2 * OUT : t }, g.z + 2);
   });
 }
-function pick(n, name) {
-  current = name;
-  if (small) { front = name; draw(); return; }
-  if (big) big = name;
+export function pick(n, name) {
+  state.current = name;
+  if (small) { state.front = name; draw(); return; }
+  if (state.big) state.big = name;
   if (openTab(n) === name && !raise(n)) return;
   n.open = name; raise(n); save();
 }
-function close(...names) {
+export function close(...names) {
   for (const name of names) { remember(name); take([name]); tidy(); }
-  layout.closed.push(...names); save(true);
+  state.layout.closed.push(...names); save(true);
 }

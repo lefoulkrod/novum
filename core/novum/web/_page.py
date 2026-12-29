@@ -92,8 +92,8 @@ class Page(BaseHTTPRequestHandler):
             self.send((site.folder / "index.html").read_bytes(), "text/html; charset=utf-8")
         elif path in ("/novum.js", "/novum.css"):
             self.send_file(site.folder, path[1:])
-        elif path.startswith("/page/"):
-            self.send_file(site.folder / "page", path.removeprefix("/page/"))
+        elif path.startswith("/windows/"):
+            self.send_file(site.folder / "windows", path.removeprefix("/windows/"))
         elif path == "/style.css":
             self.send_file(site.layout.style.parent, site.layout.style.name)
         elif path == "/api/views":

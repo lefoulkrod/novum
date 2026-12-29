@@ -5,9 +5,9 @@
 <title>novum</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/novum.css">
-<link rel="stylesheet" href="/page/page.css">
+<link rel="stylesheet" href="/windows/windows.css">
 <style>
-  /* Only what the recovery button and its menu need. The rest is in /page/page.css */
+  /* Only what the recovery button and its menu need. The rest is in /windows/windows.css */
   .icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
   kbd { padding: 0 var(--space-1); border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-muted); font: inherit; font-size: var(--text-xs); white-space: nowrap; }
   #rescue { border-radius: var(--radius-full); color: var(--color-muted); }
@@ -66,14 +66,15 @@
 <button id="rescue" title="Recovery mode" aria-label="Recovery mode" aria-haspopup="menu"><svg class="icon" aria-hidden="true"><use href="#i-rescue"/></svg></button>
 <script>
 // The recovery button and its menu. They are in this file, and use none of the others, so that they work when one of those does not load or has a mistake in it.
-// The other files use what is here. They are in /core/page and run in the order at the end of this file, as one program: each sees what the others declare.
+// The other files are modules in /core/windows. main.js is the first, and loads the rest. What they use from here is in window.index, at the end.
+(() => {
 const $ = s => document.querySelector(s), menu = $("#menu");
 const el = (tag, cls, props) => Object.assign(document.createElement(tag), { className: cls || "" }, props);
 const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;      // the drawings are at the top of the page
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
-let lost = "";          // what to say when one of the other files did not load
-addEventListener("error", e => { if (/\/page\//.test(e.target.src)) $("#status").textContent = lost = "A part of this page did not load. Reload the page."; }, true);
+// If one of the other files does not load or has a mistake in it, none of them runs
+addEventListener("error", e => { if (!recovery.known && /\/windows\//.test(e.target.src || e.filename)) $("#status").textContent = "A part of this page did not load. Reload the page."; }, true);
 
 let opener = null;      // the button that the open menu belongs to
 function popup(x, y, items, from) {                   // a menu at a place on the page. An item is [icon, text, what it does, more, its key], or null for a line
@@ -107,15 +108,18 @@ menu.onkeydown = e => {                               // the arrow keys go from 
 addEventListener("pointerdown", e => { if (!e.target.closest("#menu")) closeMenu(); });
 
 // Recovery mode. Its button stays where it is whatever the style or the layout says. If it cannot be used all the same, /?recovery does it too.
-let recovering = false, known = false;       // if novum is in recovery mode, and if the page was told. sync.js sets both
-const also = [];        // more items for the menu of the button: functions that give one, or nothing
+const recovery = {
+  on: false,            // if novum is in recovery mode
+  known: false,         // if the page was told. sync.js sets both
+  also: [],             // more items for the menu of the button: functions that give one, or nothing
+};
 const rescue = $("#rescue"), recover = on => post("/api/recovery", { on }).then(() => { $("#status").textContent = "novum starts again."; dispatchEvent(new Event("recovery")); });
 for (const [k, v] of Object.entries({ display: "flex", visibility: "visible", opacity: "1", position: "fixed", top: "8px", right: "12px", bottom: "auto", left: "auto", "z-index": "2147483647", width: "32px", height: "32px", "min-height": "0", transform: "none", translate: "none", scale: "1", "clip-path": "none", filter: "none", "pointer-events": "auto", padding: "0" })) rescue.style.setProperty(k, v, "important");
-const recoveryItems = (on = recovering) => [on ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only the built-in Chat and tools. Nothing is deleted"]];
+const recoveryItems = (on = recovery.on) => [on ? ["back", "Leave recovery mode", () => recover(false), "Load the agent's own files again"] : ["rescue", "Start recovery mode", () => recover(true), "Run only the built-in Chat and tools. Nothing is deleted"]];
 rescue.onclick = async () => {
-  const on = known ? recovering : await fetch("/api/views", { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then(now => now.recovery).catch(() => false);
+  const on = recovery.known ? recovery.on : await fetch("/api/views", { signal: AbortSignal.timeout(2000) }).then(r => r.json()).then(now => now.recovery).catch(() => false);
   const r = rescue.getBoundingClientRect();
-  popup(r.right, r.bottom + 4, [...recoveryItems(on), ...also.map(item => { try { return item() || false; } catch { return false; } })], rescue);
+  popup(r.right, r.bottom + 4, [...recoveryItems(on), ...recovery.also.map(item => { try { return item() || false; } catch { return false; } })], rescue);
 };
 const asked = (async () => {
   if (location.search !== "?recovery") return;      // for when the page cannot be used: nothing is loaded before this
@@ -123,12 +127,8 @@ const asked = (async () => {
   history.replaceState(null, "", "/");
   await new Promise(r => setTimeout(r, 1000));
 })();
+window.index = { $, el, icon, post, mac, menu, popup, closeMenu, recovery, recoveryItems, asked };
+})();
 </script>
-<script src="/page/tree.js"></script>
-<script src="/page/draw.js"></script>
-<script src="/page/views.js"></script>
-<script src="/page/drag.js"></script>
-<script src="/page/menus.js"></script>
-<script src="/page/launcher.js"></script>
-<script src="/page/sync.js"></script>
+<script type="module" src="/windows/main.js"></script>
 </html>

@@ -1,17 +1,26 @@
 // ---- the launcher ----
 
+import { $, closeMenu, el, icon, mac, recoveryItems, state } from "./common.js";
+import { drag } from "./drag.js";
+import { arrangements } from "./menus.js";
+import { resetAll, undo, unreset, views } from "./sync.js";
+import { homeOf, show } from "./tree.js";
+import { frames } from "./views.js";
+
 // The user types a part of a name and presses Enter: the views first, then what can be done with the page.
-const launcher = $("#launcher"), ask = $("#ask"), results = $("#results");
+export const launcher = $("#launcher");
+const ask = $("#ask"), results = $("#results");
 let rows = [], at = 0;
-function go(name) {                                   // to a view, opened if it was not
-  front = current = pulse = name; show(name);
-  setTimeout(() => { if (current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
+export let pulse = null;       // the view that the launcher went to, for a moment
+export function go(name) {                                   // to a view, opened if it was not
+  state.front = state.current = pulse = name; show(name);
+  setTimeout(() => { if (state.current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
   setTimeout(() => { if (pulse === name) pulse = null; }, 1000);
 }
 function entries() {
-  const state = v => { const n = homeOf(v.name); return v.problem || (!n ? "" : n.minimized ? "Minimized" : v.name === current ? "You are here" : "Open"); };
+  const where = v => { const n = homeOf(v.name); return v.problem || (!n ? "" : n.minimized ? "Minimized" : v.name === state.current ? "You are here" : "Open"); };
   return [
-    ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: state(v), act: v.problem ? null : () => go(v.name) })),
+    ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && (mac ? "⌃⌥" : "Alt+Shift+") + keys })),
     undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
@@ -45,9 +54,9 @@ function run(i) {
   if (!rows[i]?.act) return;
   launcher.close(); rows[i].act();
 }
-function launch() {
+export function launch() {
   if (launcher.open) return launcher.close();
-  if (!layout || drag) return;
+  if (!state.layout || drag) return;
   closeMenu(); ask.value = ""; fill(); launcher.showModal();
 }
 ask.oninput = fill;
