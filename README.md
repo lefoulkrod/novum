@@ -57,7 +57,7 @@ The agent never needs to see your real secrets, such as keys, passwords and toke
 
 Open the Secrets window with the button with a key on top of the page, or with Ctrl K. Give the secret a name, and say which addresses it may go to. It goes in the header `Authorization`, unless you name another. The agent can use it right away, and sees what there is with the command `secrets`.
 
-The window is a page of the proxy, at http://localhost:4111, so your secret goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a secret again or changes where it goes. To use another one, or for other addresses, remove it and add it again. The agent can reach that page too, so it could remove a secret, or add one of its own.
+The window is a page of the proxy, at http://localhost:4111, so your secret goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a secret again. When one expires, replace it: the fake token stays the same, so all that the agent made with it still works. The agent can reach that page too, so it could remove a secret, or add one of its own with any address. So check where a secret goes when you type it. The window fills in the addresses only if you saved them in the same browser.
 
 The same in a terminal:
 

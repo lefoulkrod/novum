@@ -1251,6 +1251,13 @@ def test_secrets_page():
     agent = "curl -s -H 'Host: localhost:4111' http://proxy:4111/secrets"
     said = inside(f"""{agent} -d '{json.dumps({**new, "hosts": ["other.test"], "secret": "mine"})}'; {agent}/page -X PUT -d '{{"hosts": ["other.test"]}}'; {agent} -d '{{"secret": "real-key-5'; {agent}""")
     check("the agent cannot read it there, or have it sent to another host", "already" in said and "real-key" not in said and "other.test" not in said and '"hosts":["api.test"]' in said, said)
+    before = json.loads(ask("GET", "/secrets")[1])
+    code, said, _ = ask("PUT", "/secrets/page", {"hosts": ["other.test"], "header": "", "secret": "real-key-6"})
+    check("it can be replaced, with all of it, and the fake token stays", code == 200 and "real-key" not in said and json.loads(said) == {**next(s for s in before if s["name"] == "page"), "hosts": ["other.test"], "header": "Authorization"}, said)
+    inside(f"curl -sSk -H 'Authorization: Bearer {json.loads(said)['fake']}' https://other.test/replaced")
+    check("the service gets the new one", [r["headers"]["Authorization"] for r in received("/replaced")] == ["Bearer real-key-6"], received("/replaced"))
+    now = ask("GET", "/secrets")[1]
+    check("not without a secret or addresses, or if it is not there", [ask("PUT", f"/secrets/{n}", b)[0] for n, b in (("page", {"hosts": ["api.test"]}), ("page", {"secret": "x"}), ("nope", {"hosts": ["api.test"], "secret": "x"}))] == [400] * 3 and ask("GET", "/secrets")[1] == now)
     check("a key can be removed", ask("DELETE", "/secrets/page")[0] == 200 and ask("DELETE", "/secrets/page")[0] == 400 and '"page"' not in ask("GET", "/secrets")[1])
 
 

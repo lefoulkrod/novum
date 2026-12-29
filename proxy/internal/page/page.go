@@ -36,6 +36,7 @@ func New(store *connections.Store, files map[string]string, log *log.Logger) htt
 	}
 	mux.HandleFunc("GET /secrets", p.list)
 	mux.HandleFunc("POST /secrets", p.add)
+	mux.HandleFunc("PUT /secrets/{name}", p.replace)
 	mux.HandleFunc("DELETE /secrets/{name}", p.remove)
 	inside := http.NewCrossOriginProtection().Handler(mux) // other websites and the agent's views cannot change anything through the user's browser
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +66,12 @@ func (p *page) list(w http.ResponseWriter, _ *http.Request) {
 	answer(w, http.StatusOK, shown)
 }
 
-func (p *page) add(w http.ResponseWriter, r *http.Request) {
+func (p *page) add(w http.ResponseWriter, r *http.Request) { p.save(w, r, p.store.Add) }
+
+// replace needs all of the new one, also its addresses. The saved ones can be from the agent, so they are never kept for a secret that is new.
+func (p *page) replace(w http.ResponseWriter, r *http.Request) { p.save(w, r, p.store.Replace) }
+
+func (p *page) save(w http.ResponseWriter, r *http.Request, how func(connections.Connection) (connections.Connection, error)) {
 	var asked struct {
 		Name   string   `json:"name"`
 		Hosts  []string `json:"hosts"`
@@ -76,12 +82,15 @@ func (p *page) add(w http.ResponseWriter, r *http.Request) {
 		answer(w, http.StatusBadRequest, problem{"this is not JSON, or it is too long"}) // the reason could quote a secret
 		return
 	}
-	added, err := p.store.Add(connections.Connection{Name: asked.Name, Hosts: asked.Hosts, Header: asked.Header, Key: asked.Secret})
+	if name := r.PathValue("name"); name != "" {
+		asked.Name = name
+	}
+	saved, err := how(connections.Connection{Name: asked.Name, Hosts: asked.Hosts, Header: asked.Header, Key: asked.Secret})
 	if err != nil {
 		answer(w, http.StatusBadRequest, problem{err.Error()})
 		return
 	}
-	answer(w, http.StatusOK, added.Show())
+	answer(w, http.StatusOK, saved.Show())
 }
 
 func (p *page) remove(w http.ResponseWriter, r *http.Request) {
