@@ -8,12 +8,11 @@
 }
 body { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--color-page); font-size: var(--text-sm); }
 
-header { flex: none; height: var(--bar-height); display: grid; grid-template-columns: 1fr minmax(0, 24rem) 1fr; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); position: relative; z-index: 2;
-  --corner: 59px; }      /* the room for the arrow and the recovery button. That one is not a part of the bar, so that it can always be reached. They are in line with the buttons of the window below */
+header { flex: none; height: var(--bar-height); display: grid; grid-template-columns: 1fr minmax(0, 24rem) 1fr; align-items: center; gap: var(--space-3); padding: 0 var(--space-3); position: relative; z-index: 2; }
 header button { min-height: 2rem; }
 .brand { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
 .brand svg { width: 1.375rem; height: 1.375rem; color: var(--color-accent); }
-.side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; padding-right: var(--corner); }
+.side { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 0; padding-right: 59px; }      /* the arrow and the recovery button are there. That one is not a part of the bar, so that it can always be reached. They are in line with the buttons of the window below */
 /* The button that opens the launcher looks like the field that it opens */
 #find { width: 100%; justify-content: flex-start; padding: 0 var(--space-2) 0 var(--space-3); border-color: transparent; border-radius: var(--radius-full); background: var(--color-soft); color: var(--color-muted); font-weight: var(--weight-normal); }
 #find:hover { background: var(--color-soft-strong); color: var(--color-text); }
@@ -22,28 +21,25 @@ header button { min-height: 2rem; }
 @media (max-width: 640px) {
   header { grid-template-columns: auto minmax(0, 1fr) auto; }
   .side { padding-right: 0; }
-  #find { order: 3; margin-right: calc(var(--corner) + var(--space-1)); width: auto; padding: 0 var(--space-2); }
-  #find span, #find kbd, #windows span, #launcher footer { display: none; }
+  #find { order: 3; margin-right: 63px; width: auto; padding: 0 var(--space-2); }
+  #find span, #find kbd, #launcher footer { display: none; }
 }
 #status { display: flex; align-items: center; min-width: 0; height: 2rem; padding: 0 var(--space-3); border-radius: var(--radius-full); background: var(--color-danger-soft); color: var(--color-danger);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #status:empty { display: none; }
 .recovering #status { background: var(--color-accent-soft); color: var(--color-accent); }
-/* The thin bar: only the minimized windows and the arrow that opens it. It is whole again while there is something to tell the user. */
+/* The thin bar: only the arrow that opens it. It never opens by itself, also not when there is something to tell the user */
 #collapse, #secrets { flex: none; width: 28px; height: 28px; min-height: 0; padding: 0; border-color: transparent; border-radius: var(--radius-sm); background: none; color: var(--color-muted); }
 #collapse:hover, #secrets:hover { background: var(--color-soft-strong); color: var(--color-text); }
 #collapse { position: absolute; right: 15px; top: 0; bottom: 0; margin: auto 0; }
-header:has(#status:not(:empty), #undo:not([hidden])) { --corner: 31px; #collapse { display: none; } }
-.thin > header:not(:has(#status:not(:empty), #undo:not([hidden]))) { --bar-height: 1.5rem; --corner: 37px; grid-template-columns: 1fr; cursor: pointer;
-  .brand, #find, #secrets { display: none; }
-  button { min-height: 0; height: 1.25rem; font-size: var(--text-xs); }
+.thin > header { --bar-height: 1.5rem; grid-template-columns: 1fr; cursor: pointer;
+  > :not(.side), .side > :not(#collapse) { display: none; }
   #collapse { right: 17px; width: 24px; height: 24px; border-width: 2px; background-clip: padding-box; }
   #collapse .icon { rotate: 180deg; }
   &:hover #collapse { color: var(--color-text); }
 }
-/* A view that is the whole page. The button to go back is in the bar, also when that is thin */
-#windows { flex: none; }
-.full .strip { display: none; }
+/* A view that is the whole page. Its buttons stay in line with those of the bar */
+.full .strip { padding: 0 calc(var(--gap) + 1px + var(--space-2)) 0 calc(var(--gap) + 1px + var(--space-1)); }
 .full #stage { margin: 0; }
 .full .group { border: 0; border-radius: 0; box-shadow: none; }
 .full iframe { border-radius: 0; }

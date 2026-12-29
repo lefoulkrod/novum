@@ -1,14 +1,14 @@
 // This page is only the window system. It knows nothing about what is in the windows: those are the views of apps, each in an iframe. The layout is a tree:
 //   docked:  {row: [...]}, {column: [...]} or {tabs: [names], open: name}, each with a size compared to the ones beside it
-//   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front. One with minimized: true is only a button in the bar on top
+//   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front. One with minimized: true is only a button in the bar on top, and in the launcher
 //   closed:  names of views that do not open by themselves
-//   fill:    the name of a view that is the whole page under the bar on top, without tabs. The rest keeps its place
+//   fill:    the name of a view that is the whole page under the bar on top, with the tabs beside it. The rest keeps its place
 //   header:  "thin" makes the bar on top a thin strip
 // A file with a mistake in it changes nothing. /home/agent/style.css is added to this page, if there is one.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
 
 import { stage, state } from "./common.js";
-import { GAP, arrange, morph } from "./draw.js";
+import { GAP, arrange, morph, small } from "./draw.js";
 import { first, save, views } from "./sync.js";
 
 export const LEAST = 90;       // pixels: the least that a view is wide or high
@@ -111,6 +111,7 @@ export function join(name, mate) {                    // shows a view as a tab b
   const home = homeOf(mate);
   if (!home || home.tabs.includes(name)) return show(name);
   drop({ into: mate }, [name], name);
+  if (full()) state.layout.fill = name;
   save(true);
 }
 export function raise(n) {
@@ -123,7 +124,7 @@ export function minimize(n) {                         // a window becomes a butt
   n.minimized = true;
   save(true);
 }
-export const full = () => state.layout?.fill && ready(state.layout.fill) ? state.layout.fill : null;      // the view that is the whole page
+export const full = () => !small && state.layout?.fill && ready(state.layout.fill) ? state.layout.fill : null;      // the view that is the whole page. On a phone every view is, so there it is only the first one
 export function fill(name) {                          // the page with a view, or show all windows again if none is given
   if (name) state.layout.fill = name; else delete state.layout.fill;
   save(true);
