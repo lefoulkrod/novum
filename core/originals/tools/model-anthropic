@@ -2,7 +2,7 @@
 """Asks a Claude model for its next message. Use: model-anthropic MODEL < CONVERSATION, model-anthropic --about MODEL, or model-anthropic --list
 
 /core/help/models.md says what goes in and what comes out. This file only translates that to Anthropic's Messages API.
-The key is $ANTHROPIC_API_KEY, or in /home/agent/keys/anthropic, or the fake token that `keys` lists."""
+The key is $ANTHROPIC_API_KEY, or in /home/agent/keys/anthropic, or the fake token that `secrets` lists."""
 import base64
 import http.client
 import json
@@ -18,7 +18,8 @@ from urllib.parse import urlsplit
 
 NAME = "model-anthropic"        # the key in a message under which its own data is kept
 URL, KEY = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), Path("/home/agent/keys/anthropic")
-NO_KEY = "There is no key for Anthropic yet. Add one in the Keys window, which the button with a key on top of the page opens. Claude works right after that."
+NO_KEY = ("There is no key for Anthropic yet. Add one in the Secrets window, which the button with a key on top of the page opens. "
+          "The address is api.anthropic.com, and the header is X-Api-Key. Claude works right after that.")
 LONGEST = 64_000                # tokens in one message, with its thinking
 PICTURES, STEP = 20, 10         # with more pictures than this, the oldest are left out, some at a time, because each change of old messages costs thinking and cache
 BIGGEST = 4_500_000             # bytes of a picture
@@ -31,7 +32,7 @@ def find_key():
     own = os.environ.get("ANTHROPIC_API_KEY") or (KEY.read_text().strip() if KEY.is_file() else "")
     if own:
         return own
-    listed = subprocess.run(["/core/tools/keys", "--json"], capture_output=True, text=True, check=False)
+    listed = subprocess.run(["/core/tools/secrets", "--json"], capture_output=True, text=True, check=False)
     if listed.returncode:
         sys.exit(listed.stderr.strip())
     found = [k["fake"] for k in json.loads(listed.stdout) if urlsplit(URL).netloc in k["hosts"] and k["header"].lower() == "x-api-key"]

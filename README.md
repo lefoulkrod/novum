@@ -43,7 +43,7 @@ Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command
 
 Pick the model under the box you type in. It answers in every chat from then on. The first one is Ollama's `$MODEL`.
 
-For Claude, add your key in the [Keys window](#keys). It works right after that.
+For Claude, add your key in the [Secrets window](#secrets), for the address `api.anthropic.com` and in the header `X-Api-Key`. It works right after that.
 
 Each service is one program, such as `model-ollama` and `model-anthropic`. They all take the same conversation and give the same answer, so the chat does not know which one it talks to. To use another service, ask the agent to write a program for it. It shows up in the picker. The format is in [core/help/models.md](core/help/models.md).
 
@@ -51,13 +51,13 @@ Each service is one program, such as `model-ollama` and `model-anthropic`. They 
 
 Small problems are reported to the agent, which fixes them. Novum finds some itself, and an app reports others with the command `log`. Each has an id, and the logs in `/run/novum/logs` say when it began and when it was fixed. `novum.log` is of novum itself, and each app and each `install` has one too. If the agent can't reply, says that its commands fail, or can't repair something, start recovery mode: press the round button at the top right, or open http://localhost:4100/?recovery. It runs the built-in Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there. It is told what was wrong, and repairs it when you ask. Leave with the same button, or ask the agent to.
 
-## Keys
+## Secrets
 
-The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
+The agent never needs to see your real secrets, such as keys, passwords and tokens. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real one in its place. Normal programs such as `git`, `gh` and `curl` work with it.
 
-Open the Keys window with the button with a key on top of the page, or with Ctrl K. For Anthropic, OpenAI, OpenRouter and GitHub you only paste the key. For another service, you also say which addresses it is for. The agent can use it right away, and sees what there is with the command `keys`.
+Open the Secrets window with the button with a key on top of the page, or with Ctrl K. Give the secret a name, and say which addresses it may go to. It goes in the header `Authorization`, unless you name another. The agent can use it right away, and sees what there is with the command `secrets`.
 
-The window is a page of the proxy, at http://localhost:4111, so your key goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a key again or changes where it goes. To use another key, or for other addresses, remove it and add it again. The agent can reach that page too, so it could remove a key, or add one of its own.
+The window is a page of the proxy, at http://localhost:4111, so your secret goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a secret again or changes where it goes. To use another one, or for other addresses, remove it and add it again. The agent can reach that page too, so it could remove a secret, or add one of its own.
 
 The same in a terminal:
 
@@ -73,11 +73,11 @@ For a service where you sign in, make an app there first, with `http://localhost
 
 The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, and `./dev proxy remove NAME` forgets one.
 
-- A key goes only to the hosts you named, and only in the part of a request that logs in.
+- A secret goes only to the hosts you named, and only in the part of a request that logs in.
 - The proxy opens only the traffic to those hosts. It passes everything else on unopened.
-- The agent, and every program it runs, can do all that a key allows. Use keys with few rights.
-- Type a key only in the Keys window or the terminal, never in the chat or in a view. An agent that means to break out could still show you a false window, so look for `localhost:4111` in its address.
-- If a service sends the key back in an answer, the agent sees it.
+- The agent, and every program it runs, can do all that a secret allows. Use ones with few rights.
+- Type a secret only in the Secrets window or the terminal, never in the chat or in a view. An agent that means to break out could still show you a false window, so look for `localhost:4111` in its address.
+- If a service sends the secret back in an answer, the agent sees it.
 
 ## Commands
 
@@ -86,7 +86,7 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 | Restart, keep everything | `docker restart novum` |
 | See what happened | `docker exec novum cat /run/novum/logs/novum.log` |
 | Look inside | `docker exec -it -u agent novum bash` |
-| Start over, delete everything it made and your keys | `docker compose down -v` |
+| Start over, delete everything it made and your secrets | `docker compose down -v` |
 | Run the tests | `./dev test` |
 | Check the rules in AGENTS.md | `./dev check` |
 | All other commands | `./dev help` |

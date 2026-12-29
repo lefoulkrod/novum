@@ -20,13 +20,13 @@ export function go(name, mate) {                      // to a view, opened if it
   setTimeout(() => { if (state.current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
   setTimeout(() => { if (pulse === name) pulse = null; }, 1000);
 }
-// The proxy has a page for the keys, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
+// The proxy has a page for the secrets, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
 // at any time, and with it what the user types.
-function openKeys() {
+function openSecrets() {
   const scheme = getComputedStyle(document.documentElement).colorScheme;
-  open(`${location.protocol}//${location.hostname}:${+location.port + 11}/#${scheme}`, "_blank", "noopener,width=560,height=680");
+  open(`${location.protocol}//${location.hostname}:${+location.port + 11}/#${scheme}`, "_blank", "noopener,width=560,height=760");
 }
-$("#keys").onclick = openKeys;
+$("#secrets").onclick = openSecrets;
 function entries() {
   if (beside) {
     const here = groups.map(g => shown(g.n)).find(names => names.includes(beside)) ?? [];      // on a phone that is every open view
@@ -38,7 +38,7 @@ function entries() {
   return [
     ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && (mac ? "⌃⌥" : "Alt+Shift+") + keys })),
-    { head: "Actions", icon: "key", text: "Keys", act: openKeys, note: "Add or remove what your agent can use" },
+    { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
     ...recoveryItems().map(([icon, text, act, note]) => ({ head: "Actions", icon, text, act, note })),
