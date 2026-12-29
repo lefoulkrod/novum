@@ -3,6 +3,7 @@ from typing import Any
 from chat.chats import Chats
 from chat.model import Model, RefusedError
 from chat.plugins import Plugins
+from chat.problems import Problems
 
 from ._briefing import Briefing
 from ._shell import Notify, Shell
@@ -13,8 +14,9 @@ class Step:
     """Asks the model for its next message, and does what it says."""
 
     def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
-                 notify: Notify) -> None:
-        self._chats, self._model, self._shell, self._briefing, self._plugins, self._notify = chats, model, shell, briefing, plugins, notify
+                 problems: Problems, notify: Notify) -> None:
+        self._chats, self._model, self._shell, self._briefing, self._plugins = chats, model, shell, briefing, plugins
+        self._problems, self._notify = problems, notify
 
     def take(self, cid: str, turn: Turn) -> None:
         message, cut = self._ask(cid), False
@@ -48,18 +50,18 @@ class Step:
         extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
         try:
             message = self._send(cid, [{"role": "system", "content": full}, *history, *extra])
-            briefing.last_step = None
+            self._problems.set("the last step", None)
             return message
         except RefusedError as e:
             if full == core and not extra:
                 raise
             # Something the agent made may be the cause. Without it, the agent can still work and repair it.
-            briefing.last_step = f"it only worked without your plugins and tool list, because with them the {e}"
+            self._problems.set("the last step", f"it only worked without your plugins and tool list, because with them the {e}")
             note = f"Your plugins and tool list were left out of this step, because with them the {e}\nFind what is wrong and repair it."
             try:
                 return self._send(cid, [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
             except RefusedError:
-                briefing.last_step = None       # they were not the cause
+                self._problems.set("the last step", None)     # they were not the cause
                 raise
 
     def _send(self, cid: str, messages: list[dict[str, Any]]) -> dict[str, Any]:

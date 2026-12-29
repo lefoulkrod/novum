@@ -4,7 +4,7 @@ const chats = (() => {
   const open = () => { const id = novum.shared(OPEN); return id === null ? "" : id; };      // undefined is not known yet
   const call = (path, value) => novum.api("chats" + path, value);
   const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
-  const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: {}, stats: {} };
+  const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
   const looks = [], again = () => looks.forEach(look => look());
   const follow = (read, use) => { const look = novum.follow(read, use); looks.push(look); return look; };
   const api = {

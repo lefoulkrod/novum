@@ -25,9 +25,9 @@ class Programs:
                 pass
         return proc
 
-    def run(self, command: Sequence[str | Path], given: str) -> subprocess.CompletedProcess[bytes]:
+    def run(self, command: Sequence[str | Path], given: str, **env: str) -> subprocess.CompletedProcess[bytes]:
         """Run a program to its end, and keep what it prints. given is its input."""
-        return subprocess.run(command, input=given.encode(errors="replace"), capture_output=True, env=dict(self._env), check=False)
+        return subprocess.run(command, input=given.encode(errors="replace"), capture_output=True, env={**self._env, **env}, check=False)
 
     def kill(self, proc: subprocess.Popen[bytes]) -> None:
         """The second time as root, for what it started with sudo."""

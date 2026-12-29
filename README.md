@@ -51,7 +51,7 @@ Each service is one program, such as `model-ollama` and `model-anthropic`. They 
 
 ## When something breaks
 
-Small problems are reported to the agent, which fixes them. `novum.log` says when each one began and when it was gone. It is in `/run/novum/logs`, with a log for each app and each `install`. If the agent can't reply, says that its commands fail, or can't repair something, start recovery mode: press the round button at the top right, or open http://localhost:4100/?recovery. It runs the built-in Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there. It is told what was wrong, and repairs it when you ask. Leave with the same button, or ask the agent to.
+Small problems are reported to the agent, which fixes them. Novum finds some itself, and an app reports others with the command `log`. Each has an id, and the logs in `/run/novum/logs` say when it began and when it was fixed. `novum.log` is of novum itself, and each app and each `install` has one too. If the agent can't reply, says that its commands fail, or can't repair something, start recovery mode: press the round button at the top right, or open http://localhost:4100/?recovery. It runs the built-in Chat and tools, with a conversation of its own. The agent's files are not loaded, but are all still there. It is told what was wrong, and repairs it when you ask. Leave with the same button, or ask the agent to.
 
 ## Keys
 
