@@ -96,7 +96,7 @@ header:has(#status:not(:empty), #undo:not([hidden])) #collapse { display: none; 
 .tab .small:hover { background: var(--color-line-strong); }
 .tab:hover .small, .tab.on .small, .tab .small:focus-visible { opacity: 1; }
 .space { flex: 1; min-width: var(--space-3); }
-@container (max-width: 12rem) { .space, .space ~ .small { display: none; } }      /* a narrow window keeps its room for the tabs */
+@container (max-width: 12rem) { .space, .strip > .small { display: none; } }      /* a narrow window keeps its room for the tabs */
 iframe { border: 0; background: var(--color-surface); border-radius: 0 0 calc(var(--window-radius) - 1px) calc(var(--window-radius) - 1px); }
 .bar::after { content: ""; position: absolute; inset: 0; margin: auto; border-radius: var(--radius-full); background: var(--color-accent); opacity: 0; transition: opacity var(--motion-fast); }
 .bar.upright::after { width: 3px; height: calc(100% - 2 * var(--space-3)); }
