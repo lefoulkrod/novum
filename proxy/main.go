@@ -24,6 +24,7 @@ import (
 	"novum/proxy/internal/certs"
 	"novum/proxy/internal/connections"
 	"novum/proxy/internal/forward"
+	"novum/proxy/internal/page"
 	"novum/proxy/internal/signin"
 )
 
@@ -34,7 +35,15 @@ const (
 	port      = ":8080"
 	self      = "proxy" + port // its address in compose.yaml
 	returns   = ":4110"        // open only while you sign in
+	window    = ":4111"        // the Keys window of novum
+	core      = "/core/"       // of novum. The agent cannot change it either
 )
+
+// What the Keys window is made of.
+var files = map[string]string{
+	"/{$}": core + "keys/index.html", "/keys.js": core + "keys/keys.js", "/keys.css": core + "keys/keys.css",
+	"/services.json": core + "keys/services.json", "/novum.css": core + "novum.css",
+}
 
 const help = `The proxy holds keys for the agent. The agent gets a list with a fake token for each.
 
@@ -95,14 +104,24 @@ func serve(store *connections.Store, signIns *signin.SignIns) error {
 	}
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 	logger.Print("the proxy is on port ", port[1:])
-	server := &http.Server{Addr: port, Handler: forward.New(self, store, signIns, certificates, logger), ReadHeaderTimeout: 30 * time.Second, ErrorLog: logger}
+	servers := []*http.Server{
+		{Addr: port, Handler: forward.New(self, store, signIns, certificates, logger)},
+		{Addr: window, Handler: page.New(store, files, logger)},
+	}
 	stop, done := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer done()
-	go func() { <-stop.Done(); server.Close() }()
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	ended := make(chan error, len(servers))
+	for _, s := range servers {
+		s.ReadHeaderTimeout, s.ErrorLog = 30*time.Second, logger
+		defer s.Close()
+		go func() { ended <- s.ListenAndServe() }()
+	}
+	select {
+	case <-stop.Done():
+		return nil
+	case err := <-ended: // it needs both
 		return err
 	}
-	return nil
 }
 
 func add(store *connections.Store, ask *asker, args []string) error {

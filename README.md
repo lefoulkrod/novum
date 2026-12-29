@@ -43,11 +43,7 @@ Drag views to dock, stack or float them, or ask the agent to. Ctrl K, or Command
 
 Pick the model under the box you type in. It answers in every chat from then on. The first one is Ollama's `$MODEL`.
 
-For Claude, save your key in the proxy. It works right after that:
-
-```bash
-./dev proxy add --header X-Api-Key anthropic api.anthropic.com
-```
+For Claude, add your key in the [Keys window](#keys). It works right after that.
 
 Each service is one program, such as `model-ollama` and `model-anthropic`. They all take the same conversation and give the same answer, so the chat does not know which one it talks to. To use another service, ask the agent to write a program for it. It shows up in the picker. The format is in [core/help/models.md](core/help/models.md).
 
@@ -59,11 +55,15 @@ Small problems are reported to the agent, which fixes them. Novum finds some its
 
 The agent never needs to see your real keys. They are in a second container, the proxy, and the agent gets a list with a fake token for each. When it sends a fake token to the service it belongs to, the proxy puts the real key in its place. Normal programs such as `git`, `gh` and `curl` work with it.
 
+Open the Keys window with the button with a key on top of the page, or with Ctrl K. For Anthropic, OpenAI, OpenRouter and GitHub you only paste the key. For another service, you also say which addresses it is for. The agent can use it right away, and sees what there is with the command `keys`.
+
+The window is a page of the proxy, at http://localhost:4111, so your key goes from the browser to the proxy and past the agent's container. It is a window of the browser, because a view beside it in the page could take what you type. Nothing there shows a key again or changes where it goes. To use another key, or for other addresses, remove it and add it again. The agent can reach that page too, so it could remove a key, or add one of its own.
+
+The same in a terminal:
+
 ```bash
 ./dev proxy add github api.github.com github.com uploads.github.com
 ```
-
-It asks for the key, and the agent can use it right away. It sees what there is with the command `keys`.
 
 For a service where you sign in, make an app there first, with `http://localhost:4110/callback` as its return address. This is for Gmail:
 
@@ -76,6 +76,7 @@ The proxy renews the sign-in by itself. `./dev proxy list` shows what is saved, 
 - A key goes only to the hosts you named, and only in the part of a request that logs in.
 - The proxy opens only the traffic to those hosts. It passes everything else on unopened.
 - The agent, and every program it runs, can do all that a key allows. Use keys with few rights.
+- Type a key only in the Keys window or the terminal, never in the chat or in a view. An agent that means to break out could still show you a false window, so look for `localhost:4111` in its address.
 - If a service sends the key back in an answer, the agent sees it.
 
 ## Commands

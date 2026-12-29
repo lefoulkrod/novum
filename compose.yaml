@@ -26,6 +26,7 @@ services:
       - python:/novum:ro        # the Python that novum runs on. Docker fills it from the image
       - certificate:/proxy:ro   # what makes this computer trust the proxy
     depends_on: [proxy]
+    cap_drop: [NET_RAW]         # with it, sudo could take what others in this network send each other, such as a key on its way to the proxy
     shm_size: 1gb
     mem_limit: 8g
     restart: unless-stopped
@@ -38,7 +39,9 @@ services:
       RETURN_URL: http://localhost:${NOVUM_SIGN_IN:-4110}/callback
     ports:
       - "127.0.0.1:${NOVUM_SIGN_IN:-4110}:4110"         # answers only while you sign in to a service
+      - "127.0.0.1:${NOVUM_KEYS:-4111}:4111"            # the Keys window, 11 above the page. What you type there goes past the agent's container
     volumes:
+      - ./core:/core:ro
       - keys:/data
       - certificate:/public
     read_only: true

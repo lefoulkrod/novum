@@ -1,0 +1,25 @@
+/* The look comes from /novum.css. This is only where things are. */
+body { background: var(--color-raised); font-size: var(--text-sm); }
+main { max-width: 34rem; margin: auto; padding: var(--space-5); }
+p { margin: 0 0 var(--space-4); }
+[hidden] { display: none !important; }
+.note { color: var(--color-muted); }
+h2 { font-size: var(--text-sm); }
+#saved { margin: 0 0 var(--space-5); padding: 0; list-style: none; }
+#saved li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-line); }
+#saved .what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#saved b { display: block; font-weight: var(--weight-medium); }
+#saved .what span { color: var(--color-muted); }
+#saved .none { color: var(--color-muted); }
+#saved .danger { border-color: var(--color-danger); color: var(--color-danger); }
+#services { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+#services [aria-pressed=true] { border-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-accent); }
+form { margin-top: var(--space-4); }
+label { display: block; margin-bottom: var(--space-3); font-weight: var(--weight-medium); }
+label input { display: block; width: 100%; margin-top: var(--space-1); font-weight: var(--weight-normal); }
+details { margin-bottom: var(--space-3); color: var(--color-muted); }
+details label { margin-top: var(--space-2); color: var(--color-text); }
+.buttons { display: flex; gap: var(--space-2); }
+#said { margin: var(--space-3) 0 0; }
+#said:empty { display: none; }
+#said.wrong { color: var(--color-danger); }
