@@ -6,7 +6,7 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from urllib.parse import parse_qs, unquote
 
 from server.apps import App
@@ -31,7 +31,7 @@ class Page(BaseHTTPRequestHandler):
     """The page, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
     # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
-    call_headers = {"Content-Security-Policy": "sandbox"}
+    call_headers: ClassVar[dict[str, str]] = {"Content-Security-Policy": "sandbox"}
 
     @property
     def site(self) -> Site:

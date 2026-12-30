@@ -17,20 +17,21 @@ export const frames = new Map();                            // the iframe of eac
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
 try { shared = JSON.parse(sessionStorage.shared); } catch { /* nothing was kept */ }
 export const forget = () => { shared = {}; delete sessionStorage.shared; };        // it is of another novum, which was at this address before
-let seen = {};          // versions of views that were seen once, and are loaded when they are seen again
+const seen = {};        // versions of views that were seen once, and are loaded when they are seen again
 
 function load(v) {
   const f = el("iframe", "", { title: v.title });
   f.dataset.name = v.name;
   f.version = v.changed;
+  const from = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   let tries = 0;
   f.addEventListener("load", () => {
     if (f.contentWindow) tell(f);     // novum.js also asks, but a view may do without it
-    if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = f.src; }, 2000);       // those of novum use it, so it did not load
+    if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = from; }, 2000);       // those of novum use it, so it did not load
   });
   f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
   f.allow = "clipboard-write";        // so that a button in a view can copy
-  f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
+  f.src = from;
   return f;
 }
 export function frameFor(name) {

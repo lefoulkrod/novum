@@ -6,7 +6,7 @@ import socket
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, ClassVar
 
 from server.apps import App
 from server.files import make_folder, write_json
@@ -22,7 +22,7 @@ def views_server(port: int, site: Site) -> ThreadingHTTPServer:
 class AgentViews(Page):
     """The views, on a port of their own. The agent can change them. To a browser that is another website, so they cannot touch the page.
     They can use the same APIs."""
-    call_headers = {}
+    call_headers: ClassVar = {}
 
     def do_GET(self) -> None:
         if self.path.partition("?")[0] == "/":

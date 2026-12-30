@@ -31,6 +31,6 @@ class Before:
 
 def _not_kept(folder: str, names: list[str]) -> list[str]:
     def skip(file: Path) -> bool:
-        return file.name in NOT or not file.is_symlink() and not file.is_dir() and (not file.is_file() or file.stat().st_size > LARGE)
+        return file.name in NOT or (not file.is_symlink() and not file.is_dir() and (not file.is_file() or file.stat().st_size > LARGE))
 
     return [n for n in names if skip(Path(folder, n))]

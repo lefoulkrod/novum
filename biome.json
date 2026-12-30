@@ -1,0 +1,19 @@
+{
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "html": { "experimentalFullSupportEnabled": true },
+  "javascript": { "globals": ["chats", "novum"] },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "a11y": { "useButtonType": "off", "useHeadingContent": "off" },
+      "complexity": { "noImportantStyles": "off", "noUselessEscapeInRegex": "off" },
+      "correctness": { "noUndeclaredVariables": "error", "noUnusedImports": "error", "noUnusedVariables": "error", "useParseIntRadix": "off" },
+      "style": { "noDescendingSpecificity": "off", "useTemplate": "off" },
+      "suspicious": { "noAssignInExpressions": "off", "useIterableCallbackReturn": "off" }
+    }
+  },
+  "overrides": [
+    { "includes": ["core/ui/novum.js", "core/built-in/apps/Chat/chats.js"], "linter": { "rules": { "correctness": { "noUnusedVariables": "off" } } } }
+  ]
+}

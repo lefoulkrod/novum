@@ -86,7 +86,7 @@ def test_repair():
 def test_broken_chat():
     plan(Chat=[[["pkill -KILL -f built-in/apps/Chat/main.py"], "It hung, so I started it again."]])
     inside("pkill -STOP -f built-in/apps/Chat/main.py")
-    seen = until(lambda: box(), 90)
+    seen = until(box, 90)
     check("a Chat that hangs is seen", seen and seen["title"] == "Novum is repairing the Chat app", seen)
     check("and started again", until(lambda: web("/apps/Chat/api/chats")[0] == 200, 20) and until(lambda: box() is None, 30), box())
     plan(Chat=[[["sleep 3", "cd /home/agent/apps/Chat && mkdir /home/agent/old-chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec mv {} /home/agent/old-chat/ ';'"], "I put the built-in Chat back."]])

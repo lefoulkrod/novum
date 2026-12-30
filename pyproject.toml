@@ -18,7 +18,8 @@ package = false
 extend-include = ["core/tools/*", "core/built-in/tools/*", "core/built-in/providers/*"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "N", "B", "SLF", "TID", "PLC2701", "PLW0603"]
+select = ["B", "BLE", "C4", "DTZ", "E4", "E7", "E9", "ERA", "F", "I", "N", "PERF", "PIE", "PLC2701", "PLE", "PLW", "RSE", "RUF", "SLF", "T10", "TID", "UP", "W"]
+ignore = ["PERF401", "PLW2901", "RUF001", "RUF002", "RUF003"]       # they are about taste
 preview = true
 explicit-preview-rules = true
 
@@ -26,6 +27,9 @@ explicit-preview-rules = true
 "core/server/main.py" = ["E402"]       # they have to say where the packages are before they import them
 "core/built-in/apps/Chat/main.py" = ["E402"]
 "core/repair/main.py" = ["E402"]
+"core/built-in/apps/Chat/chat/agent/_loop.py" = ["BLE001"]      # whatever goes wrong, the user is told
+"core/repair/work/_work.py" = ["BLE001"]                        # and nobody would repair it, if repair itself stopped
+"tests/*" = ["BLE001"]                                          # and here the next test goes on
 
 [tool.ruff.lint.pep8-naming]
 extend-ignore-names = ["do_*"]        # Python's web server calls them by these names
