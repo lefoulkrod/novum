@@ -1,4 +1,5 @@
 import threading
+import time
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -10,9 +11,10 @@ from chat.problems import Problems
 from ._briefing import Briefing
 from ._shell import Shell
 from ._step import Step
-from ._turn import Turn
+from ._turn import STOPPED, Turn
 
-STOPPED = "[stopped by the user]"
+HOLD = 10           # seconds that somebody waits for news, before being told that there is none
+PAUSE = 0.05        # seconds. What is written together is told together
 SIDE = ("This is a side chat. It began as a copy of {file}. The user asks one thing here, in the next message. "
         "Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here.")
 
@@ -38,6 +40,14 @@ class Agent:
 
     def running(self, cid: str) -> bool:
         return cid in self._turns
+
+    def news(self, cid: str, after: int) -> dict[str, Any]:
+        """Waits until something is new in a chat that works, and gives what the model is writing. after is the mark that was given the last time."""
+        if turn := self._turns.get(cid):
+            turn.wait(after, HOLD)
+            time.sleep(PAUSE)
+        turn = self._turns.get(cid)
+        return {"running": bool(turn), "mark": turn.mark if turn else 0, "draft": turn.draft() if turn else None}
 
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
@@ -75,6 +85,7 @@ class Agent:
                 if turn := self._turns.pop(one, None):
                     with turn.writing:
                         turn.stop = turn.gone = True
+                    turn.changed()
                 if self._errors.pop(one, None):
                     self._problems.set("the last turn", None)
                 self._chats.delete(one)
@@ -104,7 +115,7 @@ class Agent:
                 return
             if not history:     # the chat was deleted
                 return
-            if cid not in self._turns and history[-1].get("content") == STOPPED:
+            if cid not in self._turns and str(history[-1].get("content")).endswith(STOPPED):
                 self._chats.append(cid, message)
                 self._chats.append(cid, {"role": "assistant", "content": STOPPED})
                 return
@@ -138,6 +149,7 @@ class Agent:
                         if unanswered:      # mark the end, so a restart does not carry on with it
                             self._chats.append(cid, {"role": "assistant", "content": STOPPED})
                         del self._turns[cid]
+                        turn.changed()
                         return
                 self._make_folders()
                 self._step.take(cid, turn)
@@ -151,3 +163,4 @@ class Agent:
             with self._lock:
                 self._errors[cid] = wrong
                 self._turns.pop(cid, None)
+            turn.changed()
