@@ -85,19 +85,19 @@ def call(path, body=None):
 
 
 def names():
-    """The models that can chat. Ollama says what each can do, in the list or, before it did that, one by one. Others only make embeddings or pictures."""
-    def chats(model):
+    """The models that can use tools, which an agent needs. Ollama says what each can do, in the list or, before it did that, one by one."""
+    def fits(model):
         can = model.get("capabilities")
         if can is None:
             try:
                 can = call("/api/show", {"model": model["name"]}).get("capabilities")
             except (OSError, ValueError, http.client.HTTPException):
                 can = None
-        return not can or "completion" in can
+        return not can or "tools" in can
 
     found = call("/api/tags")["models"]
     with ThreadPoolExecutor(8) as pool:
-        return sorted(m["name"] for m, yes in zip(found, pool.map(chats, found), strict=True) if yes)
+        return sorted(m["name"] for m, yes in zip(found, pool.map(fits, found), strict=True) if yes)
 
 
 def about(model):
@@ -154,9 +154,13 @@ def read(stream):
 
 def stop(error):
     """Say why, in words for the user first, and if it is about these messages."""
-    why = WHY.get(error.code) or ("Ollama could not run this model. Try again, or pick another one." if error.code >= 500 else
-                                  "Ollama does not take this chat. It may be too long, or there may be something in it that this model cannot use.")
-    print(f"{why}\nOllama returned {error.code}: {error.read().decode(errors='replace')[:1000]}", file=sys.stderr)
+    text = error.read().decode(errors="replace")
+    try:
+        text = str(json.loads(text)["error"])
+    except (ValueError, LookupError, TypeError):
+        pass
+    why = WHY.get(error.code) or f"Ollama {'could not run this model' if error.code >= 500 else 'does not accept this'}: {' '.join(text.split())[:300]}"
+    print(f"{why}\nOllama returned {error.code}: {text[:1000]}", file=sys.stderr)
     sys.exit(REFUSED if error.code in (400, 413, 500) else 1)
 
 
