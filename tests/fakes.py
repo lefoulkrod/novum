@@ -147,3 +147,125 @@ import threading
 threading.Thread(target=serve(8443, "wrong").serve_forever, daemon=True).start()
 serve(443, "cert").serve_forever()
 '''
+# The services that work like OpenAI, each at its own path and as strict as its documentation says it is. A script works as above. A model that is called
+# plain takes no pictures and does not show its thinking. What the user says can also ask for an answer that is cut off, refused or broken on the way.
+COPIES = r"""
+import hashlib, json, re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+broken = set()
+def signed(text): return hashlib.sha256(text.encode()).hexdigest()
+def paired(calls, results): return "a call without its result, or the other way round" if sorted(calls) != sorted(results) or len(set(calls)) != len(calls) else None
+def wrong_items(body):
+    calls, results = [], []
+    if set(body) - {"model", "input", "stream", "store", "instructions", "tools", "include", "reasoning"} or body["store"] is not False: return "Unknown parameter"
+    if any(t["type"] != "function" or t["strict"] is not False or not t["name"] or not t["parameters"] for t in body["tools"]): return "tools"
+    for i in body["input"]:
+        kind = i.get("type", "message")
+        if kind == "function_call": json.loads(i["arguments"]); calls.append(i["call_id"])
+        elif kind == "function_call_output":
+            if i["call_id"] not in calls: return "No tool call found for function call output"
+            results.append(i["call_id"])
+        elif kind == "reasoning":
+            if i["encrypted_content"] != signed(i["summary"][0]["text"]): return "The encrypted content could not be verified"
+        elif i["role"] == "user" and (not i["content"] or any(p["type"] not in ("input_text", "input_image") or p["type"] == "input_text" and not p["text"] for p in i["content"])): return "content"
+        elif i["role"] not in ("user", "assistant"): return "role"
+    return paired(calls, results)
+def wrong_messages(name, body):
+    waits, turn = [], max([n for n, m in enumerate(body["messages"]) if m["role"] == "user"], default=0)
+    if set(body) - {"model", "messages", "stream", "tools", "stream_options"} or name == "mistral" and "stream_options" in body: return "Extra inputs are not permitted"
+    for n, m in enumerate(body["messages"]):
+        if m["role"] == "system" and n: return "system message must be the first"
+        if m["role"] == "tool":
+            if m["tool_call_id"] not in waits: return "tool_call_id is not known"
+            waits.remove(m["tool_call_id"]); continue
+        if waits: return "a call without its result"
+        if m["role"] != "assistant": continue
+        if name == "deepseek" and body.get("tools") and not isinstance(m.get("reasoning_content"), str): return "The reasoning_content in the thinking mode must be passed back to the API."
+        if name != "deepseek" and "reasoning_content" in m or name != "groq" and "reasoning" in m: return "property is unsupported"
+        for d in m.get("reasoning_details") or []:
+            if name != "openrouter" or d["signature"] != signed(d["text"]): return "reasoning_details"
+        for k, c in enumerate(m.get("tool_calls") or []):
+            json.loads(c["function"]["arguments"]); waits.append(c["id"])
+            if set(c) - {"id", "type", "function", *(["extra_content"] if name == "google" else [])}: return "tool_calls: Extra inputs"
+            if name == "mistral" and not re.fullmatch(r"[a-zA-Z0-9]{9}", c["id"]): return "Tool call id must be a-z, A-Z, 0-9, with a length of 9."
+            if name == "google" and n > turn and not k and c.get("extra_content", {}).get("google", {}).get("thought_signature") not in ("skip_thought_signature_validator", signed(c["function"]["arguments"])): return "Function call is missing a thought_signature"
+    return "a call without its result" if waits else None
+def text_of(content): return content if isinstance(content, str) else "".join(p.get("text", "") for p in content or [])
+class H(BaseHTTPRequestHandler):
+    def answer(self, status, out, kind="application/json"):
+        self.send_response(status); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(out.encode())
+    def fail(self, status, text, code=None):
+        name = self.path.split("/")[1]
+        out = {"error": {"message": text, "type": "invalid_request_error", "param": None, "code": code}}
+        self.answer(status, json.dumps([out] if name == "google" else {"object": "error", "message": text, "type": code} if name == "mistral" else out))
+    def allowed(self):
+        if self.headers["Authorization"] in ("Bearer key", "Bearer poor") or self.path.startswith("/other/"): return True
+        self.fail(400 if self.path.startswith("/google/") else 401, "API key not valid. Please pass a valid API key." if self.path.startswith("/google/") else "Incorrect API key provided")
+    def do_GET(self):
+        if not self.allowed(): return
+        name, path = self.path.split("/", 2)[1:]
+        more = {"openai": [{"id": "gpt-9-2026-01-01", "created": 5}, {"id": "gpt-9", "created": 5}, {"id": "gpt-8", "created": 3}, {"id": "gpt-image-9", "created": 9}, {"id": "text-embedding-9", "created": 9}],
+                "google": [{"id": "models/gemini-8-flash"}, {"id": "models/gemini-9-flash"}, {"id": "models/gemini-9-flash-image"}, {"id": "models/gemma-9"}],
+                "mistral": [{"id": i, "created": 5, "aliases": ["m-latest"] if i != "m-latest" else ["m-2612"], "max_context_length": 1000, "capabilities": {"completion_chat": True, "function_calling": True, "vision": True}} for i in ("m-2612", "m-latest")]
+                         + [{"id": "m-ocr", "created": 5, "aliases": [], "capabilities": {"completion_chat": False, "function_calling": False}}],
+                "groq": [{"id": "llama-9-instruct", "created": 5, "active": True, "context_window": 1000}, {"id": "whisper-9", "created": 6, "active": True}, {"id": "gone", "created": 7, "active": False}],
+                "deepseek": [{"id": "deepseek-flash", "context_window": 1000, "input_modalities": ["text", "image"], "output_modalities": ["text"]}],
+                "openrouter": [{"id": i, "created": c, "context_length": 1000, "architecture": {"input_modalities": ["text", "image"], "output_modalities": o}} for i, c, o in (("b/two", 2, ["text"]), ("a/one", 1, ["text"]), ("c/draws", 3, ["image", "text"]), ("d/image", 3, ["image"]))],
+                "xai": [{"id": "grok-8", "created": 1, "input_modalities": ["text"], "output_modalities": ["text"], "aliases": []}, {"id": "grok-9", "created": 2, "input_modalities": ["text", "image"], "output_modalities": ["text"], "aliases": ["grok-latest"]}, {"id": "grok-imagine", "created": 3, "output_modalities": ["image"]}],
+                "other": [{"id": "local"}, {"id": "text-embedding-local"}]}[name]
+        if path in ("v1/models", "v1/models?supported_parameters=tools", "v1/language-models"): self.answer(200, json.dumps({"models" if name == "xai" else "data": more}))
+        elif name == "xai": self.answer(200, json.dumps({"id": path.split("/")[-1], "context_length": 1000}))
+        else: self.fail(404, "not found")
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not self.allowed(): return
+        name, path = self.path.split("/", 2)[1:]
+        new = name in ("openai", "xai")
+        said = body["input"] if new else body["messages"]
+        why = "Unknown path" if path != ("v1/responses" if new else "v1/chat/completions") else wrong_items(body) if new else wrong_messages(name, body)
+        plain, pictures = body["model"] == "plain", "data:image/png;base64," in json.dumps(said)
+        if self.headers["Authorization"] == "Bearer poor": return self.fail(429, "You exceeded your current quota", "insufficient_quota")
+        if plain and "reasoning" in body: return self.fail(400, "Your organization must be verified to generate reasoning summaries.")
+        if plain and "include" in body: return self.fail(400, "Encrypted content is not supported with this model.")
+        if plain and pictures: return self.fail(400, "This model does not support image input")
+        with open("/tmp/copies.jsonl", "a") as f: f.write(json.dumps({"service": name, "body": body, "wrong": why}) + "\n")
+        if why: return self.fail(400, why)
+        todo, ran, asked = [], 0, ""
+        for m in said:
+            if m.get("role") == "user" and not (t := text_of(m["content"])).startswith("<system-message>"):
+                asked = t
+                if t.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(t)[0], 0
+            elif m.get("role") == "tool" or m.get("type") == "function_call_output": ran += 1
+        call = json.dumps({"command": todo[ran]}) if ran < len(todo) else None
+        thought, words = f"thought {len(said)}", ["" if call else f"{name} ", "" if call else "is done"]
+        end = "length" if "CUT" in asked else "content_filter" if "REFUSE" in asked else "tool_calls" if call else "stop"
+        parts = (self.items if new else self.chunks)(name, thought, words, call or ('{"command": "touch /tmp/cu' if end == "length" else None), end, len(said), plain)
+        if "BREAK" in asked and name not in broken: broken.add(name); parts = parts[:1]
+        self.answer(200, ": keep-alive\n\n" + "".join(f"data: {json.dumps(p)}\n\n" for p in parts) + "data: [DONE]\n\n", "text/event-stream")
+    def items(self, name, thought, words, call, end, n, plain):
+        out, items = [], []
+        def done(item): out.append({"type": "response.output_item.done", "output_index": len(items), "item": item}); items.append(item)
+        if not plain:
+            out += [{"type": "response.reasoning_summary_text.delta", "output_index": 0, "summary_index": 0, "delta": d} for d in (thought[:4], thought[4:])]
+            done({"id": f"rs_{n}", "type": "reasoning", "summary": [{"type": "summary_text", "text": thought}], "encrypted_content": signed(thought)})
+        if words[0] and end != "content_filter":
+            out += [{"type": "response.output_text.delta", "output_index": len(items), "content_index": 0, "delta": w} for w in words]
+            done({"id": f"msg_{n}", "type": "message", "role": "assistant", "status": "completed", "phase": "final_answer", "content": [{"type": "output_text", "text": "".join(words), "annotations": []}]})
+        if call: done({"id": f"fc_{n}", "type": "function_call", "call_id": f"call_{n}", "name": "shell", "arguments": call, "status": "completed"})
+        usage = {"input_tokens": 100, "output_tokens": 10}
+        if end in ("length", "content_filter"): return [*out, {"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens" if end == "length" else end}, "output": items, "usage": usage}}]
+        return [*out, {"type": "response.completed", "response": {"status": "completed", "output": items, "usage": usage}}]
+    def chunks(self, name, thought, words, call, end, n, plain):
+        halves = [] if plain else [thought[:4], thought[4:]]
+        think = {"deepseek": lambda t: {"reasoning_content": t}, "groq": lambda t: {"reasoning": t}, "other": lambda t: {"reasoning_content": t},
+                 "openrouter": lambda t: {"reasoning": t, "reasoning_details": [{"type": "reasoning.text", "text": t, "index": 0, "format": "x", "signature": signed(thought) if t == halves[1] else None}]},
+                 "mistral": lambda t: {"content": [{"type": "thinking", "thinking": [{"type": "text", "text": t}]}]}}.get(name)
+        deltas = [think(t) for t in halves] if think else []
+        if end != "content_filter": deltas += [{"content": w} for w in words]
+        if call and name == "google": deltas.append({"tool_calls": [{"id": f"call-{n}", "type": "function", "function": {"name": "shell", "arguments": call}, "extra_content": {"google": {"thought_signature": signed(call)}}}]})
+        elif call: deltas += [{"tool_calls": [{"index": 0, "id": f"{n:09}", "type": "function", "function": {"name": "shell", "arguments": ""}}]}, *({"tool_calls": [{"index": 0, "function": {"arguments": a}}]} for a in (call[:9], call[9:]))]
+        out = [{"choices": [{"index": 0, "delta": {"role": "assistant", **d}, "finish_reason": None}]} for d in deltas]
+        return [*out, {"choices": [{"index": 0, "delta": {}, "finish_reason": end}]}, {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}]
+    def log_message(self, *a): pass
+ThreadingHTTPServer(("127.0.0.1", 9997), H).serve_forever()
+"""
