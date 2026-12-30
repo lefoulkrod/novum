@@ -3,7 +3,7 @@
 import { $, el, post, stage, state } from "./common.js";
 import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
-import { repair } from "./repair.js";
+import { answers, repair } from "./repair.js";
 import { setup } from "./setup.js";
 import { arrive, homeOf, was } from "./tree.js";
 import { forget, frames, reload, tell } from "./views.js";
@@ -84,7 +84,7 @@ export function save(smooth) {
   }).catch(unsure).finally(() => { saves--; });
 }
 function unsure() { version = null; mark = ""; asking?.abort(); }      // read the layout anew, now
-document.addEventListener("visibilitychange", () => { if (document.hidden) asking?.abort(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { asking?.abort(); answers(true); } });
 export async function follow() {                      // for ever. The server answers when something changed
   while (true) {
     // Nobody sees this page. A browser has only 6 connections to novum for all its tabs, so this one gives its own back
@@ -99,7 +99,8 @@ export async function refresh(signal) {               // with a signal, it waits
   let now;
   mark = "";                                          // until all of the answer is used
   try { now = await (await fetch("/api/views" + (knew && "?after=" + knew), { signal })).json(); }
-  catch (e) { if (e.name !== "AbortError") $("#status").textContent = "novum is not answering. Trying again."; return; }
+  catch (e) { if (e.name !== "AbortError") answers(false); return; }
+  answers(true);
   try {
     if (drag || saves || began !== version) return;
     release ??= now.release;

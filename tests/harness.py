@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -78,8 +79,9 @@ def go(page, url):
         try:
             return page.goto(url)
         except playwright.sync_api.Error as e:
-            if "ERR_NETWORK_CHANGED" not in str(e):
+            if not re.search("ERR_NETWORK_CHANGED|chrome-error:", str(e)):      # the second is its page about that, which can come late
                 raise
+            time.sleep(0.2)
     return page.goto(url)
 
 
