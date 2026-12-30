@@ -7,6 +7,7 @@ from server.layout import Layout
 from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
+from server.providers import Providers
 from server.recovery import Recovery
 from server.watch import Watch
 
@@ -21,6 +22,7 @@ class Site:
     runner: Runner
     layout: Layout
     programs: Programs
+    providers: Providers
     problems: Problems
     logs: Logs
     recovery: Recovery
@@ -33,7 +35,7 @@ class Site:
         place, version, wrong = self.layout.read()
         style = str(self.layout.style.stat().st_mtime_ns) if self.layout.style.is_file() else None
         return {"views": self.apps.views(), "layout": place, "first": self.layout.first(), "version": version, "problem": wrong, "style": style,
-                "release": self.release, "recovery": self.recovery.on, "problems": self.problems.all()}
+                "release": self.release, "recovery": self.recovery.on, "setup": self.providers.missing(), "problems": self.problems.all()}
 
     def look(self) -> None:
         """Write down what is wrong with the layout and the views."""

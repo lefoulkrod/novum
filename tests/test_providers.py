@@ -78,12 +78,12 @@ def test_providers():
         list(pool.map(provider, MODELS))
 
 
-def test_setup():
+def test_connect():
     """What the setup screen asks a provider."""
     def setup(name, more=""):
         return json.loads(inside(f"{more} {FOLDER}/{name} --setup"))
     for name, host in (("anthropic", "api.anthropic.com"), ("openai", "api.openai.com"), ("google", "generativelanguage.googleapis.com"), ("openrouter", "openrouter.ai")):
-        said = setup(name, "env -u ANTHROPIC_BASE_URL")
+        said = setup(name, "env -u ANTHROPIC_BASE_URL -u OPENAI_BASE_URL")
         check(f"{name} says what key it needs, and for where", not said["ready"] and not said["key"]["saved"] and said["key"]["name"] == name and said["key"]["host"] == host and said["key"]["page"].startswith("https://"), said)
     check("a provider with a key is ready", setup("openai", "OPENAI_API_KEY=key")["ready"])
     for name, wrong, right, saved in (("ollama", "http://127.0.0.1:9997", "http://127.0.0.1:9999/", "http://127.0.0.1:9999"), ("other", "http://127.0.0.1:9999", "http://127.0.0.1:9997/other/v1", "http://127.0.0.1:9997/other/v1")):

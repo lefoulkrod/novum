@@ -12,14 +12,14 @@ Novum has very few opinions. It gives the agent a computer, a page to put things
 
 ## Start
 
-You need Docker, and an Anthropic key or your own Ollama. Start Ollama with `OLLAMA_HOST=0.0.0.0`, so that novum can reach it.
+You need Docker, and an AI model: a key for Anthropic, OpenAI, Google, OpenRouter or another service, or your own Ollama. Start Ollama with `OLLAMA_HOST=0.0.0.0`, so that novum can reach it.
 
 ```bash
 git clone https://github.com/lefoulkrod/novum && cd novum
 ./dev up
 ```
 
-Open http://localhost:4100 and ask for something.
+Open http://localhost:4100, connect the model and ask for something.
 
 The agent can reach the internet and your local network.
 

@@ -20,6 +20,7 @@ from server.layout import Layout
 from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
+from server.providers import Providers
 from server.recovery import Recovery
 from server.trust import trust
 from server.watch import Watch
@@ -72,13 +73,14 @@ def main() -> None:
         make_folder(folder)
         shutil.chown(folder, USER, USER)
     programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, tools), str(CORE / "tools"), os.environ["PATH"]]), **env})
+    providers = Providers(BUILT_IN / "providers", PROVIDERS if normal else None, HOME / "model.json", programs)
     installs = Installs(apps, INTERNAL / "install", programs, problems, logs)
     runner = Runner(apps, installs, INTERNAL, SHARED, programs, problems, logs)
     place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
     layout = Layout(place / "layout.json", place / "style.css", UI / "layout.json", apps)
-    site = Site(UI, release(), apps, installs, runner, layout, programs, problems, logs, recovery, watch)
+    site = Site(UI, release(), apps, installs, runner, layout, programs, providers, problems, logs, recovery, watch)
     for folder in (place, RUN):         # the layout and the style, and the problems
         watch.add(folder)
 

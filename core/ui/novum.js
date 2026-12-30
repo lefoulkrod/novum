@@ -118,6 +118,7 @@ const novum = (() => {
     // The page
     view,                                             // the name of this view in the layout
     show: view => tell({ show: view }),               // opens a view, or brings it to the front
+    setup: () => tell({ setup: 1 }),                  // opens Model providers, where the user connects one and picks a model
     seen: use => { watchers.push(use); use(seen); },  // calls use(true) or use(false) now, and each time the user begins or stops seeing this view. A view that
                                                       // is not seen keeps running: in a tab behind another one, minimized, or in a page in the background
   };

@@ -43,7 +43,7 @@ from harness import (
     until,
     web,
 )
-from test_providers import test_providers, test_setup
+from test_providers import test_connect, test_providers
 from test_secrets import (
     test_any_text,
     test_carried,
@@ -58,6 +58,7 @@ from test_secrets import (
     test_silent_secrets,
     test_window,
 )
+from test_setup import test_setup
 
 
 def test_shell():
@@ -1052,12 +1053,13 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
-    "models": [(test_models, test_failing_install), (test_providers, test_setup)],
+    "models": [(test_models, test_failing_install), (test_providers, test_connect)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
     "recovery": [(test_recovery,)],
     "button": [(test_recovery_button,)],
     "stopping": [(test_stopping,)],
     "user": [(test_user,), (test_pkill,)],
+    "setup": [(test_setup,)],
 }
 
 
@@ -1075,7 +1077,8 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
-        inside("""echo '{"provider": "ollama", "model": "fake"}' > /home/agent/model.json""")
+        if GROUP != "setup":
+            inside("""echo '{"provider": "ollama", "model": "fake"}' > /home/agent/model.json""")
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
         blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat").split())
         for step in STEPS[GROUP]:

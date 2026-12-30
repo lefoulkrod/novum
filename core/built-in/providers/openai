@@ -127,7 +127,7 @@ def plain(status, text, model=""):
 
 
 def lost(error):
-    return FailedError(f"{who()} does not answer. Try again." if SERVICE["url"] else f"Nothing answers at {URL}. Check that it is running.", str(error))
+    return FailedError(f"{who()} does not answer. Try again." if SERVICE["url"] else f"Nothing answers at {URL}. Check that it is running.", str(getattr(error, "reason", error)))
 
 
 # ---- the models ----

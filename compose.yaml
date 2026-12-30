@@ -6,8 +6,6 @@ services:
     image: ${NOVUM_IMAGE:-novum}
     container_name: ${NOVUM_NAME:-novum}
     environment:
-      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      MODEL: ${MODEL:-deepseek-v4.1-flash:cloud}
       HTTPS_PROXY: http://secrets:8080          # it puts real secrets in place of fake ones
       https_proxy: http://secrets:8080
       NO_PROXY: localhost,127.0.0.1,host.docker.internal

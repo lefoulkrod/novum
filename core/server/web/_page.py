@@ -102,7 +102,11 @@ class Page(BaseHTTPRequestHandler):
         elif path == "/style.css":
             self.send_file(site.layout.style.parent, site.layout.style.name)
         elif path == "/api/views":
-            self.send_now(parse_qs(self.path.partition("?")[2]).get("after", [""])[0])
+            self.send_now(self.asked("after"))
+        elif path == "/api/providers":
+            self.send(site.providers.all())
+        elif provider := re.fullmatch(r"/api/providers/([^/]+)(/models)?", path):
+            self.send(site.providers.models(provider[1]) if provider[2] else site.providers.one(provider[1], self.asked("address")))
         else:
             app, name = self.app()
             if app and self.may_show():
@@ -110,6 +114,10 @@ class Page(BaseHTTPRequestHandler):
                 self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
             else:
                 self.send({"error": "not found"}, code=404)
+
+    def asked(self, name: str) -> str:
+        """What the address says after the question mark."""
+        return parse_qs(self.path.partition("?")[2]).get(name, [""])[0]
 
     def send_now(self, after: str) -> None:
         """All that the page shows, and a mark of it. A page that has it already gives that mark as after, and is answered when something is different."""
@@ -129,7 +137,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|recovery)", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|recovery|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -150,6 +158,9 @@ class Page(BaseHTTPRequestHandler):
                 return self.send({"error": "the style cannot be changed"}, code=409)
         elif self.path == "/api/recovery":
             return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
+        elif provider := re.fullmatch(r"/api/providers/([^/]+)/(connect|test)", unquote(self.path)):
+            providers = self.site.providers
+            return self.send({"problem": providers.connect(provider[1], str(body.get("address"))) if provider[2] == "connect" else providers.test(provider[1], str(body.get("model")))})
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})

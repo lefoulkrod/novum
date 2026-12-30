@@ -17,10 +17,23 @@ class Programs:
 
     def start(self, command: Sequence[str | Path], folder: Path, out: IO[bytes], err: IO[bytes], **env: str) -> subprocess.Popen[bytes]:
         """Start a program in a group of its own, so that kill also ends what it started."""
-        user = self._user
         for to in (out, err):       # else it could write there, but not open it by a name such as /dev/stderr
-            os.fchown(to.fileno(), user.pw_uid, user.pw_gid)
-        return subprocess.Popen(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True,
+            os.fchown(to.fileno(), self._user.pw_uid, self._user.pw_gid)
+        return self._start(command, folder, subprocess.DEVNULL, out, err, env)
+
+    def ask(self, command: Sequence[str | Path], given: str, wait: float) -> tuple[int, str, str]:
+        """Runs a program that is done soon. Gives its exit code, what it printed, and its errors. After wait seconds it is killed."""
+        with self._start(command, Path(self._user.pw_dir), subprocess.PIPE, subprocess.PIPE, subprocess.PIPE, {}) as proc:
+            try:
+                out, err = proc.communicate(given.encode(), wait)
+            except subprocess.TimeoutExpired:
+                self.kill(proc)
+                out, err = proc.communicate()
+            return proc.returncode, out.decode(errors="replace"), err.decode(errors="replace")
+
+    def _start(self, command: Sequence[str | Path], folder: Path, given: int, out: IO[bytes] | int, err: IO[bytes] | int, env: Mapping[str, str]) -> subprocess.Popen[bytes]:
+        user = self._user
+        return subprocess.Popen(command, cwd=folder, stdin=given, stdout=out, stderr=err, start_new_session=True,
                                 user=user.pw_uid, group=user.pw_gid, extra_groups=os.getgrouplist(user.pw_name, user.pw_gid),
                                 env={**self._env, **env})
 

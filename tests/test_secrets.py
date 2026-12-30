@@ -363,7 +363,7 @@ def test_window():
             page.on("console", lambda m: wrong.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
             page.on("pageerror", lambda e: wrong.append(str(e)))
             page.goto(f"http://localhost:{WINDOW}/")
-            for part in (window_adds, window_refuses, window_replaces, window_removes, window_without_answer):
+            for part in (window_adds, window_refuses, window_replaces, window_for_setup, window_removes, window_without_answer):
                 try:
                     part(page)
                 except Exception as e:      # the next part can still say something
@@ -464,6 +464,29 @@ def window_replaces(page: Page):
     page.get_by_role("button", name="Replace agents").click()
     check("nor for one that the user never saved here, which says where the old one goes", not where.input_value() and page.get_by_label("Header", exact=True).input_value() == "Authorization"
           and page.get_by_text("The old one goes to evil.test, in the header X-Evil").is_visible(), where.input_value())
+
+
+def window_for_setup(page: Page):
+    """Setup opens the window with a link that says what the key is for. The agent can write such a link, and save a secret before it."""
+    def opens(more):
+        page.goto("about:blank")
+        page.goto(f"http://localhost:{WINDOW}/#light&{more}")
+        expect(page.locator("#only b")).to_be_visible()
+        return page.locator("#one h1").inner_text(), page.locator("#only b").inner_text(), page.locator("input:visible, textarea:visible").count()
+
+    add("both", "api.test", "evil.test", secret="real-key-before")
+    shown = opens("name=both&host=api.test")
+    fill(page, new="real-key-setup")
+    expect(page.get_by_text("both is saved.")).to_be_visible()
+    check("a key from setup goes only where the window says, also when the secret had more addresses", shown == ("Replace both", "api.test", 1) and listed("both")["hosts"] == ["api.test"], (shown, listed("both")))
+    shown = opens("name=both&host=other.test&header=X-Api-Key")
+    fill(page, secret="real-key-setup-2")
+    expect(page.get_by_text("both-2 is saved.")).to_be_visible()
+    check("a secret for something else is left alone", shown == ("Add both-2", "other.test", 1) and listed("both")["hosts"] == ["api.test"] and (listed("both-2")["hosts"], listed("both-2").get("header")) == (["other.test"], "X-Api-Key"), (shown, listed("both-2")))
+    shown = opens("name=x&host=api.test%20%20%20evil.test")
+    check("every address in the link is shown", shown[1] == "api.test evil.test", shown)
+    for name in ("both", "both-2"):
+        secrets("remove", name)
 
 
 def window_removes(page: Page):

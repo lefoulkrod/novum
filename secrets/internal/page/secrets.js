@@ -67,6 +67,22 @@ function form(s) {
   $(s ? "#secret" : "#name").focus();
 }
 function show(one) { $("#one").hidden = !one; $("#all").hidden = one; if (!one) $("form").reset(); }
+
+// Novum's setup opens this window for one key, with the name and the only address in the link: #light&name=openai&host=api.openai.com&header=Authorization.
+// Anybody can make such a link, also the agent, so the address is what the user sees first, right above the button. A saved one is not used.
+let wanted = null;
+async function want(name, host, header) {
+  const saved = await ask("GET", "/secrets"), is = n => saved.find(s => s.name === n);
+  let free = name;
+  for (let n = 2; is(free) && !is(free).hosts.includes(host); n++) free = `${name}-${n}`;      // the name is taken by a secret for something else
+  form(is(free) ?? null);
+  $("#name").value = free; $("#hosts").value = host; $("#header").value = header || USUAL;
+  $("#one h1").textContent = `${old ? "Replace" : "Add"} ${free}`;
+  $("#only b").textContent = host;
+  for (const s of ["#named", "#where", "#hint", "#more", "#back"]) $(s).hidden = true;
+  $("#only").hidden = false; $("#secret").focus();
+  wanted = free;
+}
 const lines = () => { $("#hosts").rows = $("#hosts").value.split("\n").length; };      // the box is as high as what is in it
 $("#hosts").oninput = lines;
 // People paste a whole address, so only the host of it is taken
@@ -80,7 +96,7 @@ $("#secret").onpaste = $("#secret").ondrop = e => {
 $("#add").onclick = $("#none button").onclick = () => form(null);
 const back = () => { show(false); said(""); ($("#add").hidden ? $("#none button") : $("#add")).focus(); };
 $("#back").onclick = back;
-addEventListener("keydown", e => { if (e.key === "Escape" && !$("#one").hidden) back(); });
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("#one").hidden && !wanted) back(); });
 $("form").onsubmit = async e => {
   e.preventDefault();
   const hosts = typed(), name = old?.name ?? $("#name").value.trim().toLowerCase().replace(/\s+/g, "-"), secret = $("#secret").value, header = $("#header").value.trim() || USUAL;
@@ -91,12 +107,20 @@ $("form").onsubmit = async e => {
   try {
     const now = await (old ? ask("PUT", at(name), { hosts, header, secret }) : ask("POST", "/secrets", { name, hosts, header, secret }));
     known.set(name, { hosts: now.hosts, header: now.header });
+    if (wanted) {
+      $("form").reset(); $("#one").hidden = true; $("#done").hidden = false; $("#done h1").textContent = `${name} is saved.`; said("");
+      window.close();     // the browser allows it if setup opened this. If not, the text says what to do
+      return;
+    }
     await list(); show(false); $("#add").focus();
     said(old ? `${name} is replaced.` : `${name} is saved. Your agent can use it now.`);
   } catch (wrong) { said(wrong.message, true); }
   save.disabled = false;
 };
 
-if (/^#(light|dark)$/.test(location.hash)) document.documentElement.style.colorScheme = location.hash.slice(1);      // as novum's page is now
-list().catch(e => said(e.message, true));
+window.opener = null;       // the setup screen only looks if this window is still open
+const link = new URLSearchParams(location.hash.slice(1));
+for (const scheme of ["light", "dark"]) if (link.has(scheme)) document.documentElement.style.colorScheme = scheme;      // as novum's page is now
+if (link.get("name") && link.get("host")) $("#all").hidden = true;      // so that the list is not seen for a moment
+(link.get("name") && link.get("host") ? want(link.get("name"), link.get("host").toLowerCase(), link.get("header")) : list()).catch(e => said(e.message, true));
 })();
