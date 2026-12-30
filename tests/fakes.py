@@ -1,9 +1,10 @@
 """What the tests put in the place of services: programs that run in containers, and write down what they are sent."""
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
-# A command can be [command, wait, why], and {"together": [...]} is several in one step.
+# A command can be [command, wait, why], and {"together": [...]} is several in one step. It thinks before it answers BREAK, and breaks on the way the first time.
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+broken = []
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}]}')
@@ -21,7 +22,13 @@ class H(BaseHTTPRequestHandler):
                 elif m["role"] == "tool": ran += 1
             m = {"role": "assistant", "content": "done"}
             if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
-            out = {"message": m, "prompt_eval_count": 100, "eval_count": 10}
+            parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "eval_count": 10}]
+            if body["messages"][-1]["content"] == "BREAK":
+                parts.insert(0, {"message": {"role": "assistant", "content": "", "thinking": "hm"}})
+                if not broken: broken.append(1); parts[2:] = [{"error": "it broke"}]
+            self.send_response(200); self.end_headers()
+            for p in parts: self.wfile.write(json.dumps(p).encode() + b"\n"); self.wfile.flush()
+            return
         data = json.dumps(out).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
     def log_message(self, *a): pass
@@ -83,7 +90,7 @@ class H(BaseHTTPRequestHandler):
         for n, (kind, more, delta, field, text) in enumerate(blocks, 1):
             events += [{"type": "content_block_start", "index": n, "content_block": {"type": kind, **more}}, *({"type": "content_block_delta", "index": n, "delta": {"type": delta, field: p}} for p in (text[:9], text[9:]))]
         events += [{"type": "message_delta", "delta": {"stop_reason": end}, "usage": {"output_tokens": 10}}, {"type": "message_stop"}]
-        if "BREAK" in said and not broken: broken.append(1); events[4:] = [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]
+        if "BREAK" in said and not broken.count(body["system"][0]["text"]): broken.append(body["system"][0]["text"]); events[4:] = [{"type": "error", "error": {"type": "overloaded_error", "message": "Overloaded"}}]
         self.answer(200, "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events), "text/event-stream")
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", 9998), H).serve_forever()

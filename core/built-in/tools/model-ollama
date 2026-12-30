@@ -3,6 +3,7 @@
 
 /core/help/models.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
 import base64
+import http.client
 import json
 import os
 import sys
@@ -17,9 +18,12 @@ REFUSED = 3
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
 
 
-def call(path, body=None, wait=10):
-    req = urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=wait) as r:
+def send(path, body=None, wait=10):
+    return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=wait)
+
+
+def call(path, body=None):
+    with send(path, body) as r:
         return json.load(r)
 
 
@@ -29,22 +33,50 @@ def about(model):
 
 
 def ask(model, messages, tools):
-    body = {"model": model, "stream": False, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
+    body = {"model": model, "stream": True, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
     attempt = 0
     while True:
         try:
             start = time.time()
-            reply = call("/api/chat", body, 900)
-            return {"message": reply["message"], "time": start, "seconds": round(time.time() - start, 1),
-                    "tokens_in": reply.get("prompt_eval_count", 0), "tokens_out": reply.get("eval_count", 0)}
+            with send("/api/chat", body, 900) as r:
+                message, end = read(r)
+            return {"message": message, "time": start, "seconds": round(time.time() - start, 1),
+                    "tokens_in": end.get("prompt_eval_count", 0), "tokens_out": end.get("eval_count", 0)}
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503) or attempt == 3:
                 stop(e)
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
                 sys.exit(f"cannot reach Ollama at {URL}: {e}")
+        show(again=True)
         time.sleep(5 * 2 ** attempt)
         attempt += 1
+
+
+def show(**piece):
+    print(json.dumps(piece), flush=True)
+
+
+def read(stream):
+    """The answer comes in parts, and each is shown at once. Gives the whole message, and the last part, which says what it cost."""
+    message = {"role": "assistant", "content": ""}
+    for line in stream:
+        try:
+            part = json.loads(line)
+        except ValueError:      # half a line
+            break
+        if "error" in part:
+            raise OSError(part["error"])
+        new = part["message"]
+        for field, kind in (("content", "text"), ("thinking", "thinking")):
+            if new.get(field):
+                show(**{kind: new[field]})
+                message[field] = message.get(field, "") + new[field]
+        if new.get("tool_calls"):
+            message["tool_calls"] = message.get("tool_calls", []) + new["tool_calls"]
+        if part.get("done"):
+            return message, part
+    raise OSError("the answer was cut off")
 
 
 def stop(error):

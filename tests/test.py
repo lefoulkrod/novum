@@ -770,6 +770,15 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     text = json.dumps(claude("models")[-1]["body"])
     check("and the edit counts", "shorter" in text and "echo three" not in text and "result is not known" in text, text[-3000:])
 
+    def printed(tool, model):
+        asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": "BREAK"}]}
+        return [json.loads(line) for line in inside(f"ANTHROPIC_API_KEY=key /core/built-in/tools/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
+    for tool, model, pieces in (("model-ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
+                                ("model-anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}])):
+        *before, last = printed(tool, model)
+        said = {k: "".join(p.get(name, "") for p in before[before.index({"again": True}):]) for k, name in (("content", "text"), ("thinking", "thinking"))}
+        check(f"{tool} prints pieces of the answer as they come, says when it asks again, and ends with the message", before == pieces and {k: last["message"][k] for k in said} == said, [before, last])
+
     pick("model-ollama", "blind")
     say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; look /tmp/q.png")
     finish("blind")
