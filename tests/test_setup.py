@@ -2,7 +2,7 @@
 import json
 
 from harness import PORT, VIEWS, chat, check, finish, go, inside, until, web
-from playwright.sync_api import Page, expect, sync_playwright
+from playwright.sync_api import Page, Route, expect, sync_playwright
 
 NAMES = ["Anthropic", "DeepSeek", "Google", "Groq", "Mistral", "Ollama", "OpenAI", "OpenRouter", "xAI", "Other"]
 
@@ -128,6 +128,13 @@ def a_part_fails(page: Page):
     """A browser stops what it loads when a container starts, because the network changes."""
     for file in ("/windows/draw.js", "/windows/setup.css", "/novum.js", "/chats.js"):
         page.route(f"**{file}", lambda route: route.abort("failed"), times=1)
+    lost: list[str] = []            # by one view, which is whole the fourth time. The view also asks for the file itself, to see if it is there again
+    def lose(route: Route):
+        if route.request.resource_type != "script" or len(lost) == 3:
+            return route.continue_()
+        lost.append(route.request.url)
+        route.abort("failed")
+    page.route("**/chat/chat.js", lose)
     go(page, f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     expect(view.get_by_role("button", name="gpt-9")).to_be_visible()
