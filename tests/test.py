@@ -590,14 +590,18 @@ def test_layout():
     def now():
         return json.loads(web("/api/views")[1])
     first = now()
-    names = [p["tabs"] for p in first["layout"]["docked"]["row"]]
+    def tabs():
+        return [p["tabs"] for p in now()["layout"]["spaces"][0]["docked"]["row"]]
+    names = tabs()
     check("the first layout has the history and the chat", names == [["Chat/history"], ["Chat/chat"]] and "Chat/history" in inside("cat /home/agent/layout.json"), first)
-    place = {"docked": {"tabs": ["Chat/chat"]}, "windows": [{"tabs": ["Chat/history"], "left": 10}], "closed": []}
+    place = {"spaces": [{"name": "Main", "docked": {"tabs": ["Chat/chat"]}, "windows": [{"tabs": ["Chat/history"], "left": 10}]}, {"name": "Play", "pinned": True, "docked": {"tabs": ["Chat/chat"]}}], "space": "Play", "closed": []}
     check("the page can save a layout", web("/api/layout", {"layout": place, "version": first["version"]})[0] == 200 and now()["layout"] == place, now())
     check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
-    inside("""echo '{"docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "mine": 2, "fill": "Notes"}' > /home/agent/layout.json""")
+    inside("""echo '{"spaces": [{"name": "Main", "docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "fill": "Notes"}], "mine": 2}' > /home/agent/layout.json""")
     check("extra keys in a layout are left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
-    unusable = ["[]", "{}", '{"docked": {"row": [5]}}', '{"docked": {"tabs": "Chat"}}', '{"docked": {"tabs": ["a"], "size": "big"}}', '{"windows": {}}', '{"windows": [], "closed": 1}', '{"windows": [], "header": 1}', '{"docked": NaN}', '{"docked":' + "[" * 100000, '{"docked":']
+    spaces = ["", '{"name": "a"}', '{"windows": []}', '{"name": "", "windows": []}', '{"name": "a", "windows": []}, {"name": "a", "windows": []}', *(f'{{"name": "a", {s}}}' for s in ('"docked": {"row": [5]}', '"docked": {"tabs": "Chat"}', '"docked": {"tabs": ["a"], "size": "big"}', '"windows": {}', '"docked": NaN'))]
+    good = '{"spaces": [{"name": "a", "windows": []}], '
+    unusable = ["[]", "{}", '{"docked": {"tabs": ["Chat/chat"]}}', *(f'{{"spaces": [{s}]}}' for s in spaces), good + '"closed": 1}', good + '"header": 1}', '{"spaces":' + "[" * 100000, '{"spaces":']
     check("one that cannot be used is reported", all(inside(f"cat > /home/agent/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
     inside("echo 'body { color: red }' > /home/agent/style.css")
     parts = re.findall(r'(?:src|href)="(/[^"]+)"', web("/")[1])
@@ -610,7 +614,7 @@ def test_layout():
     say("layout", "true")
     finish("layout")
     check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
-    check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and [p["tabs"] for p in now()["layout"]["docked"]["row"]] == names and not now()["problem"], now())
+    check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and tabs() == names and not now()["problem"], now())
     check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
     check("both are kept", "docked" in inside("cat /home/agent/layout.old.json") and "red" in inside("cat /home/agent/style.old.css"))
     inside("echo 'body { color: blue }' > /home/agent/style.css")
@@ -651,6 +655,54 @@ def test_looks():
     check("picking one repairs it", now()["name"] == "plum" and until(lambda: "/home/agent/look.json" not in problems()), problems())
     check("a reset turns it off, and can be undone", web("/api/layout/reset", {})[0] == 200 and now()["name"] == "slate" and web("/api/layout/undo", {})[0] == 200 and now()["name"] == "plum")
     web("/api/look", {"look": "slate"})
+
+
+def test_spaces():
+    """The spaces in a browser: the agent makes them in the file, and the user moves between them."""
+    def file():
+        return json.loads(inside("cat /home/agent/layout.json"))
+    def is_at(name):
+        check(f"the page and the file are at {name}", until(lambda: file()["space"] == name, 5), file())
+    def pick(what, name=""):
+        page.keyboard.press("Control+k")
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+        page.keyboard.insert_text(what)
+        page.keyboard.press("Enter")
+        if name:
+            page.keyboard.insert_text(name)
+            page.keyboard.press("Enter")
+    web("/api/layout/reset", {})
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        go(page, f"http://localhost:{PORT}/")
+        ask, find, names = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True), page.locator("#find span"), page.locator("#spaces button")
+        ask.fill("half a thought")
+        check("with one space the page does not say so", find.inner_text() == "Search" and names.count() == 0)
+        talk = {"tabs": ["Chat/chat"]}
+        spaces = [{"name": "Work", "pinned": True, "docked": {"row": [talk, {"tabs": ["Chat/history"]}]}}, {"name": "Talk", "docked": talk}]
+        inside(f"cat > /home/agent/layout.json <<'X'\n{json.dumps({**file(), 'spaces': spaces, 'space': 'Talk'})}\nX")
+        expect(find).to_have_text("Talk")
+        expect(names).to_have_text(["Work"])
+        page.keyboard.press("Alt+Shift+Digit1")
+        expect(names).to_have_class("on")
+        expect(page.locator(".tab")).to_have_count(2)
+        is_at("Work")
+        check("an app in both spaces stays as it was", ask.input_value() == "half a thought")
+        pick("")
+        is_at("Talk")
+        pick("New space", "Work")
+        expect(find).to_have_text("Work 2")
+        expect(page.locator("#empty")).to_be_visible()
+        pick("Rename Work 2", "Play")
+        is_at("Play")
+        pick("Remove Play")
+        is_at("Talk")
+        page.get_by_role("button", name="Undo: remove Play").click()
+        is_at("Play")
+        check("a new space starts empty, and removing it can be undone", [s["name"] for s in file()["spaces"]] == ["Work", "Talk", "Play"] and file()["spaces"][2]["windows"] == [], file())
+        browser.close()
+    web("/api/layout/reset", {})
 
 
 def test_waiting():
@@ -1077,7 +1129,7 @@ def test_off():
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_from_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
-                  test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,), (test_looks,)],
+                  test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,), (test_looks,), (test_spaces,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window, test_failing_install), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],

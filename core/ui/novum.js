@@ -66,7 +66,7 @@ const novum = (() => {
   const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
   addEventListener("keydown", e => {
     const find = (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyK";
-    const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT])$/.test(e.code);
+    const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT]|Digit[1-9])$/.test(e.code);
     if (e.defaultPrevented || !find && !move) return;
     e.preventDefault();
     tell({ key: e.code });

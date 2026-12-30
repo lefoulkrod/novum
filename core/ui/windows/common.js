@@ -9,7 +9,8 @@ export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 export const secretsAt = (more = {}) => `${location.protocol}//${location.hostname}:${+location.port + 11}/#${getComputedStyle(document.documentElement).colorScheme}&${new URLSearchParams(more)}`;
 // What more than one file changes. Everything else is changed only by the file that declares it, and the others can only read it.
 export const state = {
-  layout: null,         // the tree. See tree.js
+  page: null,           // the whole layout file, with every space. See tree.js
+  layout: null,         // the space that is on the page: a tree
   front: null,          // the view that a phone shows
   current: null,        // the view that the user is in. The keys are for this one
 };

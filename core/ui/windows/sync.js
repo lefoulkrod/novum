@@ -5,7 +5,7 @@ import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
 import { answers, repair } from "./repair.js";
 import { setup } from "./setup.js";
-import { arrive, homeOf, was } from "./tree.js";
+import { arrive, has, was } from "./tree.js";
 import { forget, frames, reload, tell } from "./views.js";
 
 export let views = [];         // what /api/views said last
@@ -16,7 +16,8 @@ let mark = "", asking = null;   // what the server calls all that this page know
 let saves = 0, saving = Promise.resolve();      // how many saves are not done, and the last of them
 
 function understand(l) {                              // take what makes sense, and the first place of a view that is in it twice
-  const list = v => Array.isArray(v) ? v : [], had = new Set();
+  const list = v => Array.isArray(v) ? v : [];
+  let had = new Set();
   const names = v => list(v).filter(t => typeof t === "string" && !had.has(t) && had.add(t));
   const numbers = (n, keys) => { for (const k of keys) if (!Number.isFinite(n[k]) || k === "size" && n[k] <= 0) delete n[k]; return n; };
   const part = n => {
@@ -25,8 +26,12 @@ function understand(l) {                              // take what makes sense, 
     const key = ["row", "column"].find(k => Array.isArray(n[k]));
     return key ? numbers({ ...n, [key]: n[key].map(part).filter(Boolean) }, ["size"]) : null;
   };
-  return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
+  const space = s => { had = new Set(); return { ...s, docked: part(s.docked), windows: list(s.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])) }; };
+  const spaces = l.spaces.map(space);
+  had = new Set();
+  return { ...l, spaces, closed: names(l.closed) };
 }
+function turn(l) { state.page = understand(l); state.layout = state.page.spaces.find(s => s.name === state.page.space) ?? state.page.spaces[0]; }
 let style = "[null,null]", sheets = [];      // which versions of the look and of style.css are on, and their elements
 export let currentLook = null;        // its name, and if the user or the agent picked it
 export let tokens = "";        // what they set. The views get those too
@@ -76,7 +81,8 @@ export async function pickLook(name) {
 export function save(smooth) {
   if (smooth) morph(); else draw();
   saves++;
-  const mine = JSON.stringify(state.layout);
+  state.page.space = state.layout.name;
+  const mine = JSON.stringify(state.page);
   // One at a time, because each needs the version that the one before it made.
   saving = saving.then(async () => {
     const r = await post("/api/layout", { layout: JSON.parse(mine), version });
@@ -107,19 +113,19 @@ export async function refresh(signal) {               // with a signal, it waits
     if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
     currentLook = now.look;
     restyle(now.look.version, now.style ?? null);
-    first = now.first;
+    first = now.first.spaces[0];
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
-    if (now.layout && now.version !== version) { state.layout = understand(now.layout); version = now.version; changed = true; }
-    if (!state.layout) { state.layout = understand(first); changed = true; }
+    if (now.layout && now.version !== version) { turn(now.layout); version = now.version; changed = true; }
+    if (!state.layout) { turn(now.first); changed = true; }
     if (!now.layout) version = now.version;
     if (!told && now.setup) forget();
     if (!told) dispatchEvent(new Event("ready"));       // for index.html
     told = true; say();
-    const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
+    const fresh = views.filter(v => !v.problem && !state.page.spaces.some(s => has(s, v.name)) && !state.page.closed.includes(v.name));
     if (fresh.length && now.layout) {
-      for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
+      for (const v of fresh) if (v.built_in) state.page.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
     setup(now.setup); repair(now.repair);
@@ -127,7 +133,7 @@ export async function refresh(signal) {               // with a signal, it waits
   } catch (e) { console.error(e); }
 }
 
-export let undo = false;       // if there is a reset to undo
+export let undo = null;        // {text, act}: what the last thing that can be undone was
 let undoTimer;
 export async function reset() {
   await saving;
@@ -136,17 +142,17 @@ export async function reset() {
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
   frames.clear(); state.front = null; unsure(); state.layout = null; was.clear(); restyle(null, null);
 }
-function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
-  undo = on; $("#undo").hidden = !on;
+export function offer(text, act) {                   // for ten seconds after a reset, or after a space is removed, the bar on top has a button that undoes it
+  undo = text ? { text, act: () => { offer(); act(); } } : null; $("#undo").hidden = !undo; $("#undo span").textContent = text ?? "";
   clearTimeout(undoTimer);
-  if (on) undoTimer = setTimeout(() => offer(false), 10000);
+  if (undo) undoTimer = setTimeout(offer, 10000);
 }
 export async function resetAll() {
-  try { await reset(); offer(true); } catch { complain("Reset did not work. Try again."); }
+  try { await reset(); offer("Undo reset", unreset); } catch { complain("Reset did not work. Try again."); }
   refresh();
 }
-export async function unreset() {
-  try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
+async function unreset() {
+  try { await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
   refresh();
 }
-$("#undo").onclick = unreset;
+$("#undo").onclick = () => undo?.act();
