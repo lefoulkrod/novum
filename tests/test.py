@@ -33,7 +33,6 @@ from harness import (
     compose,
     failed,
     finish,
-    go,
     inside,
     outputs,
     problems,
@@ -44,7 +43,7 @@ from harness import (
 )
 from playwright.sync_api import expect, sync_playwright
 from test_providers import test_connect, test_providers
-from test_repair import test_broken_chat, test_no_answer, test_repair
+from test_repair import test_broken_chat, test_no_answer, test_question, test_repair
 from test_secrets import (
     test_any_text,
     test_carried,
@@ -1056,7 +1055,7 @@ def test_off():
     with sync_playwright() as p:
         page = p.chromium.launch().new_page()
         page.clock.install()
-        go(page, f"http://localhost:{PORT}/")
+        page.goto(f"http://localhost:{PORT}/")
         ask = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True)
         ask.fill("keep this")
         box, bar = page.locator("#repair"), page.locator("#status")
@@ -1084,7 +1083,9 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "models": [(test_models,), (test_providers, test_connect)],
     "own": [(test_told,), (test_own_programs,), (test_own_shell,), (test_damaged,)],
     "repair": [(test_repair,)],
-    "broken": [(test_broken_chat,), (test_no_answer,)],
+    "question": [(test_question,)],
+    "broken": [(test_broken_chat,)],
+    "no_answer": [(test_no_answer,)],
     "stopping": [(test_off,), (test_stopping,)],
     "user": [(test_user,), (test_pkill,)],
     "setup": [(test_setup,)],

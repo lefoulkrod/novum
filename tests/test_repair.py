@@ -2,7 +2,7 @@
 import json
 import re
 
-from harness import PORT, check, finish, go, inside, outputs, problems, say, until, web
+from harness import PORT, check, finish, inside, outputs, problems, say, until, web
 from playwright.sync_api import expect, sync_playwright
 
 WEATHER = '''#!/usr/bin/env python3
@@ -36,8 +36,7 @@ def app(name, script):
 
 
 def test_repair():
-    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"]], "A name was misspelled."]], Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
-         Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
+    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"]], "A name was misspelled."]])
     say("busy", ["touch /tmp/busy; sleep 13", 60])
     app("Weather", WEATHER)
     inside("echo hers > /home/agent/tools/ls; chmod +x /home/agent/tools/ls; mkdir -p /home/agent/apps/Weather/data; echo mine > /home/agent/apps/Weather/data/x; mkdir -p /home/agent/apps/repair; printf '#!/bin/sh\\ntouch /tmp/not-mine\\n' > /home/agent/apps/repair/start; chmod +x /home/agent/apps/repair/start")
@@ -53,7 +52,12 @@ def test_repair():
     check("its chat is not one of the user's", {c["id"] for c in json.loads(web("/apps/Chat/api/chats")[1])} == {"busy"})
     first = inside(f"head -n 1 {DATA}/chats/*.jsonl")
     check("it is told what is wrong, and where the files are", "NameError" in first and f"{DATA}/before/apps/Weather" in first, first)
+    inside("rm /home/agent/tools/ls")
 
+
+def test_question():
+    plan(Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
+         Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
     app("Key", "#!/bin/sh\nlog --problem 'the key was rejected'; exec sleep 9999")
     app("Hard", "#!/bin/sh\necho no; exit 1")
     asked = until(lambda: box() if box() and box()["answers"] else None, 60)
@@ -63,7 +67,7 @@ def test_repair():
         page = p.chromium.launch().new_page()
         wrong: list[str] = []
         page.on("pageerror", lambda e: wrong.append(str(e)))
-        go(page, f"http://localhost:{PORT}/")
+        page.goto(f"http://localhost:{PORT}/")
         place = page.locator("#repair")
         expect(place).to_contain_text("Something in it went wrong", timeout=15000)
         page.get_by_role("button", name="More", exact=True).click()
@@ -80,7 +84,6 @@ def test_repair():
         expect(place).to_be_hidden()
         check("the user can still say what to do", answer("Hard", "Turn it off") == 200 and until(lambda: "apps/Hard/start" not in problems(), 15), problems())
         check("the page has no errors", not wrong, wrong)
-    inside("rm /home/agent/tools/ls")
 
 
 def test_broken_chat():
@@ -109,7 +112,6 @@ def test_broken_chat():
 
 
 def test_no_answer():
-    inside("rm /tmp/repair.json")
     app("Weather", WEATHER)
     waits = until(lambda: box() if box() and box()["model"] else None, 90)
     check("without a model, the page still says what is broken", waits and waits["title"] == "Novum cannot repair the Weather app yet" and waits["model"] and "NameError" in waits["wrong"], waits)
