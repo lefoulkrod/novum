@@ -1,6 +1,7 @@
 import contextlib
 import json
 import re
+import time
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -10,7 +11,8 @@ from urllib.parse import quote
 CHAT = "apps/Chat"
 MINE = "apps/repair"
 LAYOUT, TOOLS, SECRETS = "layout", "tools", "secrets"
-WAIT = 5            # seconds for Chat to answer
+WAIT = 5            # seconds for an app to answer
+EVERY, HANGS = 10, 3        # Chat is asked again and again after so many seconds, and hangs if it does not answer so many times
 
 
 @dataclass
@@ -34,6 +36,7 @@ class Look:
     def __init__(self, file: Path, apps: str) -> None:
         """file is the list of what is wrong that novum keeps, and apps the address that the APIs of all apps are under."""
         self._file, self._apps = file, apps
+        self._silent = 0        # how often Chat did not answer in a row
 
     def now(self) -> dict[str, Broken]:
         """All that is broken, by what it is."""
@@ -47,7 +50,21 @@ class Look:
                 one = found.setdefault(what, Broken(what))
                 one.stopped |= bool(re.fullmatch(r"apps/[^/]+/(start|install|api)", p["in"]))
                 one.problems.append(f"Problem {p['id']} in {p['in']}: {p['problem']}")
+        if self._silent >= HANGS and CHAT not in found:
+            found[CHAT] = Broken(CHAT, stopped=True, problems=[f"Chat runs, but it did not answer {self._silent} times in a row, each time for {WAIT} seconds. This is not on the list of problems."])
         return found
+
+    def watch_chat(self) -> None:
+        """For ever. Novum sees when Chat ends, but not when it hangs."""
+        while True:
+            time.sleep(EVERY)
+            try:
+                self._get(f"{CHAT}/api/chats")
+                self._silent = 0
+            except TimeoutError:
+                self._silent += 1
+            except OSError:     # it does not run, which is on the list
+                self._silent = 0
 
     def chat_works(self) -> bool:
         """If the agent works in a chat now. It is told what is wrong and may be repairing it, or still be making what is broken."""
@@ -72,6 +89,8 @@ def _what(problem: dict[str, Any]) -> str | None:
     place, text = str(problem["in"]), str(problem["problem"])
     if place == CHAT and text.startswith("the last turn:") and "in Chat itself" not in text:
         return None         # the model did not answer in a chat, which that chat shows
+    if place.endswith("/start") and text.startswith("failed ") and "not started again" not in text:
+        return None         # it runs again already, or is about to
     if place.startswith("apps/"):
         what = "/".join(place.removesuffix(" in the browser").split("/")[:2])
         return None if what == MINE else what

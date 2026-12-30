@@ -15,13 +15,10 @@ cd "$(dirname "$0")"
 
 # The folder has the same path inside, because Docker reads the paths in compose.yaml from the outside.
 # The tests start containers, so this one can control Docker. novum itself never can.
-# In a worktree, what git knows is in another folder, and the check asks git what is new.
 tools() {
   docker build -q -t novum-dev -f Dockerfile.dev . > /dev/null
-  set -- novum-dev "$@"
-  if git=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null); then set -- -v "$git:$git:ro" "$@"; fi
   docker run --rm -i --network host --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
-    -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -v novum-dev:/cache -w "$PWD" "$@"
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:$PWD" -v novum-dev:/cache -w "$PWD" novum-dev "$@"
 }
 
 command=${1:-help}

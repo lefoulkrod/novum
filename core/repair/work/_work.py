@@ -113,9 +113,10 @@ class Work:
         if old and now - old.ended < SAME:      # it goes on where it was, so that it does not do the same again and again
             one = Repair(broken, since, chat=old.chat, tries=old.tries + 1)
             text = BROKE.format(problems=problems)
+            self._before.keep(broken.what, anew=False)
         else:
             one = Repair(broken, since, chat=f"{time.strftime('%Y%m%d%H%M%S')}-{time.time_ns() % 1_000_000:06}")
-            kept = self._before.keep(broken.what)
+            kept = self._before.keep(broken.what, anew=True)
             text = START.format(name=broken.name[0].upper() + broken.name[1:], seconds=round(now - since), problems=problems,
                                 before=f"The files as they are now are kept in {kept}, so that you can put one back." if kept else "").strip()
         self._open[broken.what] = one

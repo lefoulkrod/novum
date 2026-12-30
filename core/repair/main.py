@@ -48,8 +48,10 @@ def main() -> None:
     model = Model(model_file, chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), briefing, plugins, problems, prepare)
-    work = Work(DATA / "now.json", Look(RUN / "problems.json", APPS), agent, chats, model, Before(HOME, DATA / "before"), background, prepare, QUIET)
-    threading.Thread(target=work.forever, daemon=True).start()
+    look = Look(RUN / "problems.json", APPS)
+    work = Work(DATA / "now.json", look, agent, chats, model, Before(HOME, DATA / "before"), background, prepare, QUIET)
+    for loop in (work.forever, look.watch_chat):
+        threading.Thread(target=loop, daemon=True).start()
     api_server(Path(os.environ["NOVUM_SOCKET"]), work).serve_forever()
 
 

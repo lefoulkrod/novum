@@ -11,10 +11,12 @@ class Before:
     def __init__(self, home: Path, to: Path) -> None:
         self._home, self._to = home, to
 
-    def keep(self, what: str) -> Path | None:
-        """Where they are now. None if there are none, such as for a built-in app."""
+    def keep(self, what: str, anew: bool) -> Path | None:
+        """Where they are now. None if there are none, such as for a built-in app. If not anew, those that are kept already stay."""
         name = {"layout": "layout.json"}.get(what, what)
         source, to = self._home / name, self._to / name
+        if to.exists() and not anew:
+            return to
         try:
             shutil.rmtree(to, ignore_errors=True)
             to.parent.mkdir(parents=True, exist_ok=True)
