@@ -7,7 +7,7 @@ import { launch } from "./command-center.js";
 import { KEYS, key } from "./menus.js";
 import { openSetup } from "./setup.js";
 import { save, tokens } from "./sync.js";
-import { homeOf, raise, ready, show } from "./tree.js";
+import { has, homeOf, others, raise, ready, show, wanted } from "./tree.js";
 
 // The agent can change every view, so they come from another port: to a browser that is another website, which cannot touch this page. Those the agent
 // made come from another name for this computer too, so that the browser gives them a process of their own. One that hangs cannot hang this page or Chat.
@@ -69,7 +69,11 @@ addEventListener("message", e => {
     try { sessionStorage.shared = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
     stage.querySelectorAll("iframe").forEach(f => tell(f));
   }
-  else if (typeof e.data.show === "string") { state.front = e.data.show; show(e.data.show); }
+  else if (typeof e.data.show === "string") {
+    const { show: name } = e.data, asks = f.dataset.name;
+    if (homeOf(asks) || homeOf(name)) { state.front = name; show(name); }
+    else { wanted.add(others().some(s => has(s, name)) ? name : asks); draw(); }      // it is in another space: that gets a dot, and the user stays where they are
+  }
   else if (e.data.setup) openSetup();
   else if (e.data.key === "KeyK") launch();
   else if (KEYS.test(e.data.key)) { state.current = f.dataset.name; key(e.data.key); }
