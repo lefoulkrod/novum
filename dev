@@ -8,6 +8,8 @@
 #   ./dev test          check the rules, then test novum in throwaway containers
 #   ./dev format        format the Go code
 #   ./dev run ...       run any command with the tools for this repo
+#
+# To start over: docker compose down -v. This deletes everything the agent made, your chats and your secrets, for good.
 set -e
 cd "$(dirname "$0")"
 

@@ -12,7 +12,7 @@ Novum has very few opinions. It gives the agent a computer, a page to put things
 
 ## Start
 
-You need Docker, and an Anthropic key or your own Ollama.
+You need Docker, and an Anthropic key or your own Ollama. Start Ollama with `OLLAMA_HOST=0.0.0.0`, so that novum can reach it.
 
 ```bash
 git clone https://github.com/lefoulkrod/novum && cd novum
