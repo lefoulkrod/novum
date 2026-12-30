@@ -662,23 +662,23 @@ def test_side():
 def test_from_side():
     """What came out of a side chat goes to the chat that it belongs to."""
     def tell(text):
-        status = web("/apps/Chat/api/chats/told", {"text": text, "side": "told_side_1"})[0]
-        found = next((m["from_side"] for m in reversed(finish("told")["messages"]) if "from_side" in m), {"note": ""})
-        return status, found, [m for m in requests("told")[-1] if m["role"] == "user"][-1]["content"]
-    say("told")
-    near = finish("told")["messages"][-1]["time"]
-    web("/apps/Chat/api/chats/told_side_1", {"text": '["echo one > /tmp/told"]', "from": "told", "about": {"words": "some words", "time": near}})
-    finish("told_side_1")
-    side = json.loads(web("/apps/Chat/api/chats/told/sides")[1])
-    check("a chat lists its side chats", [(s["id"], s["words"], s["about"], s["at"], s["talk"]) for s in side] == [("told_side_1", "some words", near, 2, [{"asked": '["echo one > /tmp/told"]', "answer": "done"}])], side)
-    check("the agent knows there what it is about", "from your answer to “[]”:\n> some words" in chat("told_side_1")["messages"][2]["content"], chat("told_side_1")["messages"])
+        status = web("/apps/Chat/api/chats/asker", {"text": text, "side": "asker_side_1"})[0]
+        found = next((m["from_side"] for m in reversed(finish("asker")["messages"]) if "from_side" in m), {"note": ""})
+        return status, found, [m for m in requests("asker")[-1] if m["role"] == "user"][-1]["content"]
+    say("asker")
+    near = finish("asker")["messages"][-1]["time"]
+    web("/apps/Chat/api/chats/asker_side_1", {"text": '["echo one > /tmp/asker"]', "from": "asker", "about": {"words": "some words", "time": near}})
+    finish("asker_side_1")
+    side = json.loads(web("/apps/Chat/api/chats/asker/sides")[1])
+    check("a chat lists its side chats", [(s["id"], s["words"], s["about"], s["at"], s["talk"]) for s in side] == [("asker_side_1", "some words", near, 2, [{"asked": '["echo one > /tmp/asker"]', "answer": "done"}])], side)
+    check("the agent knows there what it is about", "from your answer to “[]”:\n> some words" in chat("asker_side_1")["messages"][2]["content"], chat("asker_side_1")["messages"])
     status, found, sent = tell("")
-    check("the other chat is told the words, what was said and done, and where all of it is", status == 200 and all(x in sent for x in ("> some words", 'User: ["echo one > /tmp/told"]\nYou: done', "- echo one > /tmp/told", "/chats/told_side_1.jsonl", "expects a reply")), sent)
-    web("/apps/Chat/api/chats/told_side_1", {"text": "[]"})
-    finish("told_side_1")
+    check("the other chat is told the words, what was said and done, and where all of it is", status == 200 and all(x in sent for x in ("> some words", 'User: ["echo one > /tmp/asker"]\nYou: done', "- echo one > /tmp/asker", "/chats/asker_side_1.jsonl", "expects a reply")), sent)
+    web("/apps/Chat/api/chats/asker_side_1", {"text": "[]"})
+    finish("asker_side_1")
     status, found, sent = tell("and this")
     check("the next time only what is new, before what the user writes with it", found["questions"] == 1 and "echo one" not in found["note"] and "</system-message>\n\nand this" in sent, (found, sent))
-    check("a side chat of another chat is not taken", web("/apps/Chat/api/chats/trunk", {"text": "x", "side": "told_side_1"})[0] == 400)
+    check("a side chat of another chat is not taken", web("/apps/Chat/api/chats/trunk", {"text": "x", "side": "asker_side_1"})[0] == 400)
 
 
 def test_names():
