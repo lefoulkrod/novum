@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -124,3 +125,29 @@ def outputs(cid):
 def requests(cid):
     """What the model was sent in this chat."""
     return [r for r in map(json.loads, inside("cat /tmp/requests.jsonl").splitlines()) if f"/chats/{cid}.jsonl" in r[0]["content"]]
+
+
+def call(path, method="GET", body=None, port=PORT, **headers):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/apps/{path}", body, headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, "", e.headers
+
+
+def log(name):
+    """A log without the times. A line that has none stays as it is, with a mark."""
+    return "".join(line[20:] if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line) else f"NO TIME: {line}" for line in inside(f"cat '/run/novum/logs/{name}.log'").splitlines(True))
+
+
+def run_program(path, args, kind="application/json"):
+    """Run a program the way a view does. Gives the status, and each line of the answer."""
+    status, text = web(path, args, kind, VIEWS)
+    return status, [json.loads(line) for line in text.splitlines()]
+
+
+def back():
+    """Wait until novum and the chat answer, after a restart."""
+    time.sleep(1.5)
+    return until(lambda: web("/apps/Chat/api/chats")[0] == 200, 40)
