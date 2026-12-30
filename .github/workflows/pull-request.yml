@@ -20,5 +20,5 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: pipx run commitizen==4.21.2 --name cz_conventional_commits check --message "$TITLE"
+      - run: pipx run --spec commitizen==4.21.2 cz check --message "$TITLE"
       - run: python3 tests/check.py changes "$TITLE"
