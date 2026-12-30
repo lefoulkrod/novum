@@ -350,7 +350,7 @@ def test_sockets():
             sent.result()
         check("bytes go both ways as they are, also many", first == b"A\0B" and back == big.upper() + b"!", (first, len(back)))
         s.close()
-        check("the app notices when the view is gone", until(lambda: inside("cat /tmp/ended; rm /tmp/ended").startswith("b''"), 5))
+        check("the app notices when the view is gone", until(lambda: inside("[ -s /tmp/ended ] && cat /tmp/ended && rm /tmp/ended").startswith("b''"), 5))
     s, _ = upgrade("Live/api/socket", VIEWS, f"http://127.0.0.1:{VIEWS}")
     s.sendall(b"bye")
     check("and the view when the app ends it", s.recv(10) == b"")
