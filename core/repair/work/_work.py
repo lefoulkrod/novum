@@ -14,8 +14,6 @@ from repair.broken import CHAT, Broken, Look
 from ._before import Before
 from ._one import AGAIN, Repair, State, split
 
-CALM = 30           # seconds that something is broken before it is repaired, because whoever is changing it may not be done
-CALM_CHAT = 10      # the same for Chat, without which the user can do nothing
 SETTLED = 8         # seconds without a problem after which it is repaired
 UNSETTLED = 20      # seconds after the agent stopped in which a problem can still go away
 TRIES = 3           # how often it is repaired before the user is asked
@@ -34,6 +32,7 @@ class Work:
         """file is what novum and Chat read about the repairs, as {"box": what the page shows or null, "working": what is being repaired}. before keeps
         the files as they were, and background has a note for each command of the agent that still runs. prepare() is called before the model is asked.
         quiet is for how many seconds something is broken before the page says so. Most is repaired by then."""
+        self._calm = quiet / 6      # seconds until it is repaired, because whoever is changing it may not be done
         self._file, self._look, self._agent, self._chats, self._model = file, look, agent, chats, model
         self._before, self._background, self._prepare, self._quiet = before, background, prepare, quiet
         self._lock = threading.Lock()
@@ -93,7 +92,7 @@ class Work:
     def _next(self, found: dict[str, Broken], now: float) -> str | None:
         """What to repair now. Only one at a time, but nothing keeps Chat waiting."""
         busy = any(r.state is State.WORKING for r in self._open.values())
-        new = [w for w in sorted(found, key=lambda w: (w != CHAT, self._since[w])) if w not in self._open and now - self._since[w] > (CALM_CHAT if w == CHAT else CALM)]
+        new = [w for w in sorted(found, key=lambda w: (w != CHAT, self._since[w])) if w not in self._open and now - self._since[w] > (self._calm / 3 if w == CHAT else self._calm)]      # without Chat the user can do nothing
         for what in new:
             if not found[what].can_be_repaired:
                 return what
