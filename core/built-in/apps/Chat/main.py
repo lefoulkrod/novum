@@ -1,6 +1,6 @@
 """Chat: an agent with a shell, its conversations, and an API for its views. It is an ordinary app. The agent can
 have its own version, in which it can change all of it. What it saves is in data: the chats, what each step cost,
-which commands run in the background, and the plugins of the agent. Every version of
+the files the user sent, which commands run in the background, and the plugins of the agent. Every version of
 Chat uses the same data.
 
 This file reads the settings and connects the packages in chat/. They read no settings themselves."""
@@ -43,7 +43,7 @@ def main() -> None:
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")})
     own = {k: v for k, v in os.environ.items() if k == "NOVUM_APP"}      # what these log is of this app
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
-    chats = Chats(DATA / "chats", DATA / "steps.jsonl", problems)
+    chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
     plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
     model = Model(HOME / "model.json", chats, tools, programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs)

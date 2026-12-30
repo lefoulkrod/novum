@@ -49,6 +49,8 @@
   .error summary { width: fit-content; margin-top: var(--space-1); font-size: var(--text-xs); cursor: pointer; }
   .error pre { margin: var(--space-1) 0 0; font-size: var(--text-xs); white-space: pre-wrap; }
   .answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+  .asked .files img { max-height: 9rem; max-width: 100%; margin: 0; cursor: zoom-in; }
+  .asked .files img.all { max-height: 60vh; cursor: zoom-out; }
   .answer img, .asked img, .step img { display: block; width: auto; max-width: 100%; max-height: 24rem; margin-top: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
   .last { opacity: 0.6; }         /* the answer before, while the new one is on its way */
   .after { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: calc(0px - var(--space-2)) 0 0 calc(0px - var(--space-2)); }       /* what can be done with an answer */
@@ -126,7 +128,7 @@
   .chips:empty { display: none; }
   .chips span { max-width: 100%; padding: 2px var(--space-3); border: 1px dashed var(--color-line-strong); border-radius: var(--radius-full); font-size: var(--text-sm);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .field { display: flex; align-items: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  .field { display: flex; align-items: flex-end; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2);
     border: 1px solid var(--color-line-strong); border-radius: calc(var(--radius-lg) + var(--space-2)); background: var(--color-raised); box-shadow: var(--shadow-md);
     transition: border-color var(--motion-fast), box-shadow var(--motion-fast); }
   .field:focus-within { border-color: var(--color-accent); box-shadow: var(--shadow-md), 0 0 0 3px var(--color-accent-soft); }
@@ -134,8 +136,25 @@
     resize: none; field-sizing: content; }
   textarea:focus-visible { outline: none; }       /* the field around it shows the focus */
   .field button { border-radius: var(--radius-full); }
-  .send { width: var(--control); padding: 0; }
-  form:has(textarea:placeholder-shown) .send { opacity: 0.45; }
+  .send, .attach { width: var(--control); padding: 0; }
+  .attach { color: var(--color-muted); }
+  .field:has(textarea:placeholder-shown):has(.files:empty) .send { opacity: 0.45; }
+  .drop .field { border-color: var(--color-accent); border-style: dashed; background: var(--color-accent-soft); }
+
+  /* Pictures and files, before they are sent and in what was asked */
+  .files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .files:empty { display: none; }
+  .field .files { flex: 1 0 100%; padding: var(--space-1) var(--space-1) 0; }
+  .asked .files { margin-top: var(--space-2); }
+  .file { position: relative; display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 16rem; height: 3.5rem; padding: 0 var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-sm); }
+  .file > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file > .icon { color: var(--color-muted); }
+  .file.picture { width: 3.5rem; padding: 0; }
+  .file.picture > img { width: 100%; height: 100%; object-fit: cover; border-radius: calc(var(--radius-md) - 1px); }
+  .file > button { position: absolute; top: calc(0px - var(--space-2)); right: calc(0px - var(--space-2)); min-height: 0; width: 1.375rem; height: 1.375rem; padding: 0; background: var(--color-raised); box-shadow: var(--shadow-sm); }
+  .file > button .icon { width: 0.75rem; height: 0.75rem; }
+  .sending .file { opacity: 0.6; }
+  .sending .file > button { display: none; }
   .foot { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: 1.75rem; font-size: var(--text-xs); color: var(--color-muted); }
   .foot:not(:has(.model > *)) { min-height: 0; }
   .stats { flex: 1; min-width: 0; min-height: 1lh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; font-variant-numeric: tabular-nums; }
@@ -192,6 +211,7 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-attach" viewBox="0 0 24 24"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8L9.8 17.3a1.7 1.7 0 0 1-2.4-2.4L15 7.3"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
 </svg>
@@ -200,6 +220,8 @@
   <form>
     <div class="chips"></div>
     <div class="field">
+      <div class="files"></div>
+      <button type="button" class="attach quiet" title="Send pictures or files" aria-label="Send pictures or files"><svg class="icon" aria-hidden="true"><use href="#i-attach"/></svg></button>
       <textarea rows="1"></textarea>
       <button type="button" class="stop" hidden><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
       <button class="send primary" title="Send" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
@@ -240,6 +262,14 @@ const copy = (what, text, words) => {       // a button that copies text, and sa
   return b;
 };
 const first = text => String(text ?? "").trim().split("\n")[0];
+const fileName = path => path.split("/").pop();
+const asks = m => first(m.content) || (m.files ?? []).map(fileName).join(", ");       // a message of the user in one line. It can have only files
+const fileBox = (name, src) => {       // a picture or a file, small
+  const box = el("div", "file" + (src ? " picture" : ""));
+  box.title = name;
+  if (src) box.append(Object.assign(el("img"), { src, alt: name })); else { box.innerHTML = icon("output"); box.append(el("span", "", name)); }
+  return box;
+};
 const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, "");      // a line of markdown without its signs
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
 const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Build a game I can play on a break"];
@@ -339,8 +369,8 @@ function turnsOf(chat, from) {
   chat.messages.forEach((m, i) => {
     if (i < from) return;
     const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
-    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], steps: [], over: false });
-    if (m.role === "user") { t.asks.push(String(m.content ?? "")); t.pictures.push(...pictures); t.over = false; return; }
+    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], steps: [], over: false });
+    if (m.role === "user") { t.asks.push(String(m.content ?? "")); t.name ??= asks(m); t.pictures.push(...pictures); t.files.push(...chats.files(m)); t.over = false; return; }
     if (m.role === "tool") {
       let s = calls.shift();
       if (!s) t.steps.push(s = { kind: "output", title: "", parts: [], pictures: [], key: i });
@@ -376,6 +406,8 @@ function pane(root, more) {
   const scroll = $(".scroll", root), box = $("textarea", root), drawn = {}, opened = new Set();
   const parts = Object.fromEntries(["bar", "asked", "did", "answer", "chips", "stop", "stats"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
   const part = name => parts[name];
+  const field = $(".field", root), chosen = $(".files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
+  let files = [], sending = false;        // what is sent with the next message, as {file, box}
   let chat = NONE, all = [], at = null, menu = false, top;       // at: the turn on the screen, or null for the latest one
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
 
@@ -401,7 +433,7 @@ function pane(root, more) {
     const list = el("div", "menu");
     for (let n = all.length - 1; n >= 0; n--) {
       const x = all[n], text = el("span", "text");
-      text.append(el("b", "", first(x.asks[0] ?? x.steps[0]?.title)), el("span", "", x.answer[0]?.title ?? (x.running ? "Working" : x.stopped ? "Stopped" : "")));
+      text.append(el("b", "", first(x.name ?? x.steps[0]?.title)), el("span", "", x.answer[0]?.title ?? (x.running ? "Working" : x.stopped ? "Stopped" : "")));
       list.append(press(n === i ? "on" : "", "", [text, n === all.length - 1 ? el("span", "count now", "Now") : ""], () => go(n)));
     }
     out.push(list);
@@ -413,7 +445,10 @@ function pane(root, more) {
     if (quoted.length) out.push(el("div", "quote", quoted.map(l => l.replace(/^> ?/, "")).join("\n")));
     const text = el("div", "text", t.asks.length ? lines.slice(quoted.length).join("\n").trim() : t.steps[0]?.title);
     text.onclick = () => getSelection().isCollapsed && text.classList.toggle("all");
-    out.push(text, ...t.pictures.map(picture));
+    if (text.textContent) out.push(text);
+    const files = el("div", "files");
+    files.append(...t.pictures.map(p => { const img = picture(p); img.onclick = () => img.classList.toggle("all"); return img; }), ...t.files.map(f => fileBox(fileName(f))));
+    if (files.childElementCount) out.push(files);
     return out;
   }
   function fold(s, i) {
@@ -476,14 +511,14 @@ function pane(root, more) {
     if (at !== null && at >= all.length - 1) at = null;
     const i = at ?? all.length - 1, t = all[i], latest = at === null, wrong = latest ? [chat.error, more.problems ? forUser(chat) : []] : [];
     root.classList.toggle("fresh", !t && !!more.fresh);
-    put("bar", [all.length, i, menu, menu && all.map(x => [x.asks[0], x.answer[0]?.title, x.running]), more.barKey()], () => t ? bar(i) : []);
-    put("asked", [i, t?.asks, t?.pictures, t?.steps[0]?.title], () => t ? asked(t) : []);
+    put("bar", [all.length, i, menu, menu && all.map(x => [x.name, x.answer[0]?.title, x.running]), more.barKey()], () => t ? bar(i) : []);
+    put("asked", [i, t?.asks, t?.pictures, t?.files, t?.steps[0]?.title], () => t ? asked(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, t?.running && all[i - 1]?.answer, wrong, more.emptyKey()], () => [...(t ? said(t, i) : more.empty()),
       ...(wrong[0] ? [failed(wrong[0])] : []), ...(wrong[1] ?? []).map(p => el("div", "error", `Problem in ${p.in}: ${p.problem}`))]);
     const where = `${chat.id} ${i} ${t?.answer.length}`;
     if (where !== top) { top = where; scroll.scrollTop = 0; }       // a new turn or a new answer is read from its start
-    put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", first(m.content)))] : []; });
+    put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", asks(m)))] : []; });
     part("stop").hidden = !chat.running;
     const s = chat.stats;
     part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
@@ -494,11 +529,34 @@ function pane(root, more) {
   box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form", root).requestSubmit(); } };
   $("form", root).onsubmit = async e => {
     e.preventDefault();
-    const text = box.value.trim();
-    if (!text) return;
+    const text = box.value.trim(), sent = files;
+    if (sending || !text && !sent.length) return;
     box.value = ""; fit(); at = null;
-    try { await more.send(text); } catch { box.value = text; fit(); part("stats").textContent = "That was not sent. Try again."; }
+    sending = sent.length > 0; field.classList.toggle("sending", sending);
+    try { await more.send(text, sent.map(f => f.file)); for (const f of sent) drop(f); } catch { box.value = box.value || text; fit(); part("stats").textContent = "That was not sent. Try again."; }
+    sending = false; field.classList.remove("sending");
   };
+  function drop(f) {
+    files = files.filter(x => x !== f); f.box.remove();
+    if (f.src) URL.revokeObjectURL(f.src);
+  }
+  function attach(all) {
+    for (const file of all) {
+      if (file.size > MOST) { part("stats").textContent = `${file.name} is too large. A file can have up to ${MOST / 1e6} MB.`; continue; }
+      const src = /^image\//.test(file.type) && URL.createObjectURL(file), f = { file, src, box: fileBox(file.name, src) }, x = press("", icon("x"), "", () => { drop(f); box.focus(); });
+      if (src) f.box.firstChild.onerror = () => f.box.replaceChildren(...fileBox(file.name).childNodes, x);        // not every browser can show every kind
+      x.title = x.ariaLabel = `Leave out ${file.name}`;
+      f.box.append(x); files = [...files, f]; chosen.append(f.box);
+    }
+    box.focus();
+  }
+  $(".attach", root).onclick = () => { const pick = Object.assign(el("input"), { type: "file", multiple: true, onchange: () => attach(pick.files) }); pick.click(); };
+  box.onpaste = e => { if (e.clipboardData.files.length && !e.clipboardData.getData("text/plain")) { e.preventDefault(); attach(e.clipboardData.files); } };      // what is copied in a document can be text and a picture of it
+  root.addEventListener("drop", e => {
+    const dirs = [...e.dataTransfer.items].map(i => i.webkitGetAsEntry?.()?.isDirectory);
+    attach([...e.dataTransfer.files].filter((_, n) => !dirs[n]));
+    if (dirs.includes(true)) part("stats").textContent = "A folder cannot be sent. Make a zip file of it first.";
+  });
   part("stop").onclick = () => chat.id && chats.stop(chat.id);
   root.addEventListener("toggle", e => { const key = e.target.dataset?.key; if (key) opened[e.target.open ? "add" : "delete"](key); }, true);
   root.addEventListener("keydown", e => {       // Alt with the up or down arrow goes a turn back or on. Escape comes back to now.
@@ -589,7 +647,7 @@ let open, every = [], sides = [], sideId = null, quote = "";       // sideId: th
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
   placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
-  send: text => chats.send(text),
+  send: (text, files) => chats.send(text, open, files),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {
     const b = press("quiet", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), sides.length ? String(sides.length) : "", () => showSide(sides.at(-1)?.id ?? null));
@@ -602,9 +660,9 @@ const side = pane($("#side"), {
   emptyKey: () => [sideId, quote],
   empty: () => sideId || !quote ? [] : [el("div", "quote", quote)],
   after: () => [press("quiet", icon("back"), "Tell the main chat", tell)],
-  send: async text => {
-    if (sideId) return chats.send(text, sideId);
-    sideId = await chats.side((quote && quote.split("\n").map(l => "> " + l).join("\n") + "\n\n") + text, open);
+  send: async (text, files) => {
+    if (sideId) return chats.send(text, sideId, files);
+    sideId = await chats.side((quote && quote.split("\n").map(l => "> " + l).join("\n") + "\n\n") + text, open, files);
     quote = "";
     again();
   },
@@ -651,6 +709,14 @@ chats.follow(chat => {
   if (picked) main.box.focus();
 });
 const again = chats.follow(chat => { got.set(chat.id, chat); if (chat.id === sideId) side.show(chat); }, () => document.body.classList.contains("aside") ? sideId : null);
+
+// Files can be dropped anywhere on a chat. Without this, the browser would open them in place of it.
+for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) addEventListener(kind, e => {
+  if (!e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  const over = kind !== "drop" && !(kind === "dragleave" && !e.relatedTarget) && e.target.closest?.(".pane");
+  for (const p of document.querySelectorAll(".pane")) p.classList.toggle("drop", p === over);
+});
 
 // Words the user selects in the chat can be asked about
 const ask = $("#ask");

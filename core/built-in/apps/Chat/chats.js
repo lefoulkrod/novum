@@ -7,6 +7,26 @@ const chats = (() => {
   const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
   const looks = [], again = () => looks.forEach(look => look());
   const follow = (read, use) => { const look = novum.follow(read, use); looks.push(look); return look; };
+  // What the user sends is kept as it is. The agent also sees a picture, in a smaller copy if it is large or of a kind that models do not take.
+  const SMALL = ".small.jpg", SEEN = /^image\/(png|jpeg|gif|webp)$/, SIDE = 2000, BYTES = 1.5e6;
+  async function toSee(file) {                        // null if it is not a picture that the browser can read
+    const picture = /^image\//.test(file.type) && await createImageBitmap(file).catch(() => null);
+    if (!picture) return null;
+    const { width, height } = picture, scale = Math.min(1, SIDE / Math.max(width, height));
+    if (scale === 1 && file.size <= BYTES && SEEN.test(file.type)) return file;
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }), to = canvas.getContext("2d");
+    to.fillStyle = "white"; to.fillRect(0, 0, canvas.width, canvas.height); to.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    return new Promise(use => canvas.toBlob(use, "image/jpeg", 0.9));
+  }
+  async function upload(id, all) {
+    const files = [], images = [], put = async (name, content) => (await call(`/${id}/files/${encodeURIComponent(name)}`, content)).path;
+    for (const file of all) {
+      const path = await put(file.name, file), seen = await toSee(file);
+      files.push(path);
+      if (seen) images.push(seen === file ? path : await put(path.split("/").pop() + SMALL, seen));
+    }
+    return files.length ? { files, images } : {};
+  }
   const api = {
     list: use => follow(async () =>                   // calls use([{id, title, running, open, side}, ...]) now, and at each change
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
@@ -14,20 +34,22 @@ const chats = (() => {
       const id = other ? other() : open();            // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
       return id ? { id, ...await call("/" + id) } : id === "" ? none : undefined;
     }, use),
-    send: async (text, chat = open()) => {            // sends the agent a message from the user, in the open chat, in "new" or in a chat's id
+    send: async (text, chat = open(), files = []) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects
       const id = chat && chat !== "new" ? chat
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
-      await call("/" + id, { text });
+      await call("/" + id, { text, ...await upload(id, files) });
       if (id !== chat) api.open(id); else again();
     },
-    side: async (text, chat = open()) => {            // asks something apart from a chat: starts a side chat, a copy of it that goes its own way, and gives its id.
+    side: async (text, chat = open(), files = []) => {            // asks something apart from a chat: starts a side chat, a copy of it that goes its own way, and gives its id.
       const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the one with "side" are its own. The chat it came from does not change.
-      await call("/" + id, { text, from: chat });
+      await call("/" + id, { text, from: chat, ...await upload(id, files) });
       again();
       return id;
     },
     picture: (message, number, chat = open()) =>      // the address of a picture: which message in the chat, and which of its images
       novum.address(`chats/${chat}/pictures/${message}/${number}`),
+    files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
+      (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
     stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat
     again: async (chat = open()) => { await call(`/${chat}/again`, {}); again(); },       // goes on after an error
     rename: async (chat, title) => { await call(`/${chat}/title`, { title }); again(); },       // without a title, it is called after its first words again
