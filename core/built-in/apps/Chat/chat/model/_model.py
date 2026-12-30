@@ -82,7 +82,7 @@ class Model:
         return self._reply(program, model, given)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        reply = json.loads(self._run(program, model, given=given))
+        reply = json.loads(self._run(program, model, given=given).split("\n")[-1])       # the lines before it are pieces of the answer, as they came
         message, known = {**reply["message"], "role": "assistant"}, set()
         for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
             if not call.get("id") or call["id"] in known:
