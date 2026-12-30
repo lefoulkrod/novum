@@ -84,8 +84,8 @@ class Shell:
     def report_lost(self, notify: Notify) -> None:
         """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""
         for file in self._background.glob("*.job"):
-            for job in read_lines(file, "chat"):
-                notify(str(job["chat"]), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
+            for job in read_lines(file):
+                notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
                                          f"Its output is in {job.get('output')}.", [])
             file.unlink()
 

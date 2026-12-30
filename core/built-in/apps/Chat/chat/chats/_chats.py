@@ -1,3 +1,4 @@
+import contextlib
 import itertools
 import json
 import re
@@ -8,8 +9,10 @@ from io import BufferedIOBase
 from pathlib import Path
 from typing import Any
 
-from chat.files import append_line, read_json, read_lines
+from chat.files import Mark, Recent, append_line, mark, read_json, read_lines
 from chat.problems import Problems
+
+COSTS = ("tokens_in", "tokens_out", "seconds")
 
 
 class DamagedError(Exception):
@@ -17,7 +20,7 @@ class DamagedError(Exception):
 
 
 class Chats:
-    """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
+    """The files are the truth. What was read from one counts only until it changes, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
     programs or novum add. "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
     are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
@@ -36,22 +39,23 @@ class Chats:
         self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
         self._writing = threading.Lock()
         self._last = 0                          # the time of the last message that was added
-        self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
-
-    def _steps(self) -> list[dict[str, Any]]:
-        """What each step cost. A line that the agent broke is skipped."""
-        numbers = ("tokens_in", "tokens_out", "seconds")
-        try:
-            rows = read_lines(self._log, "chat")
-        except OSError:
-            rows = []
-        return [row for row in rows if isinstance(row["chat"], str) and all(isinstance(row.get(k), int | float) for k in numbers)]
+        self._recent = Recent(16)
+        self._titles: dict[str, tuple[list[Mark], str]] = {}       # how the files of a chat were when it had that title
+        self._used: dict[str, int] = {}
+        self._stats: dict[str, dict[str, float]] = {}
+        with contextlib.suppress(OSError):
+            for row in read_lines(log):
+                if isinstance(row.get("chat"), str) and all(isinstance(row.get(k), int | float) for k in COSTS):       # the agent may have broken one
+                    self._count(row["chat"], row)
 
     def file(self, cid: str) -> Path:
         return self._folder / f"{cid}.jsonl"
 
     def _waiting_file(self, cid: str) -> Path:
         return self._folder / f"{cid}.waiting"
+
+    def _files(self, cid: str) -> tuple[Path, ...]:
+        return self.file(cid), self._waiting_file(cid), self._about_file(cid)
 
     def read(self, cid: str) -> list[dict[str, Any]]:
         """All that the agent knows in a chat. In a side chat, that begins with the other one."""
@@ -60,14 +64,14 @@ class Chats:
 
     def start(self, cid: str) -> dict[str, Any]:
         """Where a side chat goes on from. Any other has nothing here."""
-        first = next(iter(read_lines(self.file(cid), "from")), {})
+        first = next(iter(self._recent.lines(self.file(cid), "from")), {})
         return first if isinstance(first.get("from"), str) and isinstance(first.get("until"), int | float) else {}
 
     def _own(self, cid: str) -> list[dict[str, Any]]:
         """The messages in the file of a chat."""
         key = f"chats/{cid}"
         try:
-            messages = read_lines(self.file(cid), "role")
+            messages = self._recent.lines(self.file(cid), "role")
             wrong = next((w for w in map(_mistake, messages) if w), None)
         except OSError as e:
             messages, wrong = [], str(e)
@@ -108,7 +112,7 @@ class Chats:
 
     def waiting(self, cid: str) -> list[dict[str, Any]]:
         """Messages the agent has not read yet."""
-        return read_lines(self._waiting_file(cid), "role")
+        return self._recent.lines(self._waiting_file(cid), "role")
 
     def add_waiting(self, cid: str, message: dict[str, Any]) -> None:
         append_line(self._waiting_file(cid), message)
@@ -140,8 +144,9 @@ class Chats:
 
     def delete(self, cid: str) -> None:
         """All of it but what its steps cost."""
-        for file in (self.file(cid), self._waiting_file(cid), self._about_file(cid)):
+        for file in self._files(cid):
             file.unlink(missing_ok=True)
+        self._titles.pop(cid, None)
         shutil.rmtree(self._sent / cid, ignore_errors=True)
 
     def add_file(self, cid: str, name: str, content: BufferedIOBase, size: int) -> str:
@@ -187,27 +192,33 @@ class Chats:
 
     def title(self, cid: str) -> str:
         """The name the user gave it, or how it begins."""
+        now, known = [mark(f) for f in self._files(cid)], self._titles.get(cid)
+        if not known or known[0] != now:
+            known = self._titles[cid] = now, self._find_title(cid)
+        return known[1]
+
+    def _find_title(self, cid: str) -> str:
         if name := self.about(cid).get("title"):
             return str(name)
         first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self._own(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:
-        self._used[cid] = cost["tokens_in"] + cost["tokens_out"]
+        self._count(cid, cost)
         append_line(self._log, {"chat": cid, **cost})
+
+    def _count(self, cid: str, cost: dict[str, Any]) -> None:
+        self._used[cid] = int(cost["tokens_in"] + cost["tokens_out"])
+        total = self.stats(cid)
+        self._stats[cid] = {"steps": total["steps"] + 1, **{k: round(total[k] + cost[k], 1) for k in COSTS}}
 
     def used(self, cid: str) -> int:
         """How many tokens the last step took."""
         return self._used.get(cid, 0)
 
     def stats(self, cid: str) -> dict[str, float]:
-        total: dict[str, float] = {"steps": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0}
-        for row in self._steps():
-            if row["chat"] == cid:
-                total["steps"] += 1
-                for k in ("tokens_in", "tokens_out", "seconds"):
-                    total[k] = round(total[k] + row[k], 1)
-        return total
+        """What all steps of a chat took together."""
+        return self._stats.get(cid) or dict.fromkeys(("steps", *COSTS), 0)
 
 
 def _timed(message: dict[str, Any]) -> bool:

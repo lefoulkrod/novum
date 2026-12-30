@@ -690,6 +690,8 @@ def test_names():
     check("a chat can have a name", listed()["named"] == "My chat" and json.loads(inside("cat /home/agent/apps/Chat/data/chats/named.json"))["title"] == "My chat", listed())
     web("/apps/Chat/api/chats/named/title", {"title": ""})
     check("without one, it is called after its first words", listed()["named"] == '["echo one"]', listed())
+    inside("sed -i 's/echo one/echo two/' /home/agent/apps/Chat/data/chats/named.jsonl")
+    check("also when somebody edits those", listed()["named"] == '["echo two"]', listed())
     check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/title", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
     web("/apps/Chat/api/chats/named/title", {"title": "again"})
     web("/apps/Chat/api/chats/named_side_1", {"text": '[["sleep 66", 600]]', "from": "named"})
@@ -998,9 +1000,12 @@ def test_own_shell():
 
 
 def test_damaged():
+    say("counted", "true")
+    counted = finish("counted")["stats"]
     inside("""cd /home/agent/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
 echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.jsonl; rm -rf /home/agent/apps/Chat/data/plugins; echo x > /home/agent/apps/Chat/data/plugins; pkill -f apps/Chat/main.py""")
     check("damaged chats do not stop the agent from starting", back())
+    check("and what the steps of a chat took is still known", counted["steps"] == 2 and chat("counted")["stats"] == counted, counted)
     say("after", "true")
     data = finish("after")
     check("the others work, and the agent is told", data["messages"][-1]["content"] == "done" and all(f"chats/{c}" in data["problems"] for c in ("folder", "calls", "role")) and "chats/calls" in requests("after")[-1][-1]["content"], data)
