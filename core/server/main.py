@@ -79,7 +79,7 @@ def main() -> None:
     place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
-    looks = Looks(place / "look.json", UI / "novum.css", "dawn", UI / "looks", LOOKS if normal else None)
+    looks = Looks(place / "look.json", UI / "novum.css", "slate", UI / "looks", LOOKS if normal else None)
     layout = Layout(place / "layout.json", place / "style.css", looks.file, UI / "layout.json", apps)
     site = Site(UI, release(), apps, installs, runner, layout, looks, programs, providers, problems, logs, recovery, watch)
     for folder in (place, RUN, LOOKS):  # the layout and the style, the problems, and the agent's looks

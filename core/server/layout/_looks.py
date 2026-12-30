@@ -13,7 +13,7 @@ class Looks:
         self.file, self._novum_css, self._first, self._folders = file, novum_css, first, [f for f in (built_in, own) if f]
 
     def all(self) -> list[dict[str, str]]:
-        """Each with its tokens, so that the page can show how it looks."""
+        """Each with its tokens, so that the page can show how it looks. The first one is on top."""
         rule = re.search(r":root \{.*?\n  \}", self._novum_css.read_text(), re.S)
         found = {self._first: rule[0] if rule else ""}
         for name, file in self._files().items():
@@ -21,7 +21,7 @@ class Looks:
                 found[name] = file.read_text()
             except (OSError, ValueError):       # it is not text
                 continue
-        return [{"id": name, "name": name.replace("-", " ").capitalize(), "css": found[name]} for name in sorted(found)]
+        return [{"id": name, "name": name.replace("-", " ").capitalize(), "css": found[name]} for name in sorted(found, key=lambda name: (name != self._first, name))]
 
     def picked(self) -> tuple[str, Path | None, str | None]:
         """Its name, its file if it is not the first one, and what is wrong. With a mistake it is the first one."""
