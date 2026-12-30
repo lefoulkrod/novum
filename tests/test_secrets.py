@@ -27,7 +27,7 @@ SAVED = [{"name": "old", "hosts": ["api.test:443"], "header": "X-Api-Key", "fake
 
 
 def secrets(*args, answers=""):
-    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True)
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True, check=False)
     return r.stdout + r.stderr
 
 
@@ -47,7 +47,7 @@ def listed(name):
 
 def received(path):
     """What the service was sent."""
-    text = subprocess.run(["docker", "exec", f"{NAME}-service", "cat", "/service/requests.jsonl"], capture_output=True, text=True).stdout
+    text = subprocess.run(["docker", "exec", f"{NAME}-service", "cat", "/service/requests.jsonl"], capture_output=True, text=True, check=True).stdout
     return [r for r in map(json.loads, text.splitlines()) if f" {path} " in r["line"]]
 
 
@@ -108,7 +108,7 @@ def test_fake_tokens():
     check("also as the password or the name of a login", basic == [b"x-access-token:real-key-1", b"real-key-1:"], basic)
     both = [(r["headers"].get("Authorization"), r["headers"].get("X-Api-Key")) for r in received("/both")]
     check("also two in one request", both == [("Bearer real-key-1", "real-key-2")], both)
-    rest = [r for r in received(f"/elsewhere?a={fake}&b=1;2")]
+    rest = list(received(f"/elsewhere?a={fake}&b=1;2"))
     check("a fake token in any other place stays fake", len(rest) == 1 and "real-key" not in json.dumps(rest) and json.dumps(rest).count(fake) == 5, rest)
     check("traffic to another site is not opened", "certificate" in inside("curl -sS https://other.test/unopened 2>&1"))      # it shows its own, which nobody trusts
     away = received("/other") + received("/port") + received("/stolen")
@@ -175,7 +175,7 @@ def test_any_text():
     many = "real-key-first\nreal-key-second"
     refused = [secrets("add", "many-lines", "api.test", answers=f"{many}\n"), typed("many-lines", f"{many}\n"), typed("many-lines", f"{many.replace(chr(10), chr(13))}"), ask("POST", "/secrets", {"name": "many-lines", "hosts": ["api.test"], "secret": many})[1]]
     check("one with a line break in it is refused, however it is entered, and not cut", all("line break" in s and "real-" not in s for s in refused) and not listed("many-lines"), refused)
-    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", "add", "bytes", "api.test"], input=b"real-key-\xf1\n", capture_output=True)
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", "add", "bytes", "api.test"], input=b"real-key-\xf1\n", capture_output=True, check=False)
     check("so is one that is not text", b"not text in UTF-8" in r.stderr and not listed("bytes") and "is empty" in secrets("add", "bytes", "api.test", answers=" \n "), r.stderr)
 
 
@@ -345,7 +345,7 @@ def test_no_leak():
     """After everything else: no key is anywhere on the agent's computer, or in what its container wrote."""
     found = inside(f"sudo grep -rlaE '{REAL}' / --exclude-dir=proc --exclude-dir=sys 2>/dev/null; env | grep real-; true")
     check("no real key is on the agent's computer", not found.strip(), found)
-    logs = subprocess.run(["docker", "logs", f"{NAME}-secrets"], capture_output=True, text=True)
+    logs = subprocess.run(["docker", "logs", f"{NAME}-secrets"], capture_output=True, text=True, check=True)
     text = logs.stdout + logs.stderr
     check("no key is in the log of the secrets container", "secrets is on port" in text and not re.search(f"{REAL}|novum-[a-z]+-[A-Z0-9]{{9}}", text), text)
 

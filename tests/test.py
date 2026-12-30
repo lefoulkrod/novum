@@ -7,7 +7,6 @@ and all groups run at the same time.
 """
 import json
 import os
-import queue
 import re
 import signal
 import socket
@@ -202,7 +201,8 @@ def test_log():
 printf '#!/bin/sh\nlog from a view\nlog --problem of a view\n' > say; printf '#!/bin/sh\necho begun\nlog all is well; log --problem the key was rejected > first; log --problem the key was rejected > again; log --problem "no\nroom" > second; exec sleep 7777\n' > start; chmod +x say start""")
     until(lambda: inside("cat /home/agent/apps/Told/second").strip().isdigit())
     first, again, second = inside("cd /home/agent/apps/Told; cat first again second").split()
-    mine = lambda: [(str(p["id"]), p["problem"]) for p in json.loads(inside("cat /run/novum/problems.json")) if p["in"] == "apps/Told"]     # noqa: E731
+    def mine():
+        return [(str(p["id"]), p["problem"]) for p in json.loads(inside("cat /run/novum/problems.json")) if p["in"] == "apps/Told"]
     check("an app reports a problem, which keeps its id while it is open", first == again != second and mine() == [(first, "the key was rejected"), (second, "no\nroom")], (first, again, second, mine()))
     check("it is in the log of the app, with what it logs and prints", log("Told") == f"[starting]\nbegun\nall is well\nPROBLEM {first} in apps/Told: the key was rejected\nPROBLEM {second} in apps/Told: no\n    room\n", log("Told"))
     say("told", f"log --fixed {second}; log --fixed {second}; log", "log by hand; log --problem hands; tail -n 1 /run/novum/logs/agent.log")
@@ -512,20 +512,26 @@ echo secret > /home/agent/apps/secret.json''')
     inside("mkdir '/home/agent/apps/To do/js'; echo 1 > '/home/agent/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
     check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
+    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
+
+
+def test_told():
+    """Needs a novum where nothing else happens."""
     def changes():
         """Until the page would not be told of anything for a second."""
-        mark = listed()["mark"]
+        mark = json.loads(web("/api/views")[1])["mark"]
         time.sleep(1)
-        return mark if listed()["mark"] == mark else None
-    mark, told = until(changes), queue.SimpleQueue[tuple[float, str]]()
-    began = time.time()
-    threading.Thread(target=lambda: told.put((time.time() - began, web(f"/api/views?after={mark}")[1])), daemon=True).start()
-    time.sleep(2)
-    waited = told.empty()
-    inside("echo '<title>Now</title>' > '/home/agent/apps/To do/views/main.html'")
-    took, answer = told.get(timeout=20)
-    check("the page is told when something changes, and not before", waited and took < 4 and '"Now"' in answer, (waited, took, answer[:300]))
-    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
+        return mark if json.loads(web("/api/views")[1])["mark"] == mark else None
+    mark = until(changes)
+    with ThreadPoolExecutor() as pool:
+        asked = pool.submit(web, f"/api/views?after={mark}")
+        time.sleep(1)
+        waited, began = not asked.done(), time.time()
+        inside("mkdir -p /home/agent/apps/New/views; echo '<title>Now</title>' > /home/agent/apps/New/views/main.html")
+        answer = asked.result()[1]
+    took = time.time() - began
+    check("the page is told when something changes, and not before", waited and took < 4 and '"New/main"' in answer, (waited, took, answer[:300]))
+    inside("rm -r /home/agent/apps/New")
 
 
 def run(path, args, kind="application/json"):
@@ -808,8 +814,8 @@ def test_models():
     def now(cid=None):
         said = json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])
         return said["provider"], said["model"]
-    LAST = "/home/agent/model.json"         # noqa: N806
-    inside(f"mv {LAST} /tmp/model.json")
+    picked = "/home/agent/model.json"
+    inside(f"mv {picked} /tmp/model.json")
     web("/apps/Chat/api/chats/none", {"text": "hello"})
     check("without a model, the user is told to pick one", (finish("none")["error"] or "").startswith("There is no model yet.") and now() == now("none") == (None, None), chat("none"))
     check("and picks it in the chat", pick("ollama", "fake", "none") == 200 and now() == now("none") == ("ollama", "fake"), now())
@@ -825,7 +831,7 @@ def test_models():
 
     say("models", "echo from ollama")
     finish("models")
-    check("a pick is saved in the file", pick("anthropic", "claude-new") == 200 and json.loads(inside(f"cat {LAST}")) == {"provider": "anthropic", "model": "claude-new"}, inside(f"cat {LAST}"))
+    check("a pick is saved in the file", pick("anthropic", "claude-new") == 200 and json.loads(inside(f"cat {picked}")) == {"provider": "anthropic", "model": "claude-new"}, inside(f"cat {picked}"))
     check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("ollama", "fake") == now("models_side_1") and now("new") == ("anthropic", "claude-new"), (now("models"), now("new")))
     check("a side question has the model of its chat", pick("anthropic", "claude-new", "models_side_1") == 400 and pick("anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("anthropic", "claude-new"), now("models"))
     say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
@@ -851,12 +857,18 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     text = json.dumps(claude("models")[-1]["body"])
     check("and the edit counts", "shorter" in text and "echo three" not in text and "result is not known" in text, text[-3000:])
 
+    # To ask again takes a few seconds, so all that is asked again is at the same time
+    pick("anthropic", "claude-new")
+    for word in ("CUT", "REFUSE", "BREAK"):
+        web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
     def printed(tool, model):
         asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": "BREAK"}]}
         return [json.loads(line) for line in inside(f"ANTHROPIC_API_KEY=key /core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
-    for tool, model, pieces in (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
-                                ("anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}])):
-        *before, last = printed(tool, model)
+    expected = (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
+                ("anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}]))
+    with ThreadPoolExecutor() as pool:
+        answers = list(pool.map(lambda e: printed(*e[:2]), expected))
+    for (tool, _, pieces), (*before, last) in zip(expected, answers, strict=True):
         said = {k: "".join(p.get(name, "") for p in before[before.index({"again": True}):]) for k, name in (("content", "text"), ("thinking", "thinking"))}
         check(f"{tool} prints pieces of the answer as they come, says when it asks again, and ends with the message", before == pieces and {k: last["message"][k] for k in said} == said, [before, last])
 
@@ -865,9 +877,6 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     finish("blind")
     check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /tmp/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
     pick("anthropic", "claude-new")
-
-    for word in ("CUT", "REFUSE", "BREAK"):
-        web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
     data = finish("claudeCUT")
     check("an answer that is cut off says so, and runs no half command", "cut off here: max_tokens" in data["messages"][-1]["content"] and not data["messages"][-1].get("tool_calls"), data["messages"][-1])
     check("a refusal is explained", "Claude refuses" in (finish("claudeREFUSE")["error"] or ""), chat("claudeREFUSE"))
@@ -896,7 +905,7 @@ chmod +x /home/agent/providers/parrot; echo '{"provider": "parrot", "model": "po
     say("parrot1", "true")
     data = finish("parrot1")
     check("nor when it is gone", (data["error"] or "").startswith("The program parrot is not there any more."), data)
-    inside(f"mv /tmp/model.json {LAST}; rm -r /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
+    inside(f"mv /tmp/model.json {picked}; rm -r /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
 
 
 COPY = "cp -r /core/built-in/apps/Chat/. /home/agent/apps/Chat/"
@@ -1058,10 +1067,10 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
-    "window": [(test_window,), (test_no_leak,)],
+    "window": [(test_window, test_failing_install), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
-    "models": [(test_models, test_failing_install), (test_providers, test_connect)],
-    "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
+    "models": [(test_models,), (test_providers, test_connect)],
+    "own": [(test_told,), (test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
     "recovery": [(test_recovery,)],
     "button": [(test_recovery_button,)],
     "stopping": [(test_stopping,)],
