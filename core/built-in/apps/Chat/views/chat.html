@@ -22,6 +22,7 @@
     mask-image: linear-gradient(to bottom, transparent, black var(--space-2), black calc(100% - var(--space-5)), transparent); }
   .col { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); max-width: var(--chat-width); margin: 0 auto; }
   .col > :empty, .top:not(:has(.asked > *)) { display: none; }
+  .fresh { --edge: var(--space-4); }      /* a new chat has no marks beside it, so it is in the middle */
   .fresh .scroll { display: grid; align-content: center; }
   .fade { animation: fade var(--motion-slow) var(--ease); }
   @keyframes fade { from { opacity: 0; } }
@@ -354,7 +355,7 @@ const fileBox = (name, src) => {       // a picture or a file, small
 };
 const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, "");      // a line of markdown without its signs
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
-const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Build a game I can play on a break"];
+const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Make it look warm and cozy"];
 const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
 const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && ![chat.error, about(chat.error)].some(e => e && p.problem.includes(e)));      // an install that fails is told only to the agent, which repairs it
@@ -852,7 +853,7 @@ function picker(root) {
 
 function welcome() {
   const all = el("div", "welcome"), ideas = el("div", "ideas");
-  all.innerHTML = icon("logo", "") + "<h1>What can I build for you?</h1><p>An app, a game, a tracker, or a tool for something you do every day. Just say what you want in your own words, and I'll build it. Then keep changing it until it's right.</p>";
+  all.innerHTML = icon("logo", "") + "<h1>Novum is yours. What should it be?</h1><p>Just ask for what you want, and it makes it for you. Add an app, change how it looks, or even rework this chat.</p>";
   ideas.append(...IDEAS.map(text => press("", "", text, () => { main.box.value = text; main.fit(); main.box.focus(); })));
   all.append(ideas);
   return [all];
