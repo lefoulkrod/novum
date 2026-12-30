@@ -3,3 +3,4 @@ __pycache__/
 compose.override.yaml
 .venv/
 .*_cache/
+mac/out/

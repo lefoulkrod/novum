@@ -1,0 +1,55 @@
+#!/bin/sh
+# Starts Docker and novum in the Linux of the Mac app. Its disk is read only. All that is kept is on the second disk, in /data.
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/run
+say() { echo "novum: $(cut -d' ' -f1 /proc/uptime) $*"; }
+
+mount -t tmpfs run /run; mount -t tmpfs tmp /tmp
+mkdir -p /dev/pts /dev/shm; mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm
+mount -t cgroup2 cgroup /sys/fs/cgroup
+for m in virtio_net virtio_rng virtio_balloon vmw_vsock_virtio_transport ext4 overlay bridge br_netfilter veth; do modprobe $m || say "no $m"; done
+# Docker and what starts it get little memory for remembering files. Unpacking the images would fill all there is
+mkdir /sys/fs/cgroup/engine; echo +memory > /sys/fs/cgroup/cgroup.subtree_control
+echo 320M > /sys/fs/cgroup/engine/memory.high; echo $$ > /sys/fs/cgroup/engine/cgroup.procs
+sysctl -qw net.ipv4.ip_forward=1
+
+hostname novum; ip link set lo up; ip link set eth0 up
+cat > /run/dhcp <<'D'
+#!/bin/sh
+case $1 in bound|renew)
+  ip addr flush dev $interface; ip addr add $ip/$mask dev $interface; ip route add default via ${router%% *}
+  for d in $dns; do echo "nameserver $d"; done > /run/resolv.conf ;;
+esac
+D
+chmod +x /run/dhcp
+udhcpc -q -t 20 -T 1 -i eth0 -s /run/dhcp > /dev/null 2>&1 || say "no network"
+udhcpc -b -i eth0 -s /run/dhcp > /dev/null 2>&1
+
+if blkid /dev/vdb | grep -q ext4; then e2fsck -p /dev/vdb; else say "new disk"; mkfs.ext4 -q -m 0 /dev/vdb; fi
+mount -o discard /dev/vdb /data || { say "cannot open the disk"; poweroff -f; }
+say "disk ready"
+
+socat VSOCK-LISTEN:1,fork EXEC:/sbin/control &
+mkdir -p /data/docker
+dockerd --data-root /data/docker --log-level warn &
+until docker info > /dev/null 2>&1; do pidof dockerd > /dev/null || { say "docker did not start"; sync; poweroff -f; }; sleep 0.2; done
+say "docker ready"
+
+cd /novum
+version=$(cat images/version)
+if [ "$(cat /data/version 2>/dev/null)" != "$version" ]; then       # the first start, or the first after an update
+  docker load -q -i images/images.tar
+  docker compose down 2>/dev/null; docker volume rm -f novum_python > /dev/null       # Docker fills it from the new image
+  docker image prune -f > /dev/null; echo "$version" > /data/version
+  say "images ready"
+fi
+page=$(sed 's/.*page=\([0-9]*\).*/\1/' /proc/cmdline)
+export NOVUM_PORT=$page NOVUM_VIEWS=$((page+9)) NOVUM_SIGN_IN=$((page+10)) NOVUM_SECRETS=$((page+11))
+for p in $NOVUM_PORT $NOVUM_VIEWS $NOVUM_SIGN_IN $NOVUM_SECRETS; do socat VSOCK-LISTEN:$p,fork TCP:127.0.0.1:$p 2> /dev/null & done
+# Ollama on the Mac. In a container, host.docker.internal is this address
+socat TCP-LISTEN:11434,bind=172.17.0.1,fork VSOCK-CONNECT:2:11434 2> /dev/null &
+docker compose up -d --no-build --remove-orphans
+say "novum started"
+# Linux remembers files until its memory is full, and the Mac would never get that back
+while sleep 60; do
+  [ "$(awk '/^Cached/ { print $2 }' /proc/meminfo)" -lt 600000 ] || echo 1 > /proc/sys/vm/drop_caches
+done
