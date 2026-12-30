@@ -36,7 +36,7 @@ def app(name, script):
 
 
 def test_repair():
-    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"], ["sleep 5", 20, "See if it stays"]], "A name was misspelled.\n\nIt is right now."]], Calm=[[[FIXED.format("Calm")], "It runs without its pictures. Should I put them back?\n> Yes\n> No"], [["true"], "They are back."]])
+    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"], ["sleep 5", 20, "See if it stays"]], "A name was misspelled.\n\nIt is right now."]], Calm=[[[FIXED.format("Calm")], "It runs without its pictures. Should I put them back?\n> Yes\n> No"], [["true", ["sleep 15; echo end", 1]], "They are back."]])
     say("busy", ["touch /tmp/busy; sleep 13", 60])
     app("Weather", WEATHER)
     inside("echo hers > /home/agent/tools/ls; chmod +x /home/agent/tools/ls; mkdir -p /home/agent/apps/Weather/data; echo mine > /home/agent/apps/Weather/data/x; mkdir -p /home/agent/apps/repair; printf '#!/bin/sh\\ntouch /tmp/not-mine\\n' > /home/agent/apps/repair/start; chmod +x /home/agent/apps/repair/start")

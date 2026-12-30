@@ -16,7 +16,11 @@ const novum = (() => {
   const view = `${app}/${decodeURIComponent(location.pathname.split("/").pop()).replace(/\.html$/, "")}`;      // as in the layout
   let wrong = false, reports = Promise.resolve();
   const report = problem => { reports = reports.then(() => post("/api/problems", { view, problem })).catch(() => {}); };      // one after the other
-  const failed = text => { if (text && !wrong && !gone && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame
+  const failed = text => {                            // true if it is written down. The first one is the cause. When novum is away, the view is not to blame
+    if (!text || wrong || gone || /Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) return false;
+    wrong = true; report(text);
+    return true;
+  };
   report(null);
   // The browser stops what it loads when the network changes, such as when a container starts. Then the file is there, and the view loads again
   let gone = false;                                   // what goes wrong because of that is not a mistake in the view
@@ -34,14 +38,22 @@ const novum = (() => {
   addEventListener("unhandledrejection", e => failed(String(e.reason?.stack ?? e.reason)));
 
   function follow(read, use) {                        // use(value) now, and each time it changes
-    let last, timer, turn = 0;
+    let last, timer, turn = 0, bad = 0, told = false;        // since when it cannot be read, and if that was written down
     const look = async () => {
       clearTimeout(timer);
       const mine = ++turn;
+      let value, text;
       try {
-        const value = await read(), text = JSON.stringify(value);
-        if (mine === turn && value !== undefined && text !== last) { last = text; use(value); }
-      } catch (e) { console.error(e); }
+        value = await read(); text = JSON.stringify(value); bad = 0;
+        if (told) { told = wrong = false; report(null); }
+      } catch (e) {                                   // the view would stay as it is, or blank, and nobody would know. It may only be a moment
+        console.error(e); bad ||= Date.now();
+        if (Date.now() - bad > 5000) told = failed(String(e?.stack ?? e)) || told;
+      }
+      if (mine === turn && value !== undefined && text !== last) {
+        last = text;
+        try { use(value); } catch (e) { console.error(e); failed(String(e?.stack ?? e)); }
+      }
       if (mine === turn) timer = setTimeout(look, 1000);
     };
     looks.push(look);

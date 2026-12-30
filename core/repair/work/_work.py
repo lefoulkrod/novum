@@ -80,8 +80,8 @@ class Work:
                 one.broken = found[what]
             self._follow(one, what in found, now)
         for what in [w for w in self._since if w not in found]:
-            doing = self._open.get(what)
-            if now - self._gone.setdefault(what, now) > self._settled and not self._works(doing) and not (doing and doing.waits):
+            doing = self._open.get(what)        # what it left running does not matter. What it says when that ends is not about the repair
+            if now - self._gone.setdefault(what, now) > self._settled and not (doing and (self._agent.running(doing.chat) or doing.waits)):
                 self._end(what, now)
         if new := self._next(found, now):
             self._begin(found[new], now)
@@ -142,7 +142,7 @@ class Work:
         said, answers = split(self._last_said(one))
         if said and said not in (one.said, one.before):
             one.said, one.asked, one.before = said, "", ""
-        if self._works(one):
+        if self._agent.running(one.chat) or (self._works(one) and not answers):
             one.ended = 0
             return
         if wrong := self._agent.error(one.chat):
@@ -170,8 +170,7 @@ class Work:
         self._chats.note(one.chat, provider="", model="")
 
     def _last_said(self, one: Repair) -> str:
-        """Its last text since somebody told it something, or else what its last command is for."""
-        why = ""
+        """Its last text since somebody told it something."""
         try:
             messages = self._chats.read(one.chat)
         except DamagedError:        # the agent says so as its error
@@ -182,9 +181,7 @@ class Work:
             if m["role"] == "assistant":
                 if text := str(m.get("content") or "").strip():
                     return text
-                for call in m.get("tool_calls") or []:
-                    why = why or str((call["function"].get("arguments") or {}).get("why") or "")
-        return why
+        return ""
 
     def _end(self, what: str, now: float) -> None:
         del self._since[what], self._gone[what]
