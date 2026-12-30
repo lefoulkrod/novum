@@ -9,7 +9,7 @@
 .get-it a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--on-accent); text-decoration: none; }
 .about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 4rem; }
 .about > div { margin: 0; }
-.about p { margin-top: 0.4rem; color: var(--muted); }
+.about p { margin-top: 0.5rem; color: var(--muted); }
 .about h2, .about h3 { line-height: 1.25; }
 .about h2 { font-size: 1.6rem; }
 .about h3 { padding-top: 0.45rem; }
