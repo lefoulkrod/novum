@@ -7,11 +7,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 broken = []
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}]}')
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "draw", "capabilities": ["image"]}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
-            out = {"model_info": {"fake.context_length": 1000}, "capabilities": [] if body["model"] == "blind" else ["vision"]}
+            out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion"], "embed": ["embedding"]}.get(body["model"], ["completion", "vision"])}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
             if "TOO-BIG" in json.dumps(body["messages"]):

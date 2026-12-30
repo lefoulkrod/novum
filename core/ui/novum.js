@@ -16,9 +16,18 @@ const novum = (() => {
   const view = `${app}/${decodeURIComponent(location.pathname.split("/").pop()).replace(/\.html$/, "")}`;      // as in the layout
   let wrong = false, reports = Promise.resolve();
   const report = problem => { reports = reports.then(() => post("/api/problems", { view, problem })).catch(() => {}); };      // one after the other
-  const failed = text => { if (text && !wrong && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame
+  const failed = text => { if (text && !wrong && !gone && !/Failed to fetch|NetworkError|Load failed|gave 50\d/.test(text)) { wrong = true; report(text); } };     // the first one is the cause. When novum is away, the view is not to blame
   report(null);
-  addEventListener("error", e => failed(e.message ? `${e.message} (${e.filename.split("/").pop()}:${e.lineno})` : /^(SCRIPT|LINK)$/.test(e.target.tagName) ? `${e.target.src || e.target.href} did not load` : ""), true);
+  // The browser stops what it loads when the network changes, such as when a container starts. Then the file is there, and the view loads again
+  let gone = false;                                   // what goes wrong because of that is not a mistake in the view
+  const missing = async file => {
+    let there;
+    gone = true;
+    while (!(there = await fetch(file, { cache: "no-store" }).catch(() => null))) await new Promise(r => setTimeout(r, 1000));
+    if (there.ok && !(Date.now() - sessionStorage.reloaded < 10000)) { sessionStorage.reloaded = Date.now(); location.reload(); return; }
+    gone = false; failed(`${file} did not load`);
+  };
+  addEventListener("error", e => /^(SCRIPT|LINK)$/.test(e.target.tagName) ? new URL(e.target.src || e.target.href).origin === location.origin ? missing(e.target.src || e.target.href) : failed(`${e.target.src || e.target.href} did not load`) : failed(e.message ? `${e.message} (${e.filename.split("/").pop()}:${e.lineno})` : ""), true);
   addEventListener("unhandledrejection", e => failed(String(e.reason?.stack ?? e.reason)));
 
   function follow(read, use) {                        // use(value) now, and each time it changes
@@ -47,6 +56,7 @@ const novum = (() => {
     if (e.source !== parent || e.data?.novum !== 1) return;
     if (typeof e.data.open === "boolean") { open = e.data.open; see(); }
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
+    if (e.data.look) looks.forEach(look => look());
     if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
     shared = e.data.shared;
     looks.forEach(look => look());

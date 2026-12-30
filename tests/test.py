@@ -817,7 +817,7 @@ def test_models():
     check("which then goes on", finish("none")["messages"][-1]["content"] == "done", chat("none"))
     known = {p["id"]: (p["name"], p["ready"]) for p in json.loads(web("/apps/Chat/api/providers")[1])}
     check("the providers say what they are called and if they are connected", len(known) == 10 and known["ollama"] == ("Ollama", True) and known["xai"] == ("xAI", False), known)
-    check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))
+    check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))       # and not those that cannot chat
     check("one that cannot says why", "There is no key" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
     inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
     check("only models that work are listed", models("anthropic")["models"] == ["claude-new", "claude-small"], models("anthropic"))
@@ -947,6 +947,11 @@ chmod +x /home/agent/providers/ollama""")
     sent = requests("again")[-1][0]["content"]
     check("with all that Chat saved", "parrot" not in sent and "My plugin." in sent and chat("parrot")["messages"][-1]["content"] == "done" and inside("ls /home/agent/apps/Chat").split() == ["data"], sent)
     inside("rm -r /home/agent/apps/Chat/data/plugins/mine")
+    time.sleep(1)
+    inside(f"{COPY}; sed -i 's/<title>Chat/<title>Mine/' /home/agent/apps/Chat/views/chat.html")
+    check("the page has its views at once", until(lambda: views()["Chat/chat"]["title"] == "Mine", 3), views())
+    inside(DELETE)
+    check("and the built-in ones when it is deleted", until(lambda: views()["Chat/chat"]["title"] == "Chat", 3) and back(), views())
 
 
 def test_own_shell():

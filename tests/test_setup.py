@@ -2,7 +2,7 @@
 import json
 import re
 
-from harness import PORT, chat, check, finish, inside, until, web
+from harness import PORT, VIEWS, chat, check, finish, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
 
 NAMES = ["Anthropic", "DeepSeek", "Google", "Groq", "Mistral", "Ollama", "OpenAI", "OpenRouter", "xAI", "Other"]
@@ -17,14 +17,14 @@ def test_setup():
         browser = p.chromium.launch()
         try:
             expect.set_options(timeout=15000)
-            for part in (first_model, in_chat, another_one, an_address, in_recovery):
+            for part in (first_model, in_chat, a_part_fails, another_one, an_address, in_recovery):
                 page = browser.new_context().new_page()
                 page.set_default_timeout(15000)
                 wrong: list[str] = []
                 listen(page, wrong)
                 try:
                     part(page)
-                    check(f"{part.__name__}: the page has no errors of its own", not wrong, wrong)
+                    check(f"{part.__name__}: the page has no errors of its own", not wrong or part is a_part_fails, wrong)
                 except Exception as e:      # the next part can still say something
                     check(part.__name__, False, f"{e}\n{page.locator('body').inner_text()}\n{wrong}")
         finally:
@@ -53,6 +53,10 @@ def add_key(page: Page, button, secret, shown):
 
 
 def first_model(page: Page):
+    page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
+    page.evaluate("sessionStorage.draft = 'left over'")         # the browser keeps what another novum had at this address
+    page.goto(f"http://localhost:{PORT}/novum.css")
+    page.evaluate("""sessionStorage.shared = '{"Chat/open": "gone"}'""")
     page.goto(f"http://localhost:{PORT}/")
     at(page, "Welcome to Novum")
     expect(page.locator(".providers button")).to_have_count(len(NAMES))
@@ -78,7 +82,10 @@ def first_model(page: Page):
     page.get_by_label("Search models").fill("")
     page.locator(".list button", has_text="gpt-9").click()
     page.get_by_role("button", name="Start").click()
-    expect(page.locator("#setup")).to_be_hidden()
+    page.wait_for_function("document.querySelector('#setup').hidden")
+    view = next(f for f in page.frames if "/views/chat" in f.url)
+    said = view.evaluate("[document.querySelector('.model').innerText, document.querySelector('textarea').value]")
+    check("Chat has that model at once, and an empty box", said == ["gpt-9", ""] and page.evaluate("!sessionStorage.shared"), said)
     check("one that works is picked", picked() == {"provider": "openai", "model": "gpt-9"}, picked())
     web("/apps/Chat/api/chats/after", {"text": "hello"})
     check("and Chat uses it", finish("after")["messages"][-1]["content"] == "openai is done", chat("after"))
@@ -105,6 +112,17 @@ def in_chat(page: Page):
     at(page, "Model providers")
     web("/apps/Chat/api/model", {"provider": "openai", "model": "gpt-9"})
     check("and opens the setup, from there and from an error", True)
+
+
+def a_part_fails(page: Page):
+    """A browser stops what it loads when a container starts, because the network changes."""
+    for file in ("/windows/draw.js", "/windows/setup.css", "/novum.js", "/chats.js"):
+        page.route(f"**{file}", lambda route: route.abort("failed"), times=1)
+    page.goto(f"http://localhost:{PORT}/")
+    view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
+    expect(view.get_by_role("button", name="gpt-9")).to_be_visible()
+    expect(page.locator("#status")).to_be_empty()
+    check("a page of which a part did not load loads again by itself", "in the browser" not in inside("cat /run/novum/problems.json"), inside("cat /run/novum/problems.json"))
 
 
 def another_one(page: Page):

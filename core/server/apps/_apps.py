@@ -55,6 +55,8 @@ class Apps:
             return self._seen[1]
 
     def _look(self) -> list[dict[str, Any]]:
+        for folder in self._own.glob("[!.]*") if self._own else []:
+            self._watch.add(folder)     # also one that is not an app yet, or only has what a built-in one saved
         found = []
         for app in sorted(self.all().values(), key=lambda a: not a.built_in):
             try:

@@ -16,6 +16,7 @@ const viewsAt = v => recovery.on ? "" : `${location.protocol}//${v.built_in ? lo
 export const frames = new Map();                            // the iframe of each view
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
 export const recall = () => { try { shared = JSON.parse(sessionStorage[recovery.on ? "recovery" : "shared"]); } catch { shared = {}; } };      // recovery mode has chats of its own
+export const forget = () => { shared = {}; delete sessionStorage.shared; };        // it is of another novum, which was at this address before
 let seen = {};          // versions of views that were seen once, and are loaded when they are seen again
 recall();
 
@@ -23,7 +24,11 @@ function load(v) {
   const f = el("iframe", "", { title: v.title });
   f.dataset.name = v.name;
   f.version = v.changed;
-  f.addEventListener("load", () => f.contentWindow && tell(f));     // novum.js also asks, but a view may do without it
+  let tries = 0;
+  f.addEventListener("load", () => {
+    if (f.contentWindow) tell(f);     // novum.js also asks, but a view may do without it
+    if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = f.src; }, 2000);       // those of novum use it, so it did not load
+  });
   if (!recovery.on) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
   f.allow = "clipboard-write";        // so that a button in a view can copy
   f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
@@ -54,14 +59,15 @@ export function reload() {                                  // true if it has to
   }
   return soon;
 }
-export const tell = f => f.contentWindow?.postMessage({ novum: 1, shared, tokens, open: f.open }, "*");      // open: if it is on the page now, and not in a tab behind another one
+export const tell = (f, more) => f.contentWindow?.postMessage({ novum: 1, shared, tokens, open: f.open, ...more }, "*");      // open: if it is on the page now, and not in a tab behind another one
 addEventListener("message", e => {
   const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
   if (!f || e.data?.novum !== 1) return;
+  f.said = true;
   if (typeof e.data.share === "string") {
     shared = { ...shared, [e.data.share]: e.data.value };
     try { sessionStorage[recovery.on ? "recovery" : "shared"] = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
-    stage.querySelectorAll("iframe").forEach(tell);
+    stage.querySelectorAll("iframe").forEach(f => tell(f));
   }
   else if (typeof e.data.show === "string") { state.front = e.data.show; show(e.data.show); }
   else if (e.data.setup) openSetup();
