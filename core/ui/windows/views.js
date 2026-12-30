@@ -24,6 +24,7 @@ function load(v) {
   f.version = v.changed;
   f.addEventListener("load", () => f.contentWindow && tell(f));     // novum.js also asks, but a view may do without it
   if (!recovery.on) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
+  f.allow = "clipboard-write";        // so that a button in a view can copy
   f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   return f;
 }
