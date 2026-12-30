@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Novum</title>
+<meta name="description" content="Novum is an AI agent with its own computer. It starts with just what you need, and you build the rest by asking. Free and open source.">
+<meta property="og:title" content="Novum">
+<meta property="og:description" content="An AI agent you build into what you want. Free and open source.">
+<meta property="og:image" content="https://lefoulkrod.github.io/novum/img/preview.jpg">
+<meta property="og:url" content="https://lefoulkrod.github.io/novum/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect x='4' y='4' width='88' height='88' rx='21' fill='oklch(0.5 0.12 252)'/%3E%3Cpath d='M27 32C32 28 35 31 34.5 38L32 70C34 48 43 31 54 31C66 31 61 48 59.5 58C58.5 67 64 72 73 63' fill='none' stroke='%23fdf6e9' stroke-width='8.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top"><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="4" y="4" width="88" height="88" rx="21"/><path d="M27 32C32 28 35 31 34.5 38L32 70C34 48 43 31 54 31C66 31 61 48 59.5 58C58.5 67 64 72 73 63"/></svg>novum</a>
+  <nav><a href="#how">How it works</a><a href="https://github.com/lefoulkrod/novum">GitHub</a><a class="button" href="#get">Get Novum</a></nav>
+</header>
+
+<main id="top">
+<section class="hero">
+  <h1>An AI agent you build into what you want</h1>
+  <p>Novum starts with just what you need. Ask for the rest and it builds it: apps, tools, a different look. It runs on your own computer, and it's free and open source.</p>
+
+  <fieldset class="show">
+    <legend>The same Novum, set up three ways</legend>
+    <div class="tabs">
+      <label><input type="radio" name="show" id="s1">New</label>
+      <label><input type="radio" name="show" id="s2" checked>For the kitchen</label>
+      <label><input type="radio" name="show" id="s3">For making music</label>
+    </div>
+    <figure class="f1">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="img/plain-dark-phone.webp" width="780" height="1120">
+        <source media="(max-width: 600px)" srcset="img/plain-light-phone.webp" width="780" height="1120">
+        <source media="(prefers-color-scheme: dark)" srcset="img/plain-dark.webp">
+        <img src="img/plain-light.webp" width="2720" height="1700" loading="lazy" alt="A new Novum: a list of chats on the left, and an empty chat that asks what it should be.">
+      </picture>
+      <figcaption>This is what you get: a place to ask, and room for what you add.</figcaption>
+    </figure>
+    <figure class="f2">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="img/kitchen-dark-phone.webp" width="780" height="1120">
+        <source media="(max-width: 600px)" srcset="img/kitchen-light-phone.webp" width="780" height="1120">
+        <source media="(prefers-color-scheme: dark)" srcset="img/kitchen-dark.webp">
+        <img src="img/kitchen-light.webp" width="2720" height="1700" alt="Novum in green, with a week of dinners, a shopping list, food to use up soon, and the chat on the side.">
+      </picture>
+      <figcaption>Dinners for the week, a shopping list and what to use up first. The chat is moved to the side.</figcaption>
+    </figure>
+    <figure class="f3">
+      <picture>
+        <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="img/music-dark-phone.webp" width="780" height="1120">
+        <source media="(max-width: 600px)" srcset="img/music-light-phone.webp" width="780" height="1120">
+        <source media="(prefers-color-scheme: dark)" srcset="img/music-dark.webp">
+        <img src="img/music-light.webp" width="2720" height="1700" loading="lazy" alt="Novum in plum, with a drum pattern, a piano keyboard and a song with its chords. There is no chat on the page.">
+      </picture>
+      <figcaption>A drum pattern, a keyboard and a song. The chat is closed until you need it.</figcaption>
+    </figure>
+    <p class="small">Real pictures of Novum. The dinners and the song are examples.</p>
+  </fieldset>
+</section>
+
+<section class="how" id="how">
+  <h2>How it works</h2>
+  <dl>
+    <div><dt>You ask, it builds</dt><dd>The agent writes small programs and puts them on the page as windows. Move them, change them or throw them out.</dd></div>
+    <div><dt>It has its own computer</dt><dd>That's a Linux computer inside yours, where it installs and runs what it needs. It can reach the internet and your home network.</dd></div>
+    <div><dt>You can change all of it</dt><dd>The chat and the tools it comes with are a starting point. Keep them, change them or replace them.</dd></div>
+    <div><dt>It uses your keys without seeing them</dt><dd>You put a password or key in Secrets. The agent gets a fake one, and the real one goes in when it's sent to the service.</dd></div>
+    <div><dt>It repairs itself</dt><dd>When something breaks, even the chat, Novum repairs it. It asks you only what it can't know.</dd></div>
+    <div><dt>You choose the AI model</dt><dd>Use a key for Anthropic, OpenAI, Google, OpenRouter or another service, or run your own with Ollama.</dd></div>
+  </dl>
+</section>
+
+<section class="get" id="get">
+  <h2>Get Novum</h2>
+  <div class="ways">
+    <article class="now" id="docker">
+      <h3>With Docker</h3>
+      <p>You need Docker and Git. Run this in a terminal, then open <b>localhost:4100</b>.</p>
+      <div class="code"><pre><code>git clone https://github.com/lefoulkrod/novum
+cd novum
+./dev up</code></pre><button type="button" id="copy">Copy</button></div>
+    </article>
+    <article id="mac">
+      <h3>Mac</h3>
+      <p>An app you download and open, with no Docker and no terminal.</p>
+      <p class="wait">Not ready yet</p>
+    </article>
+    <article id="windows">
+      <h3>Windows</h3>
+      <p>An app like the one for Mac. It comes after that one.</p>
+      <p class="wait">Not ready yet</p>
+    </article>
+  </div>
+  <p class="small">You also need an AI model: a key for a service, or your own Ollama. Novum asks for it when it starts.</p>
+</section>
+</main>
+
+<footer><span>Novum is open source, under the MIT license.</span><nav><a href="https://github.com/lefoulkrod/novum">Code on GitHub</a><a href="https://github.com/lefoulkrod/novum/issues">Report a problem</a></nav></footer>
+<script>
+document.querySelector("#copy").onclick = async e => {
+  const b = e.target, code = b.parentElement.querySelector("code");
+  try { await navigator.clipboard.writeText(code.textContent); b.textContent = "Copied"; }
+  catch { getSelection().selectAllChildren(code); b.textContent = "Selected"; }
+  setTimeout(() => b.textContent = "Copy", 1500);
+};
+</script>
+</body>
+</html>
