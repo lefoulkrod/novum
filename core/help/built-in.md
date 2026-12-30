@@ -7,7 +7,7 @@ Chat and some tools come with novum. They are in /core/built-in, and run from th
 | /core/built-in/apps/Chat | /home/agent/apps/Chat, once it has a program `start` or a folder `views` |
 | /core/built-in/tools/NAME | /home/agent/tools/NAME, if it is executable |
 
-What Chat saves is in /home/agent/apps/Chat/data, whichever version runs: every chat, the model that is picked, and your plugins. That folder is not a part of a version. Never delete it with one.
+What Chat saves is in /home/agent/apps/Chat/data, whichever version runs: every chat with its model, and your plugins. That folder is not a part of a version. Never delete it with one.
 
 ## Make your own version
 

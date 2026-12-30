@@ -35,9 +35,14 @@ const chats = (() => {
       await call(`/${chat}/delete`, {});
       if (open() === chat) novum.share(OPEN, ""); else again();
     },
-    model: use => follow(() => novum.api("model"), use),     // what answers in every chat: {tool, model, tools}. tools are the model tools there are
-    models: tool => novum.api("model/" + encodeURIComponent(tool)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
-    pick: async (tool, model) => { await novum.api("model", { tool, model }); again(); },       // another one answers from the next step
+    model: use => follow(async () => {                // what answers in the open chat: {provider, model, providers}. Without a model, none was picked yet
+      const id = open();
+      return id === undefined ? id : await novum.api(id ? `chats/${id}/model` : "model");
+    }, use),
+    models: provider => novum.api("model/" + encodeURIComponent(provider)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
+    pick: async (provider, model, chat = open()) => {        // another one answers in that chat from the next step, and in new ones
+      await novum.api(chat ? `chats/${chat}/model` : "model", { provider, model }); again();
+    },
     open: chat => {                                   // shows a chat. "" is a new, empty one
       novum.share(OPEN, chat);
       if (novum.view !== "Chat/chat") novum.show("Chat/chat");

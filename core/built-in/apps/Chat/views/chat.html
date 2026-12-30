@@ -514,32 +514,32 @@ function pane(root, more) {
   };
 }
 
-// Which model answers. It is one setting for every chat, which the agent can change too. Each model tool lists its own models, so one that cannot does not hold up the others.
+// Which model answers in the open chat, also in its side questions. Each provider lists its own models, so one that cannot does not hold up the others.
 function picker(root) {
   const button = press("quiet", "", "", () => show(!shown)), list = el("div", "menu picker"), find = el("input"), all = el("div", "all"), hint = el("div", "hint");
-  let now = null, shown = false, found = {};      // found: what each tool answered, or nothing while it is still looking
+  let now = null, shown = false, found = {};      // found: what each provider answered, or nothing while it is still looking
   find.placeholder = find.ariaLabel = "Find a model"; find.type = "search"; list.append(find, all, hint);
   button.ariaHasPopup = "true";
   const note = text => { const d = markdown(text); d.classList.add("none"); return d; };
-  const nameOf = tool => { const name = tool.replace(/^model-/, ""); return name[0].toUpperCase() + name.slice(1); };
+  const nameOf = provider => { const name = provider.replace(/^model-/, ""); return name[0].toUpperCase() + name.slice(1); };
 
   function draw() {
     button.innerHTML = `<span></span>${icon("arrow")}`;
     button.firstChild.textContent = now.model || "Pick a model";
-    button.title = `${now.model} of ${nameOf(now.tool)} answers. Pick another one`;
+    button.title = now.model ? `${now.model} of ${nameOf(now.provider)} answers. Pick another one` : "Pick a model";
     button.classList.toggle("on", shown); button.ariaExpanded = shown;
     if (!shown) return;
     const words = find.value.toLowerCase().split(/\s+/), place = all.scrollTop, had = all.contains(document.activeElement) && document.activeElement.dataset.key;
-    all.replaceChildren(...now.tools.flatMap(tool => {
-      const got = found[tool], listed = got?.models ?? [], missing = tool === now.tool && now.model && !listed.includes(now.model), head = el("div", "tool", nameOf(tool));
-      const names = [...(missing ? [now.model] : []), ...listed].filter(n => words.every(w => `${nameOf(tool)} ${n}`.toLowerCase().includes(w)));
+    all.replaceChildren(...now.providers.flatMap(provider => {
+      const got = found[provider], listed = got?.models ?? [], missing = provider === now.provider && now.model && !listed.includes(now.model), head = el("div", "tool", nameOf(provider));
+      const names = [...(missing ? [now.model] : []), ...listed].filter(n => words.every(w => `${nameOf(provider)} ${n}`.toLowerCase().includes(w)));
       if (!got) head.append(el("i", "spin"));
       const rows = names.map(name => {
-        const on = tool === now.tool && name === now.model, text = el("span", "text");
+        const on = provider === now.provider && name === now.model, text = el("span", "text");
         text.append(el("span", "", name));
-        const b = press(on ? "on" : "", "", text, () => pick(tool, name));
+        const b = press(on ? "on" : "", "", text, () => pick(provider, name));
         if (on) { b.ariaCurrent = "true"; b.insertAdjacentHTML("beforeend", icon("check")); }
-        b.dataset.key = `${tool} ${name}`; b.title = name;
+        b.dataset.key = `${provider} ${name}`; b.title = name;
         return b;
       });
       const why = got && (got.problem || !got.models.length && "It has no models.");
@@ -554,14 +554,14 @@ function picker(root) {
     shown = yes;
     if (!yes) { list.remove(); draw(); back?.focus(); return; }
     found = {}; find.value = "";
-    hint.textContent = "It answers in every chat, from the next step."; hint.classList.remove("wrong");
+    hint.textContent = "It answers in this chat and in new ones. Your other chats keep theirs."; hint.classList.remove("wrong");
     root.parentElement.append(list); draw(); find.focus();
     const asked = found;
-    for (const tool of now.tools) chats.models(tool).catch(e => ({ models: [], problem: e.message })).then(got => { asked[tool] = got; if (shown && asked === found) draw(); });
+    for (const provider of now.providers) chats.models(provider).catch(e => ({ models: [], problem: e.message })).then(got => { asked[provider] = got; if (shown && asked === found) draw(); });
   }
-  async function pick(tool, model) {
-    try { await chats.pick(tool, model); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }
-    now = { ...now, tool, model };
+  async function pick(provider, model) {
+    try { await chats.pick(provider, model); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }
+    now = { ...now, provider, model };
     show(false, main.box);
   }
   find.oninput = () => { all.scrollTop = 0; draw(); };

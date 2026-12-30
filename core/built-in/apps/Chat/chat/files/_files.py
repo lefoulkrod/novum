@@ -16,6 +16,15 @@ def read_lines(path: Path, key: str) -> list[dict[str, Any]]:
     return found
 
 
+def read_json(path: Path) -> dict[str, Any]:
+    """A file with a JSON object. One that is not there, or that the agent broke, has nothing in it."""
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
 def append_line(path: Path, value: dict[str, Any]) -> None:
     text = path.read_text(errors="replace") if path.exists() else ""
     with path.open("a") as f:

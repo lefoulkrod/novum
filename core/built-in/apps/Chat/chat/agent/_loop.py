@@ -30,7 +30,7 @@ class Agent:
     def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
                  problems: Problems, make_folders: Callable[[], None]) -> None:
         """make_folders() is called before each step, because the agent may have deleted some."""
-        self._chats, self._shell, self._problems, self._make_folders = chats, shell, problems, make_folders
+        self._chats, self._model, self._shell, self._problems, self._make_folders = chats, model, shell, problems, make_folders
         self._step = Step(chats, model, shell, briefing, plugins, problems, self._notify)
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
@@ -117,6 +117,7 @@ class Agent:
             if cid in self._turns:
                 self._turns[cid].hurry |= message is not None and message["role"] == "user"
                 return
+            self._model.keep(cid)
             turn = self._turns[cid] = Turn()
         threading.Thread(target=self._run, args=(cid, turn), daemon=True).start()
 

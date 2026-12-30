@@ -616,7 +616,7 @@ def test_names():
     say("named", "echo one")
     finish("named")
     web("/apps/Chat/api/chats/named/title", {"title": " My \n chat "})
-    check("a chat can have a name", listed()["named"] == "My chat" and json.loads(inside("cat /home/agent/apps/Chat/data/chats/named.json")) == {"title": "My chat"}, listed())
+    check("a chat can have a name", listed()["named"] == "My chat" and json.loads(inside("cat /home/agent/apps/Chat/data/chats/named.json"))["title"] == "My chat", listed())
     web("/apps/Chat/api/chats/named/title", {"title": ""})
     check("without one, it is called after its first words", listed()["named"] == '["echo one"]', listed())
     check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/title", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
@@ -731,8 +731,8 @@ def recovering():
     return json.loads(web("/api/views")[1])["recovery"]
 
 
-def pick(tool, model):
-    return web("/apps/Chat/api/model", {"tool": tool, "model": model})[0]
+def pick(provider, model, cid=None):
+    return web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model", {"provider": provider, "model": model})[0]
 
 
 def claude(cid):
@@ -743,8 +743,16 @@ def claude(cid):
 def test_models():
     def models(tool):
         return json.loads(web(f"/apps/Chat/api/model/{tool}")[1])
-    now = json.loads(web("/apps/Chat/api/model")[1])
-    check("without a setting, Ollama and $MODEL answer", now == {"tool": "model-ollama", "model": "fake", "tools": ["model-anthropic", "model-ollama"]}, now)
+    def now(cid=None):
+        said = json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])
+        return said["provider"], said["model"]
+    LAST = "/home/agent/model.json"         # noqa: N806
+    inside(f"mv {LAST} /tmp/model.json")
+    web("/apps/Chat/api/chats/none", {"text": "hello"})
+    check("without a model, the user is told to pick one", (finish("none")["error"] or "").startswith("There is no model yet.") and now() == now("none") == (None, None), chat("none"))
+    check("and picks it in the chat", pick("model-ollama", "fake", "none") == 200 and now() == now("none") == ("model-ollama", "fake"), now())
+    web("/apps/Chat/api/chats/none/again", {})
+    check("which then goes on", finish("none")["messages"][-1]["content"] == "done", chat("none"))
     check("a tool lists its models", models("model-ollama") == {"models": ["blind", "fake"], "problem": None}, models("model-ollama"))
     check("one that cannot says why", "There is no key" in models("model-anthropic")["problem"] and not models("model-anthropic")["models"], models("model-anthropic"))
     inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
@@ -753,7 +761,9 @@ def test_models():
 
     say("models", "echo from ollama")
     finish("models")
-    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside("cat /home/agent/apps/Chat/data/model.json")) == {"tool": "model-anthropic", "model": "claude-new"}, inside("cat /home/agent/apps/Chat/data/model.json"))
+    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside(f"cat {LAST}")) == {"provider": "model-anthropic", "model": "claude-new"}, inside(f"cat {LAST}"))
+    check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("model-ollama", "fake") == now("models_side_1") and now("new") == ("model-anthropic", "claude-new"), (now("models"), now("new")))
+    check("a side question has the model of its chat", pick("model-anthropic", "claude-new", "models_side_1") == 400 and pick("model-anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("model-anthropic", "claude-new"), now("models"))
     say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
     data = finish("models")
     sent = [r["body"] for r in claude("models")]
@@ -762,12 +772,12 @@ def test_models():
     check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
     check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
     check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
-    pick("model-ollama", "fake")
+    pick("model-ollama", "fake", "models")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
     check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "model-anthropic" not in json.dumps(back[1:]) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
 
-    pick("model-anthropic", "claude-new")
+    pick("model-anthropic", "claude-new", "models")
     inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
 printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
     say("models", "true")
@@ -811,18 +821,18 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
 # A model that says one thing
 case $1 in --list) echo polly;; --about) echo '{"limit": 7}';; *) echo "{\\"message\\": {\\"content\\": \\"$1 wants a cracker\\"}}";; esac
 X
-chmod +x /home/agent/tools/model-parrot; echo '{"tool": "model-parrot", "model": "polly"}' > /home/agent/apps/Chat/data/model.json""")
+chmod +x /home/agent/tools/model-parrot; echo '{"provider": "model-parrot", "model": "polly"}' > /home/agent/model.json""")
     web("/apps/Chat/api/chats/parrot1", {"text": "hello"})
     check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("model-parrot")["models"] == ["polly"], chat("parrot1"))
-    inside("echo 'exit 1' > /home/agent/tools/model-parrot")
+    inside("printf '#!/bin/sh\\nexit 1\\n' > /home/agent/tools/model-parrot")
     say("parrot1", "true")
     data = finish("parrot1")
-    check("if it fails, the first one answers and the agent is told", data["messages"][-1]["content"] == "done" and "model-ollama fake was used" in data["problems"].get("tools/model-parrot", ""), data)
+    check("if it fails, no other model answers", (data["error"] or "").startswith("The program model-parrot does not work.") and data["messages"][-1]["role"] == "user", data)
     inside("rm /home/agent/tools/model-parrot")
     say("parrot1", "true")
     data = finish("parrot1")
-    check("so it is when the setting names no model", data["messages"][-1]["content"] == "done" and "no model 'polly'" in data["problems"].get("/home/agent/apps/Chat/data/model.json", ""), data["problems"])
-    inside("rm -r /home/agent/apps/Chat/data/model.json /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
+    check("nor when it is gone", (data["error"] or "").startswith("The program model-parrot is not there any more."), data)
+    inside(f"mv /tmp/model.json {LAST}; rm -r /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
 
 
 COPY = "cp -r /core/built-in/apps/Chat/. /home/agent/apps/Chat/"
@@ -1004,6 +1014,7 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
+        inside("""echo '{"provider": "model-ollama", "model": "fake"}' > /home/agent/model.json""")
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
         blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat").split())
         for step in STEPS[GROUP]:
