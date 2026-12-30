@@ -35,7 +35,7 @@ jobs:
   app:
     name: build the app
     needs: linux
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     environment: ${{ github.event_name == 'push' && 'mac-release' || '' }}      # it has the Apple certificate, and only tags can use it
     steps:
