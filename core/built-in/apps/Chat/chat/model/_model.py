@@ -12,7 +12,11 @@ REFUSED = 3         # the exit code that says that the model will not take these
 
 
 class RefusedError(Exception):
-    """The model will not take these messages."""
+    """The model will not take these messages. The first line says why to the user, and the rest is what the service said."""
+
+
+class NoAnswerError(Exception):
+    """There is no answer, for another reason. The lines are the same."""
 
 
 class Model:
@@ -51,7 +55,7 @@ class Model:
         """The names of the models of a tool, or why it cannot say."""
         try:
             return {"models": self._run(self._tools.find(tool), "--list").split("\n"), "problem": None}
-        except (OSError, RefusedError) as e:
+        except (NoAnswerError, RefusedError) as e:
             return {"models": [], "problem": str(e)}
 
     def limit(self) -> int:
@@ -60,7 +64,7 @@ class Model:
         if not self._limits.get(now):
             try:
                 self._limits[now] = int(json.loads(self._run(self._tools.find(tool), "--about", model)).get("limit") or 0)
-            except (OSError, ValueError, AttributeError, TypeError, RefusedError):
+            except (NoAnswerError, ValueError, AttributeError, TypeError, RefusedError):
                 return 0
         return self._limits[now]
 
@@ -73,7 +77,7 @@ class Model:
                 reply = self._reply(program, model, given)
                 self._problems.set(key, None)
                 return reply
-            except (OSError, ValueError, LookupError, TypeError, AttributeError) as e:      # with a built-in one, the agent can still work and repair its own
+            except NoAnswerError as e:      # with a built-in one, the agent can still work and repair its own
                 tool, model = (tool, model) if self._tools.built_in(tool).exists() else self._first
                 program = self._tools.built_in(tool)
                 self._problems.set(key, f"it did not work, so {program} {model} was used. {e}")
@@ -82,8 +86,12 @@ class Model:
         return self._reply(program, model, given)
 
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        reply = json.loads(self._run(program, model, given=given))
-        message, known = {**reply["message"], "role": "assistant"}, set()
+        said, known = self._run(program, model, given=given), set()
+        try:
+            reply = json.loads(said)
+            message = {**reply["message"], "role": "assistant"}
+        except (ValueError, LookupError, TypeError) as e:
+            raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\n{type(e).__name__}: {e}\n{said[:500]}") from e
         for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
             if not call.get("id") or call["id"] in known:
                 call["id"] = f"call_{secrets.token_hex(8)}"
@@ -93,10 +101,16 @@ class Model:
 
     def _run(self, program: Path, *args: str, given: str = "") -> str:
         """What it prints."""
-        proc = self._programs.run([program, *args], given)
-        said = proc.stderr.decode(errors="replace").strip()[-1000:]
+        try:
+            proc = self._programs.run([program, *args], given)
+        except OSError as e:
+            raise NoAnswerError(f"The program {program.name} does not start.\n{e}") from e
+        why, _, rest = proc.stderr.decode(errors="replace").strip().partition("\n")
+        if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
+            why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {proc.returncode}."
+        said = f"{why}\n{rest.strip()[-1000:]}".strip()
         if proc.returncode == REFUSED:
             raise RefusedError(said)
         if proc.returncode:
-            raise OSError(said or f"{program} ended with exit code {proc.returncode}")
+            raise NoAnswerError(said)
         return proc.stdout.decode(errors="replace").strip()

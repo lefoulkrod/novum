@@ -64,8 +64,8 @@ class Step:
             if full == core and not extra:
                 raise
             # Something the agent made may be the cause. Without it, the agent can still work and repair it.
-            self._problems.set("the last step", f"it only worked without your plugins and tool list, because with them the {e}")
-            note = f"Your plugins and tool list were left out of this step, because with them the {e}\nFind what is wrong and repair it."
+            self._problems.set("the last step", f"it only worked without your plugins and tool list. With them: {e}")
+            note = f"Your plugins and tool list were left out of this step. With them, the model refused: {e}\nFind what is wrong and repair it."
             try:
                 return self._send(cid, [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
             except RefusedError:

@@ -10,7 +10,7 @@ from chat.problems import Problems
 
 
 class DamagedError(Exception):
-    """The file of a chat cannot be used."""
+    """The file of a chat cannot be used. The first line says so to the user."""
 
 
 class Chats:
@@ -52,7 +52,7 @@ class Chats:
             wrong = f"{self.file(cid)} is damaged, so this chat is left alone. Repair the file. {wrong}"
             self._damaged.add(cid)
             self._problems.set(key, wrong)
-            raise DamagedError(wrong)
+            raise DamagedError(f"The file of this chat is damaged. Ask for a repair in a new chat.\n{wrong}")
         self._problems.set(key, None)
         return messages
 

@@ -435,7 +435,14 @@ def test_refused():
     check("the agent is told why", any("left out of this step" in t and "prompt too long" in t for t in last), last)
     check("the problem goes away once repaired", "the last step" not in data["problems"], data["problems"])
     say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-BIG")
-    check("a chat that is itself too big shows the error", "prompt too long" in (finish("refused2")["error"] or ""))
+    error = finish("refused2")["error"] or ""
+    check("a chat that is itself too big shows the error, in plain words first", error.startswith("Ollama does not take this chat.") and "prompt too long" in error.split("\n", 1)[1], error)
+    inside("sed -i s/TOO-BIG/too-big/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
+    web("/apps/Chat/api/chats/refused2/again", {})
+    data = finish("refused2")
+    check("it can go on from there when that is repaired", data["error"] is None and [m["content"] for m in data["messages"] if m["role"] == "user"] == [data["messages"][0]["content"]] and data["messages"][-1]["content"] == "done", data)
+    web("/apps/Chat/api/chats/refused2/again", {})
+    check("and not when all is answered", len(finish("refused2")["messages"]) == len(data["messages"]))
 
 
 def test_views():

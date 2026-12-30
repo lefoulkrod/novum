@@ -24,7 +24,7 @@
     --color-on-accent: light-dark(oklch(1 0 0), oklch(0.2 0.03 185));                  /* text on the accent */
     --color-accent-soft: color-mix(in oklch, var(--color-accent) 14%, var(--color-surface));
     --color-danger: light-dark(oklch(0.5 0.18 25), oklch(0.76 0.14 25));               /* errors */
-    --color-danger-soft: color-mix(in oklch, var(--color-danger) 14%, var(--color-surface));
+    --color-danger-soft: color-mix(in oklab, var(--color-danger) 14%, var(--color-surface));
     --color-success: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
     --color-warning: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 80));
 
