@@ -4,7 +4,7 @@
 //   closed:  names of views that do not open by themselves
 //   fill:    the name of a view that is the whole page under the bar on top, with the tabs beside it. The rest keeps its place
 //   header:  "thin" makes the bar on top a thin strip
-// A file with a mistake in it changes nothing. /home/agent/style.css is added to this page, if there is one.
+// A file with a mistake in it changes nothing. The look that the user picked and /home/agent/style.css are added to this page, if there are any.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
 
 import { stage, state } from "./common.js";

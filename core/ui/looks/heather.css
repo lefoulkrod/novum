@@ -1,0 +1,25 @@
+/* Heather: a look that the user can pick. /core/ui/novum.css says what each token is for. */
+:root {
+  --color-page: light-dark(oklch(0.9 0.0315 298), oklch(0.43 0.0625 295));
+  --color-surface: light-dark(oklch(0.985 0.0063 298), oklch(0.335 0.009 295));
+  --color-raised: light-dark(oklch(0.998 0.0021 298), oklch(0.38 0.009 295));
+  --color-soft: light-dark(oklch(0.96 0.0126 298), oklch(0.38 0.009 295));
+  --color-soft-strong: light-dark(oklch(0.93 0.0231 298), oklch(0.435 0.05 295));
+  --color-line: light-dark(oklch(0.915 0.0147 298), oklch(0.42 0.009 295));
+  --color-line-strong: light-dark(oklch(0.79 0.0231 298), oklch(0.59 0.009 295));
+  --color-text: light-dark(oklch(0.32 0.025 298), oklch(0.955 0.012 88));
+  --color-muted: light-dark(oklch(0.49 0.025 298), oklch(0.83 0.012 295));
+  --color-accent: light-dark(oklch(0.49 0.09 296), oklch(0.87 0.075 295));
+  --color-accent-strong: light-dark(oklch(0.43 0.09 296), oklch(0.94 0.03 295));
+  --color-on-accent: light-dark(#fffaf0, oklch(0.29 0.05 295));
+  --color-accent-soft: light-dark(oklch(0.93 0.0231 298), oklch(0.435 0.05 295));
+  --color-danger: light-dark(oklch(0.51 0.14 18), oklch(0.87 0.06 18));
+  --color-danger-soft: light-dark(oklch(0.945 0.025 15), oklch(0.42 0.065 12));
+  --color-success: light-dark(oklch(0.49 0.09 155), oklch(0.87 0.09 155));
+  --color-warning: light-dark(oklch(0.53 0.09 75), oklch(0.88 0.08 88));
+  --color-logo: oklch(0.49 0.09 296);
+  --color-logo-tile: #fdf6e9;
+  --shadow-sm: 0 1px 2px light-dark(oklch(0.4 0.05 298 / 0.07), oklch(0 0 0 / 0.1));
+  --shadow-md: 0 1px 2px light-dark(oklch(0.4 0.05 298 / 0.05), oklch(0 0 0 / 0.1)), 0 4px 14px light-dark(oklch(0.4 0.05 298 / 0.08), oklch(0 0 0 / 0.12));
+  --shadow-lg: 0 2px 6px light-dark(oklch(0.4 0.05 298 / 0.08), oklch(0 0 0 / 0.14)), 0 16px 40px light-dark(oklch(0.4 0.05 298 / 0.16), oklch(0 0 0 / 0.22));
+}

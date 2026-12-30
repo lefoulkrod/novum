@@ -24,4 +24,13 @@ EOF_STYLE
 - In a view of your own, link /novum.css and use the tokens, such as `color: var(--color-muted)` and `padding: var(--space-3)`. Then the view follows the look, and any restyle. `<button class="primary">` is the main action. `<button class="quiet">` has no border.
 - A style in the view itself wins over the tokens' defaults, so a view can still look different on purpose.
 
-If you delete the file, the first look is back. So it is when the user picks Reset in the command center on top. If a style hides that, the user can open http://localhost:4100/?reset.
+## Looks that the user can pick
+
+The user picks a look in the setup, and later with "Pick a look" in the command center. Each is a file with one `:root` rule that sets the colors. Those that come with novum are in /core/ui/looks. Dawn is what /core/ui/novum.css has. Yours go in /home/agent/looks, and the list shows them at once: warm-sand.css is "Warm sand".
+
+- When the user asks for a new look, or for one that they can switch away from, make it here. Copy one from /core/ui/looks and change the colors, so that it has every token, light and dark. For one small change to what is there, use style.css.
+- A file with the name of a look of novum takes its place.
+- /home/agent/look.json says which is picked: `{"look": "warm-sand"}`. Write it to put your look on.
+- What style.css sets wins over any look. If it sets colors, the looks cannot change those, so take them out of it when the user wants to pick.
+
+If you delete style.css and look.json, the first look is back. So it is when the user picks Reset in the command center on top. If a style or a look hides that, the user can open http://localhost:4100/?reset.

@@ -2,7 +2,7 @@
 
 import { $, closeMenu, el, icon, post, recovery, secretsAt, stage } from "./common.js";
 import { go } from "./command-center.js";
-import { refresh } from "./sync.js";
+import { look, ownColors, pickLook, refresh, setScheme } from "./sync.js";
 import { tell } from "./views.js";
 
 // It covers the page while there is no model to start with, so it is the first thing in a new novum. After that the user opens it to add a provider or change one.
@@ -183,10 +183,37 @@ async function models(p) {
 async function done() {
   const first = needed;
   stage.querySelectorAll("iframe").forEach(f => tell(f, { look: true }));     // they know the model before the user sees them
+  needed = false;                                     // before the page is told, so that this stays open for the last step
   await refresh();
-  needed = false;
+  if (first) return looks(() => { close(); go("Chat/chat"); });
   if (!box.hidden) close();
-  if (first) go("Chat/chat");
+}
+
+// ---- how it looks ----
+
+const SCHEMES = [["Light", "light", "light"], ["Dark", "dark", "dark"], ["Automatic", null, "light dark"]];
+export const openLooks = () => { if (box.hidden) looks(close); };
+function choice(group, value, on, act, ...inside) {   // a radio button, so that the arrow keys work
+  return make("label", "", {}, make("input", "", { type: "radio", name: group, value: value ?? "", checked: on, onchange: act }), ...inside);
+}
+function sample(css) {                                // novum in small, with the tokens of a look
+  const all = make("span", "sample", { ariaHidden: true }), sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  for (const rule of sheet.cssRules) if (rule.selectorText === ":root") for (const p of rule.style) if (p.startsWith("--")) all.style.setProperty(p, rule.style.getPropertyValue(p));
+  all.append(make("span", "top", {}, draw("logo"), make("i")), make("span", "past", {}, make("i", "on"), make("i"), make("i", "short")),
+    make("span", "chat", {}, make("i", "title"), make("i"), make("i", "short"), make("i", "act"), make("span", "box", {}, make("i"))));
+  return all;
+}
+async function looks(leave) {
+  const list = make("div", "looks", { role: "radiogroup", ariaLabel: "Looks" }, spin("Asking for the looks")), now = getComputedStyle(document.documentElement).colorScheme;
+  const schemes = make("div", "schemes", { role: "radiogroup", ariaLabel: "Light or dark" }, ...SCHEMES.map(([text, value, is]) => choice("scheme", value, now === is, () => setScheme(value), make("span", "", {}, text))));
+  const there = screen(null, "", make("div", "hello", {}, make("h1", "", { textContent: "Pick a look" }), make("p", "note", { textContent: ownColors() ? "Your agent set some colors itself, and those stay. Ask it to take them out if a look does not fit." : "Your agent can change any of it later, or make you a new one. Just ask." })),
+    schemes, list, make("div", "foot middle", {}, button("Done", leave, "primary")));
+  $("#setup .primary").focus();
+  const all = await fetch("/api/looks", { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
+  if (!there()) return;
+  if (!all) return list.replaceChildren(wrong("Novum is not answering. Try again."));
+  list.replaceChildren(...all.map(l => choice("look", l.id, l.id === look, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
 }
 
 recovery.also.push(() => box.hidden && ["sliders", "Model providers", openSetup]);       // in the menu of the recovery button

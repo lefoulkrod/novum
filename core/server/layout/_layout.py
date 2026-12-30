@@ -12,9 +12,9 @@ from ._scheme import with_scheme
 class Layout:
     """Where each view is on the page. The user changes it by dragging, the agent by editing the file."""
 
-    def __init__(self, file: Path, style: Path, first: Path, apps: Apps) -> None:
-        """style is a file with how the page looks, if the agent wants that different. first is the layout that novum starts with."""
-        self.file, self.style, self._first, self._apps = file, style, first, apps
+    def __init__(self, file: Path, style: Path, look: Path, first: Path, apps: Apps) -> None:
+        """style is a file with how the page looks, if the agent wants that different. look says which look is picked, for Looks. first is the layout that novum starts with."""
+        self.file, self.style, self._look, self._first, self._apps = file, style, look, first, apps
         self._lock = threading.Lock()
         self._put_aside: dict[Path, Path] = {}    # file -> where the last reset moved it
 
@@ -51,7 +51,7 @@ class Layout:
         """Back to the first layout and look. The agent's files are moved aside, not deleted."""
         with self._lock:
             self._put_aside.clear()
-            for file in (self.file, self.style):
+            for file in (self.file, self.style, self._look):
                 if file.exists():
                     old = file.with_name(f"{file.stem}.old{file.suffix}")
                     file.replace(old)
