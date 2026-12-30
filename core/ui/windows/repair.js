@@ -58,6 +58,7 @@ function draw() {
     ...(now.model ? [el("button", "primary", { type: "button", textContent: "Choose a model", onclick: openSetup })] : []));
   parts.wrong.textContent = now.wrong; parts.wrong.hidden = !more;
   form.hidden = !more || !now.talk;
+  parts.more.hidden = !now.wrong && !now.talk;
   parts.more.textContent = more ? "Less" : "More"; parts.more.ariaExpanded = more;
 }
 

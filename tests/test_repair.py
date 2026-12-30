@@ -36,7 +36,7 @@ def app(name, script):
 
 
 def test_repair():
-    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"], ["sleep 5", 20, "See if it stays"]], "A name was misspelled."]])
+    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"], ["sleep 5", 20, "See if it stays"]], "A name was misspelled.\n\nIt is right now."]], Calm=[[[FIXED.format("Calm")], "It runs without its pictures. Should I put them back?\n> Yes\n> No"], [["true"], "They are back."]])
     say("busy", ["touch /tmp/busy; sleep 13", 60])
     app("Weather", WEATHER)
     inside("echo hers > /home/agent/tools/ls; chmod +x /home/agent/tools/ls; mkdir -p /home/agent/apps/Weather/data; echo mine > /home/agent/apps/Weather/data/x; mkdir -p /home/agent/apps/repair; printf '#!/bin/sh\\ntouch /tmp/not-mine\\n' > /home/agent/apps/repair/start; chmod +x /home/agent/apps/repair/start")
@@ -47,16 +47,20 @@ def test_repair():
     check("it works again", until(lambda: web("/apps/Weather/api/")[1] == "39 degrees", 15) and "apps/Weather/start" not in problems(), problems())
     check("without a word on the page", box() is None, box())
     check("the file is kept as it was, but not what the app saved", "Servr" in inside(f"cat {DATA}/before/apps/Weather/start") and "data" not in inside(f"ls {DATA}/before/apps/Weather"))
-    check("the log says what was done", until(lambda: "apps/Weather works again. A name was misspelled." in inside("cat /run/novum/logs/repair.log"), 15), inside("cat /run/novum/logs/repair.log"))
+    check("the log says what was done", until(lambda: "apps/Weather works again. A name was misspelled. It is right now.\n" in inside("cat /run/novum/logs/repair.log"), 15), inside("cat /run/novum/logs/repair.log"))
     check("the agent cannot have a version of its own of it", "not-mine" not in inside("ls /tmp"))
     check("its chat is not one of the user's", {c["id"] for c in json.loads(web("/apps/Chat/api/chats")[1])} == {"busy"})
     first = inside(f"head -n 1 {DATA}/chats/*.jsonl")
     check("it is told what is wrong, and where the files are", "NameError" in first and f"{DATA}/before/apps/Weather" in first, first)
+    app("Calm", "#!/bin/sh\nlog --problem 'the pictures are too large'; exec sleep 9999")
+    asked = until(lambda: box() if box() and box()["answers"] else None, 30)
+    check("a question is not lost when nothing is wrong any more", asked and asked["title"] == "Novum has a question about the Calm app" and not problems() and not until(lambda: box() != asked, 3), (asked, box()))
+    check("it is done after the answer", answer("Calm", "Yes") == 200 and until(lambda: box() and box()["title"] == "The Calm app works again" and box()["says"] == "They are back.", 10), box())
     inside("rm /home/agent/tools/ls")
 
 
 def test_question():
-    plan(Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
+    plan(Key=[[["true"], ASK], [["sleep 2; " + FIXED.format("Key")], "It uses the free one."]],
          Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
     app("Key", "#!/bin/sh\nlog --problem 'the key was rejected'; exec sleep 9999")
     app("Hard", "#!/bin/sh\necho no; exit 1")
@@ -74,7 +78,11 @@ def test_question():
         expect(place).to_contain_text("the key was rejected")
         expect(place.get_by_placeholder("Say something about this")).to_be_visible()
         place.get_by_role("button", name="Yes, switch").click()
+        expect(place).to_contain_text("OK, I'm on it.")
+        check("whoever answers sees that it was heard", box()["asked"] == "Yes, switch" and box()["title"] == "Novum is repairing the Key app", box())
         check("the answer is used", until(lambda: "apps/Key" not in problems(), 10), problems())
+        expect(place).to_contain_text("The Key app works again")
+        expect(place).to_contain_text("It uses the free one.")
         check("and the box about it goes away", until(lambda: not box() or box()["what"] != "apps/Key", 20), box())
         expect(place).to_contain_text("Novum could not repair the Hard app", timeout=90000)
         check("after three tries it stops, and says so", box()["answers"] == ["Try again"] and box()["says"] == "That is all I know.", box())

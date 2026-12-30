@@ -25,7 +25,7 @@ AWAY = "Ollama does not answer. Check that it is running."
 WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model providers, or run `ollama signin` on the computer that it runs on.",
        402: "Your Ollama account may not use this model. Pick another one.",
        403: "Your Ollama account may not use this model. Pick another one.",
-       404: "Ollama does not have this model. Get it with `ollama pull`, or pick another one.",
+       404: "Ollama does not have this model. Pick another one, or get it with the command: ollama pull",
        413: "This chat has become too large for Ollama. Start a new one.",
        429: "You reached a limit of Ollama. Wait a while, or pick another model."}
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
