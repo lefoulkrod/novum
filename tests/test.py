@@ -21,7 +21,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from fakes import CLAUDE, FAKE
+from fakes import CLAUDE, COPIES, FAKE
 from harness import (
     GROUP,
     GROUPS,
@@ -43,6 +43,7 @@ from harness import (
     until,
     web,
 )
+from test_providers import test_providers, test_setup
 from test_secrets import (
     test_any_text,
     test_carried,
@@ -1051,7 +1052,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
-    "models": [(test_models, test_failing_install)],
+    "models": [(test_models, test_failing_install), (test_providers, test_setup)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
     "recovery": [(test_recovery,)],
     "button": [(test_recovery_button,)],
@@ -1070,7 +1071,7 @@ def attempt(test):
 def run_group(keep):
     try:
         compose("up", "-d")
-        for name, code in (("fake", FAKE), ("claude", CLAUDE)):
+        for name, code in (("fake", FAKE), ("claude", CLAUDE), ("copies", COPIES)):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
