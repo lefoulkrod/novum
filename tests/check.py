@@ -1,7 +1,7 @@
 """Checks the rules in AGENTS.md: runs ruff, mypy, import-linter and Go's own tools, then looks for what they cannot see.
 
   ./dev check
-  python3 tests/check.py changes      only if this branch says what it changes. GitHub runs that for every pull request
+  python3 tests/check.py changes TITLE      only if a pull request with this title says what it changes. GitHub runs that for every one
 """
 import ast
 import os
@@ -20,7 +20,8 @@ FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
 PAGE_ONLY = r"\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|postMessage|\bparent\b|\bimport\(|/api/"
 MUTABLE = (ast.List, ast.Dict, ast.Set, ast.Call, ast.ListComp, ast.DictComp, ast.SetComp)
 NOTES, MAIN = "core/changes", "origin/main"
-NOTE = r"(added|changed|fixed|removed|internal): \S.*\n(\n\s*\S[\s\S]*)?"
+NOTE = r"(added|changed|fixed|removed): \S.*\n(\n\s*\S[\s\S]*)?"
+NOTED = r"((feat|fix|perf)(\(.+?\))?|[^:]*!):"        # titles of what the agent would notice
 wrong: list[str] = []
 
 
@@ -88,33 +89,27 @@ def check_test(file, tree):
             say(file, node, "code in a text reaches into the core. Test it from outside")
 
 
-def git(*args):
-    """The names of files that git gives."""
-    r = subprocess.run(["git", "-c", f"safe.directory={ROOT}", *args], cwd=ROOT, capture_output=True, text=True, check=True)
-    return r.stdout.split("\0")[:-1]
-
-
-def check_changes():
-    """What is not in main yet, committed or not, comes with a new file that says what it is."""
+def check_notes():
+    """The files that say what changed are as the agent expects them."""
     for file in sorted((ROOT / NOTES).iterdir()):
         if not re.fullmatch(r"\d{4}-\d\d-\d\d-[a-z0-9-]+\.md", file.name):
             say(file, 1, "name it like 2026-12-29-what-it-is.md")
         if not re.fullmatch(NOTE, file.read_text()):
-            say(file, 1, "the first line must be added, changed, fixed, removed or internal, then a colon and what it is. More can follow after an empty line")
-    try:
-        new = git("ls-files", "-z", "--others", "--exclude-standard")
-        changed = [*git("diff", "-z", "--name-only", "--merge-base", MAIN), *new]
-        notes = [*git("diff", "-z", "--name-only", "--merge-base", "--diff-filter=A", MAIN, "--", NOTES), *(f for f in new if f.startswith(f"{NOTES}/"))]
-    except (OSError, subprocess.CalledProcessError) as e:
-        wrong.append(f"git cannot say what is not in {MAIN} yet: {getattr(e, 'stderr', '') or e}")
-        return
-    if changed and not notes:
+            say(file, 1, "the first line must be added, changed, fixed or removed, then a colon and what it is. More can follow after an empty line")
+
+
+def check_noted(title):
+    """What the agent would notice comes with a new file that says what it is."""
+    new = subprocess.run(["git", "diff", "--name-only", "--merge-base", "--diff-filter=A", MAIN, "--", NOTES], cwd=ROOT, stdout=subprocess.PIPE, check=True).stdout
+    if re.match(NOTED, title) and not new:
         wrong.append(f"{NOTES}: add a file that says what this changes. AGENTS.md says how")
 
 
 def main():
-    check_changes()
-    if sys.argv[1:] != ["changes"]:
+    check_notes()
+    if sys.argv[1:2] == ["changes"]:
+        check_noted(sys.argv[2])
+    else:
         check_code()
     print("\n".join(wrong) or "the rules are kept")
     sys.exit(bool(wrong))
