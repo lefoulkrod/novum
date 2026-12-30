@@ -1,0 +1,7 @@
+#!/bin/sh
+# Does the one thing that the Mac app asks for in a line
+read -r what value
+case $what in
+  stop) setsid /sbin/stop < /dev/null > /dev/console 2>&1 & ;;
+  clock) date -u -s "@$value" > /dev/null ;;                                    # the clock stands still while the Mac sleeps
+esac

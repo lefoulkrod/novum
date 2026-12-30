@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,7 @@ ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS":
 # Where the fake services are. The group setup starts without a model, and says itself where Ollama is
 AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
                                    **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {}),
-                                   **({"NOVUM_QUIET": "15"} if GROUP == "broken" else {"NOVUM_QUIET": "30"} if GROUP == "repair" else {})}}}
+                                   **({"NOVUM_QUIET": "10"} if GROUP == "broken" else {"NOVUM_QUIET": "20"} if GROUP == "repair" else {})}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
@@ -78,8 +79,9 @@ def go(page, url):
         try:
             return page.goto(url)
         except playwright.sync_api.Error as e:
-            if "ERR_NETWORK_CHANGED" not in str(e):
+            if not re.search("ERR_NETWORK_CHANGED|chrome-error:", str(e)):      # the second is its page about that, which can come late
                 raise
+            time.sleep(0.2)
     return page.goto(url)
 
 

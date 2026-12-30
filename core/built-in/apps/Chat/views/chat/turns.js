@@ -1,0 +1,70 @@
+import { markdown } from "./markdown.js";
+import { copy, el, fileBox, fileName, first, icon, plain, press } from "./parts.js";
+
+const STOPPED = "[stopped by the user]";
+
+// A turn is one thing the user asked, and all that the agent did and said about it, up to its answer. What the user adds while it works is part of the same turn.
+// A message from novum that wakes the agent starts a turn too.
+export function turnsOf(chat, from) {
+  const all = []; let t, calls = [];
+  const { draft } = chat;        // what the agent is writing now is shown like a message
+  [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking }] : [])].forEach((m, i) => {
+    if (i < from) return;
+    const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
+    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
+    if (m.time) t.times.push(m.time);
+    if (m.role === "user") { t.asks.push(String(m.content ?? "")); t.name ??= asks(m); t.pictures.push(...pictures); t.files.push(...chats.files(m)); if (m.from_side) t.told.push(m.from_side); t.over = false; return; }
+    if (m.role === "tool") {
+      let s = calls.shift();
+      if (!s) t.steps.push(s = { kind: "output", title: "", parts: [], pictures: [], key: i });
+      s.parts.push(["Result", m.content]); s.pictures.push(...pictures); s.done = true;
+      return;
+    }
+    if (m.role === "system") { t.steps.push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s" }); return; }
+    const whole = String(m.content ?? ""), cut = whole.endsWith(STOPPED), text = cut ? whole.slice(0, -STOPPED.length).trimEnd() : whole;       // the user can stop it in the middle of an answer
+    if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", running: i === chat.messages.length && !text });
+    if (cut) t.stopped = true;
+    if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, key: i + "a" });
+    calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
+      const cmd = String(c?.function?.arguments?.command ?? JSON.stringify(c?.function ?? c));
+      const why = c?.function?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
+      return { kind: "command", title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], pictures: [], key: i + "c" + n };
+    });
+    t.steps.push(...calls);
+    t.over = !calls.length;
+  });
+  if (chat.running && t) { t.running = true; for (const s of calls) s.running = !s.done; }
+  for (const x of all) {        // the answer is what it said last. What it said on the way is one of the steps.
+    let n = x.steps.length;
+    while (n && x.steps[n - 1].kind === "said") n--;
+    x.answer = x.steps.splice(n);
+    const last = x.steps.findLastIndex(s => s.kind === "said");
+    if (!x.answer.length && !x.running && last >= 0) x.answer = x.steps.splice(last, 1);
+    x.writing = !!draft && x.running && x.answer.length > 0;
+  }
+  return all;
+}
+
+export const titleOf = t => first(t.name ?? t.steps[0]?.title);
+export const said = t => t.answer.map(s => s.text).join("\n\n");
+export const picture = p => Object.assign(el("img"), { src: p.src, alt: "Picture shown to the agent: " + p.path, title: p.path });
+export const copyAnswer = t => copy("Copy the answer", () => said(t), true);
+export function asked(t, openSide) {         // what a turn is about, for the top
+  const text = el("div", "text", t.asks.join("\n\n").trim() || titleOf(t));
+  text.classList.toggle("long", text.textContent.length > 130);
+  text.onclick = () => getSelection().isCollapsed && text.classList.toggle("all");
+  return [...(t.asks.length ? [] : [el("div", "label", "novum told the agent")]), text, ...t.told.map(side => told(side, openSide))];
+}
+function told(side, openSide) {       // what the agent was told of a side question, in one line that opens
+  const d = el("details", "told"), sum = el("summary");
+  sum.innerHTML = icon("ask"); sum.append(side.questions === 1 ? "1 question from the side" : `${side.questions} questions from the side`);
+  sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
+  d.append(sum, el("pre", "", side.note), press("", "", "Open the side question", () => openSide(side.id)));
+  return d;
+}
+export const sent = t => [...t.pictures.map(p => { const img = picture(p); img.onclick = () => img.classList.toggle("all"); return img; }), ...t.files.map(f => fileBox(fileName(f)))];
+export const answerOf = t => t.answer.flatMap(s => [markdown(s.text), ...s.pictures.map(picture)]);
+
+export const asks = m => first(m.content) || (m.files ?? []).map(fileName).join(", ") || (m.from_side ? fromSide(m.from_side.asked) : "");       // a message of the user in one line. It can have only files, or only what came out of a side question
+export const fromSide = asked => `From the side: ${first(asked)}`;
+export const sideText = s => s.talk.flatMap(t => [t.asked, t.answer]).join(" ").replace(/[*`]/g, "").replace(/\s+/g, " ");

@@ -1,0 +1,9 @@
+#!/bin/busybox sh
+# The first step of the Linux in the Mac app: open its disk, and go on from there
+b=/bin/busybox
+$b mount -t devtmpfs dev /dev; $b mount -t proc proc /proc; $b mount -t sysfs sys /sys
+for m in /modules/*.ko; do $b insmod "$m"; done
+n=0; while [ ! -b /dev/vda ] && [ $n -lt 50 ]; do $b sleep 0.1; n=$((n+1)); done
+$b mount -t squashfs -o ro /dev/vda /disk || exec $b sh
+for d in dev proc sys; do $b mount -o move /$d /disk/$d; done
+exec $b switch_root /disk /usr/bin/docker-init -- /sbin/start

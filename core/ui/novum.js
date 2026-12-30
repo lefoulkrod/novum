@@ -20,12 +20,15 @@ const novum = (() => {
   report(null);
   // The browser stops what it loads when the network changes, such as when a container starts. Then the file is there, and the view loads again
   let gone = false;                                   // what goes wrong because of that is not a mistake in the view
+  const tries = `tries ${view}`;                      // after five times it is something else
+  addEventListener("load", () => { if (!gone) delete sessionStorage[tries]; });
   const missing = async file => {
     let there;
     gone = true;
     while (!(there = await fetch(file, { cache: "no-store" }).catch(() => null))) await new Promise(r => setTimeout(r, 1000));
-    if (there.ok && !(Date.now() - sessionStorage.reloaded < 10000)) { sessionStorage.reloaded = Date.now(); location.reload(); return; }
-    gone = false; failed(`${file} did not load`);
+    const done = +sessionStorage[tries] || 0;
+    if (there.ok && done < 5) { sessionStorage[tries] = done + 1; location.reload(); return; }
+    delete sessionStorage[tries]; gone = false; failed(`${file} did not load`);
   };
   addEventListener("error", e => /^(SCRIPT|LINK)$/.test(e.target.tagName) ? new URL(e.target.src || e.target.href).origin === location.origin ? missing(e.target.src || e.target.href) : failed(`${e.target.src || e.target.href} did not load`) : failed(e.message ? `${e.message} (${e.filename.split("/").pop()}:${e.lineno})` : ""), true);
   addEventListener("unhandledrejection", e => failed(String(e.reason?.stack ?? e.reason)));
@@ -66,7 +69,7 @@ const novum = (() => {
   const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
   addEventListener("keydown", e => {
     const find = (mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === "KeyK";
-    const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT])$/.test(e.code);
+    const move = !e.metaKey && (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && /^(Arrow(Left|Right|Up|Down)|Key[WFT]|Digit[1-9])$/.test(e.code);
     if (e.defaultPrevented || !find && !move) return;
     e.preventDefault();
     tell({ key: e.code });

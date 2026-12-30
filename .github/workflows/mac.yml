@@ -1,0 +1,105 @@
+name: mac app
+
+# builds the Mac app for a pull request that changes it, and publishes it for a tag such as v0.1.0
+on:
+  pull_request:
+    branches: [main]
+    paths: [mac/**, Dockerfile, secrets/Dockerfile, compose.yaml, .github/workflows/mac.yml]
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: build the Linux in the app
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: mac/build linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: mac/out/linux
+          compression-level: 1
+          retention-days: 1
+
+  app:
+    name: build the app
+    needs: linux
+    runs-on: macos-26
+    timeout-minutes: 75
+    environment: ${{ github.event_name == 'push' && 'mac-release' || '' }}      # it has the Apple certificate, and only tags can use it
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: mac/out/linux
+      - name: get the certificate
+        if: github.event_name == 'push'
+        env:
+          CERTIFICATE: ${{ secrets.DESKTOP_MAC_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_MAC_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.DESKTOP_APPLE_API_PRIVATE_KEY_BASE64 }}
+        run: |
+          umask 077
+          keychain=$RUNNER_TEMP/novum.keychain-db; password=$(openssl rand -hex 32)
+          printf %s "$CERTIFICATE" | openssl base64 -d -A > "$RUNNER_TEMP/certificate.p12"
+          printf %s "$KEY" | openssl base64 -d -A > "$RUNNER_TEMP/key.p8"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -t 7200 -u "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/certificate.p12"
+          name=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+          [ -n "$name" ] || { echo "The certificate is not a Developer ID Application certificate"; exit 1; }
+          echo "SIGN_AS=$name" >> "$GITHUB_ENV"
+          echo "APPLE_API_KEY_PATH=$RUNNER_TEMP/key.p8" >> "$GITHUB_ENV"
+      - name: build it
+        env:
+          APPLE_API_KEY: ${{ secrets.DESKTOP_APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.DESKTOP_APPLE_API_ISSUER_ID }}
+          VERSION: ${{ github.event_name == 'push' && github.ref_name || 'v0.0.0' }}
+        run: mac/build app "${VERSION#v}"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"; security delete-keychain "$RUNNER_TEMP/novum.keychain-db" 2> /dev/null || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: mac/out/Novum.dmg
+          compression-level: 0
+          retention-days: 3
+
+  publish:
+    name: publish it
+    if: github.event_name == 'push'
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" Novum.dmg --repo "$GITHUB_REPOSITORY" --verify-tag --title "Novum ${TAG#v}, an early version" --notes \
+          "Novum for Macs with an Apple chip, with macOS 14 or newer. Open Novum.dmg and drag Novum to Applications. This is an early version, so expect rough edges.
+
+          To update, do the same again and replace the old one. What you and your agent made is kept, in Library/Application Support/Novum."

@@ -1,8 +1,10 @@
 // This page is only the window system. It knows nothing about what is in the windows: those are the views of apps, each in an iframe. The layout is a tree:
 //   docked:  {row: [...]}, {column: [...]} or {tabs: [names], open: name}, each with a size compared to the ones beside it
 //   windows: [{tabs, open, left, top, width, height}], in percent, the last one is in front. One with minimized: true is only a button in the bar on top, and in the command center
-//   closed:  names of views that do not open by themselves
 //   fill:    the name of a view that is the whole page under the bar on top, with the tabs beside it. The rest keeps its place
+// That is one space. The file has a list of them, spaces, each with a name, and the user switches between them. With only one, nothing on the page says so.
+//   space:   the name of the one that is on the page
+//   closed:  names of views that do not open by themselves
 //   header:  "thin" makes the bar on top a thin strip
 // A file with a mistake in it changes nothing. The look that the user picked and /home/agent/style.css are added to this page, if there are any.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
@@ -19,14 +21,14 @@ export const kids = n => n.row || n.column;
 export const shown = n => n.tabs ? n.tabs.filter(ready) : kids(n).filter(k => shown(k).length);
 export const openTab = n => { const s = shown(n); return s.includes(n.open) ? n.open : s[0]; };
 export const leaves = n => !n ? [] : n.tabs ? [n] : kids(n).flatMap(leaves);
-export const everywhere = () => [...leaves(state.layout.docked), ...state.layout.windows];
+export const everywhere = (space = state.layout) => [...leaves(space.docked), ...space.windows];
 export const homeOf = name => everywhere().find(n => n.tabs.includes(name));
 export const parentOf = (n, at = state.layout.docked) => !at || at.tabs ? null : kids(at).includes(n) ? at : kids(at).map(k => parentOf(n, k)).find(Boolean) || null;
 export const size = n => n.size ?? 1;
 
 export function take(names) {
   for (const n of everywhere()) n.tabs = n.tabs.filter(t => !names.includes(t));
-  state.layout.closed = state.layout.closed.filter(t => !names.includes(t));
+  state.page.closed = state.page.closed.filter(t => !names.includes(t));
 }
 export function tidy(n = state.layout.docked, top = true) {        // drop what is empty, and rows and columns of one
   if (n && !n.tabs) {
@@ -129,9 +131,9 @@ export function fill(name) {                          // the page with a view, o
   if (name) state.layout.fill = name; else delete state.layout.fill;
   save(true);
 }
-export const thin = () => state.layout?.header === "thin";
+export const thin = () => state.page?.header === "thin";
 export function collapse() {                          // the bar on top becomes a thin strip, or comes back
-  if (thin()) delete state.layout.header; else state.layout.header = "thin";
+  if (thin()) delete state.page.header; else state.page.header = "thin";
   save();
 }
 export function part(where) {                                // a half or a quarter of the stage as a place for a window: "left", "top right"
@@ -157,6 +159,42 @@ export function grid() {                                     // every open view 
   state.layout.docked = { column: rows };
   for (const n of rest) dock(n, "right");
   tidy(); delete state.layout.fill; save(true);
+}
+
+// ---- spaces ----
+export const has = (space, name) => everywhere(space).some(n => n.tabs.includes(name));
+export const others = () => state.page.spaces.filter(s => s !== state.layout);
+export const wanted = new Set();                      // views that asked for the user from a space that is not on the page. See views.js
+export const wants = space => [...wanted].find(name => state.page.spaces.find(s => has(s, name)) === space);       // only the first space that has it says so
+export let left = null;       // the name of the space that the user was in before this one
+export function enter(space) {                        // each space is as the user left it
+  if (!space || space === state.layout) return;
+  left = state.layout.name; state.layout = space;
+  const name = wants(space);
+  if (name) { const n = homeOf(name); delete n.minimized; n.open = state.current = name; }
+  save(true);
+}
+const free = (name, but) => { let n = 1, now = name; while (state.page.spaces.some(s => s !== but && s.name === now)) now = `${name} ${++n}`; return now; };
+export function add(name) {                           // what is in it is up to the user
+  const space = { name: free(name), docked: null, windows: [] };
+  state.page.spaces.push(space); enter(space);
+}
+export function pin(space) {                          // in the bar on top, or not. The pinned ones come first, so that the first in the bar has the key 1
+  space.pinned = !space.pinned; state.page.spaces.sort((a, b) => !!b.pinned - !!a.pinned); save();
+}
+export function rename(space, name) {
+  space.name = free(name, space); save();
+}
+export function remove(space) {                       // its views are only closed. Gives what puts it back
+  const all = state.page.spaces, i = all.indexOf(space), here = space === state.layout;
+  all.splice(i, 1);
+  state.page.closed.push(...everywhere(space).flatMap(n => n.tabs).filter(name => !all.some(s => has(s, name))));
+  if (here) enter(all[Math.max(0, i - 1)]); else save();
+  return () => {
+    const back = everywhere(space).flatMap(n => n.tabs);
+    state.page.closed = state.page.closed.filter(name => !back.includes(name));
+    space.name = free(space.name); state.page.spaces.splice(i, 0, space); if (here) enter(space); else save();
+  };
 }
 
 const percent = (v, all) => Math.round(v / all * 1000) / 10;

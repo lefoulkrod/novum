@@ -66,7 +66,7 @@ async function pick() {
   while (!all) {
     all = await ask("").catch(() => null);
     if (!there()) return;
-    if (!all) { list.replaceChildren(spin("Novum is not answering. Trying again.")); await new Promise(r => setTimeout(r, 1000)); }
+    if (!all) { list.replaceChildren(spin("Connecting")); await new Promise(r => setTimeout(r, 1000)); }
   }
   list.replaceChildren(...all.map(p => button(make("span", "what", {}, make("b", "", { textContent: p.name }), p.about && small(p.about)), () => p.ready ? models(p) : connect(p))));
   all.forEach((p, i) => p.ready && list.children[i].append(good("Ready")));
@@ -128,7 +128,7 @@ function address(p, replace) {
     e.preventDefault();
     if (!field.value.trim()) return field.focus();
     save.disabled = true; save.textContent = "Connecting…"; said.replaceChildren();
-    const r = await post(`/api/providers/${encodeURIComponent(p.id)}/connect`, { address: field.value.trim() }).then(r => r.json()).catch(() => ({ problem: "Novum is not answering. Try again." }));
+    const r = await post(`/api/providers/${encodeURIComponent(p.id)}/connect`, { address: field.value.trim() }).then(r => r.json()).catch(() => ({ problem: "This page is not connected right now. Try again." }));
     if (!there()) return;
     if (!r.problem) return models({ ...p, ready: true, address: { ...p.address, now: field.value.trim() } });
     save.disabled = false; save.textContent = "Connect"; said.replaceChildren(wrong(r.problem));
@@ -151,7 +151,7 @@ async function models(p) {
   };
   rest();
   let chosen = null;
-  const got = await ask(`/${encodeURIComponent(p.id)}/models`).catch(() => ({ models: [], problem: "Novum is not answering. Try again." }));
+  const got = await ask(`/${encodeURIComponent(p.id)}/models`).catch(() => ({ models: [], problem: "This page is not connected right now. Try again." }));
   if (!there()) return;
   if (got.problem || !got.models.length) {
     list.replaceChildren(wrong(got.problem ?? "It has no models yet."));
@@ -172,7 +172,7 @@ async function models(p) {
   start.onclick = async () => {
     const mine = chosen;
     start.disabled = true; start.textContent = "Testing…"; text.textContent = `Sending a test message to ${mine}`; said.replaceChildren(); change.replaceChildren(); list.inert = find.disabled = true;
-    const r = await post(`/api/providers/${encodeURIComponent(p.id)}/test`, { model: mine }).then(r => r.json()).catch(() => ({ problem: "Novum is not answering. Try again." }));
+    const r = await post(`/api/providers/${encodeURIComponent(p.id)}/test`, { model: mine }).then(r => r.json()).catch(() => ({ problem: "This page is not connected right now. Try again." }));
     if (!there()) return;
     if (!r.problem) return done();
     list.inert = find.disabled = false;
@@ -214,6 +214,6 @@ async function looks(leave) {
   $("#setup .primary").focus();
   const all = await fetch("/api/looks", { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
   if (!there()) return;
-  if (!all) return list.replaceChildren(wrong("Novum is not answering. Try again."));
+  if (!all) return list.replaceChildren(wrong("This page is not connected right now. Try again."));
   list.replaceChildren(...all.map(l => choice("look", l.id, l.id === currentLook.name, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
 }

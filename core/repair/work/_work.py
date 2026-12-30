@@ -14,7 +14,6 @@ from repair.broken import CHAT, Broken, Look
 from ._before import Before
 from ._one import AGAIN, Repair, State, split
 
-SETTLED = 8         # seconds without a problem after which it is repaired
 TRIES = 3           # how often it is repaired before the user is asked
 SAME = 3600         # seconds in which something that breaks again is still the same repair
 PAUSE, LONGEST = 30, 1800       # seconds until a model that did not answer is asked again. It doubles each time
@@ -33,6 +32,7 @@ class Work:
         quiet is for how many seconds something is broken before the page says so. Most is repaired by then."""
         self._calm = quiet / 6      # seconds until it is repaired, because whoever is changing it may not be done
         self._unsettled = quiet / 9     # seconds after the agent stopped in which a problem can still go away
+        self._settled = quiet / 22      # seconds without a problem after which it is repaired
         self._file, self._look, self._agent, self._chats, self._model = file, look, agent, chats, model
         self._before, self._background, self._prepare, self._quiet = before, background, prepare, quiet
         self._lock = threading.Lock()
@@ -75,7 +75,7 @@ class Work:
             self._since.setdefault(what, now)
             self._gone.pop(what, None)
         for what in [w for w in self._since if w not in found]:
-            if now - self._gone.setdefault(what, now) > SETTLED and not self._works(self._open.get(what)):
+            if now - self._gone.setdefault(what, now) > self._settled and not self._works(self._open.get(what)):
                 self._end(what, now)
         for what, one in self._open.items():
             if what in found:
@@ -185,7 +185,7 @@ class Work:
     def _end(self, what: str, now: float) -> None:
         del self._since[what], self._gone[what]
         if one := self._open.pop(what, None):
-            one.ended = now
+            one.ended, one.said = now, split(self._last_said(one))[0] or one.said       # it can have stopped only just now
             self._done[what] = one
             print(f"{what} works again. {one.said}", flush=True)
 

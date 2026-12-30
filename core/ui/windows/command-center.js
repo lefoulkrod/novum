@@ -3,10 +3,10 @@
 import { $, closeMenu, el, icon, mac, secretsAt, state } from "./common.js";
 import { drag } from "./drag.js";
 import { groups } from "./draw.js";
-import { arrangements } from "./menus.js";
+import { arrangements, spaceActions } from "./menus.js";
 import { openLooks, openSetup, settingUp } from "./setup.js";
-import { resetAll, setScheme, undo, unreset, views } from "./sync.js";
-import { homeOf, join, label, show, shown } from "./tree.js";
+import { resetAll, setScheme, undo, views } from "./sync.js";
+import { enter, has, homeOf, join, label, left, others, pin, show, shown, wants } from "./tree.js";
 import { frames } from "./views.js";
 
 // The user types a part of a name and presses Enter: the views first, then what can be done with the page.
@@ -14,6 +14,7 @@ export const commandCenter = $("#command-center");
 const ask = $("#ask"), results = $("#results");
 let rows = [], at = 0;
 let beside = null;      // the view that the picked one gets a tab beside, if the command center was opened by the + there
+let naming = null;      // {what, use}: the field is for a name now, and use gets it
 export let pulse = null;       // the view that the command center went to, for a moment
 export function go(name, mate) {                      // to a view, opened if it was not, or as a tab beside mate
   state.front = state.current = pulse = name;
@@ -26,29 +27,36 @@ export function go(name, mate) {                      // to a view, opened if it
 const openSecrets = () => { open(secretsAt(), "_blank", "noopener,width=560,height=760"); };
 $("#secrets").onclick = openSecrets;
 function entries() {
+  if (naming) return ask.value.trim() ? [{ head: naming.what, icon: "check", text: ask.value.trim(), act: () => naming.use(ask.value.trim()) }] : [];
   if (beside) {
     const here = groups.map(g => shown(g.n)).find(names => names.includes(beside)) ?? [];      // on a phone that is every open view
     return views.filter(v => !here.includes(v.name)).map(v => ({ head: `Open beside ${label(beside)}`, icon: v.problem ? "alert" : "views", text: v.title, note: v.problem || (homeOf(v.name) ? "Moves here" : ""), act: v.problem ? null : () => go(v.name, beside) }));
   }
-  const where = v => { const n = homeOf(v.name); return v.problem || (!n ? "" : n.minimized ? "Minimized" : v.name === state.current ? "You are here" : "Open"); };
+  const where = v => { const n = homeOf(v.name); return v.problem || (!n ? others().filter(s => has(s, v.name)).map(s => "In " + s.name)[0] ?? "" : n.minimized ? "Minimized" : v.name === state.current ? "You are here" : "Open"); };
   const scheme = getComputedStyle(document.documentElement).colorScheme;
   const look = (text, value, is, note) => ({ head: "Look", icon: "scheme", text, act: () => setScheme(value), note: scheme === is ? "Now" : note });
+  const [make, ...change] = spaceActions(state.layout).map(([icon, text, act]) => ({ head: "Actions", icon, text, act }));
+  const all = state.page.spaces, keyed = keys => (mac ? "⌃⌥" : "Alt+Shift+") + keys;
   return [
+    ...(all.length > 1 ? all : []).map((s, i) => ({ head: "Spaces", icon: "space", text: s.name, act: () => enter(s), here: s === state.layout, space: s, note: s === state.layout ? "You are here" : wants(s) ? `${label(wants(s))} needs you` : i < 9 ? keyed(i + 1) : "" })),
+    ...all.length > 1 ? [{ ...make, head: "Spaces" }] : [],
     ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
     { head: "Look", icon: "views", text: "Pick a look", act: openLooks, note: "Colors for the page and every view" },      // before the reset, so that who types "look" does not get that
     look("Light", "light", "light"), look("Dark", "dark", "dark"), look("Automatic: light or dark", null, "light dark", "As your screen is"),
-    ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && (mac ? "⌃⌥" : "Alt+Shift+") + keys })),
+    ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && keyed(keys) })),
+    ...all.length > 1 ? change : [make],
     { head: "Actions", icon: "sliders", text: "Model providers", act: () => openSetup(), note: "Connect one, or change it" },
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
-    undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
+    undo ? { head: "Actions", icon: "back", text: undo.text, act: undo.act }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
   ];
 }
 function find() {                                     // what fits the words that are typed
-  const words = ask.value.toLowerCase().split(/\s+/).filter(Boolean), cut = words.length && RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
+  const words = ask.value.toLowerCase().split(/\s+/).filter(Boolean), cut = !naming && words.length && RegExp(`(${words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "i");
   let head = null;
-  rows = entries().filter(r => words.every(w => r.text.toLowerCase().includes(w)));
-  at = Math.max(0, rows.findIndex(r => r.act));
+  rows = entries().filter(r => naming || words.every(w => r.text.toLowerCase().includes(w)));
+  at = Math.max(0, !words.length && left ? rows.findIndex(r => r.space?.name === left) : -1);        // so that Enter alone goes back to the last space
+  if (!at) at = Math.max(0, rows.findIndex(r => r.act && !r.here));
   results.replaceChildren();
   rows.forEach((r, i) => {
     if (r.head !== head) results.append(el("div", "head", { textContent: head = r.head }));
@@ -56,9 +64,13 @@ function find() {                                     // what fits the words tha
     const name = el("span", "name");
     name.append(...(cut ? r.text.split(cut) : [r.text]).map((t, k) => k % 2 ? el("mark", "", { textContent: t }) : t));       // the typed parts are bold
     row.append(name, el("span", "note", { textContent: r.note || "" }));
+    if (r.space) {
+      const b = el("button", "pin" + (r.space.pinned ? " on" : ""), { innerHTML: icon("pin"), tabIndex: -1, title: r.space.pinned ? "Unpin" : "Pin to the bar on top", onclick: e => { e.stopPropagation(); pin(r.space); find(); ask.focus(); } });
+      row.append(b);
+    }
     results.append(row);
   });
-  if (!rows.length) results.append(el("div", "none", { textContent: words.length ? `Nothing is called “${ask.value.trim()}”.` : "Every view is here already." }));
+  if (!rows.length) results.append(el("div", "none", { textContent: naming ? "Type a name and press Enter." : words.length ? `Nothing is called “${ask.value.trim()}”.` : "Every view is here already." }));
   light(at);
 }
 function light(i) {
@@ -69,14 +81,19 @@ function light(i) {
 }
 function run(i) {
   if (!rows[i]?.act) return;
-  commandCenter.close(); rows[i].act();
+  const { act } = rows[i];
+  commandCenter.close(); act();
 }
 export function launch(mate = null) {
   if (commandCenter.open) return commandCenter.close();
   if (!state.layout || drag || settingUp()) return;
-  beside = mate;
-  ask.placeholder = ask.ariaLabel = mate ? "Search views" : "Search views and actions";
+  beside = mate; naming = null;
+  ask.placeholder = ask.ariaLabel = "Search";
   closeMenu(); ask.value = ""; find(); commandCenter.showModal();
+}
+export function name(what, old, use) {                // asks for a name, such as of a space
+  launch(); naming = { what, use };
+  ask.placeholder = ask.ariaLabel = what; ask.value = old; ask.select(); find();
 }
 ask.oninput = find;
 ask.onkeydown = e => {
