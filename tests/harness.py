@@ -11,20 +11,20 @@ import time
 import urllib.error
 import urllib.request
 
-import playwright.sync_api
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "broken", "stopping", "user", "window", "setup")
+GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "question", "broken", "no_answer", "stopping", "user", "window", "setup")
 IMAGE = "novum-test"        # not the one that the user's own novum runs on
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": IMAGE,
        "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
+QUIET = {"repair": "20", "question": "20", "broken": "10", "no_answer": "10"}        # shorter than for users, so that repairs are quicker
 # Where the fake services are. The group setup starts without a model, and says itself where Ollama is
 AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
                                    **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {}),
-                                   **({"NOVUM_QUIET": "10"} if GROUP == "broken" else {"NOVUM_QUIET": "20"} if GROUP == "repair" else {})}}}
+                                   **({"NOVUM_QUIET": QUIET[GROUP]} if GROUP in QUIET else {})}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
@@ -71,18 +71,6 @@ def inside(script):
     said = json.loads(runner.stdout.readline())
     runners.put(runner)
     return said
-
-
-def go(page, url):
-    """The other groups start and stop containers meanwhile. The browser takes that for another network, and gives up what it is loading."""
-    for _ in range(10):
-        try:
-            return page.goto(url)
-        except playwright.sync_api.Error as e:
-            if not re.search("ERR_NETWORK_CHANGED|chrome-error:", str(e)):      # the second is its page about that, which can come late
-                raise
-            time.sleep(0.2)
-    return page.goto(url)
 
 
 def web(path, body=None, kind="application/json", port=PORT):
@@ -137,3 +125,29 @@ def outputs(cid):
 def requests(cid):
     """What the model was sent in this chat."""
     return [r for r in map(json.loads, inside("cat /tmp/requests.jsonl").splitlines()) if f"/chats/{cid}.jsonl" in r[0]["content"]]
+
+
+def call(path, method="GET", body=None, port=PORT, **headers):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/apps/{path}", body, headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, r.read().decode(), r.headers
+    except urllib.error.HTTPError as e:
+        return e.code, "", e.headers
+
+
+def log(name):
+    """A log without the times. A line that has none stays as it is, with a mark."""
+    return "".join(line[20:] if re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d ", line) else f"NO TIME: {line}" for line in inside(f"cat '/run/novum/logs/{name}.log'").splitlines(True))
+
+
+def run_program(path, args, kind="application/json"):
+    """Run a program the way a view does. Gives the status, and each line of the answer."""
+    status, text = web(path, args, kind, VIEWS)
+    return status, [json.loads(line) for line in text.splitlines()]
+
+
+def back():
+    """Wait until novum and the chat answer, after a restart."""
+    time.sleep(1.5)
+    return until(lambda: web("/apps/Chat/api/chats")[0] == 200, 40)

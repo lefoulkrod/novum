@@ -1,7 +1,7 @@
 """Tests the setup screen in a real browser, in a novum that has no model yet."""
 import json
 
-from harness import PORT, VIEWS, chat, check, finish, go, inside, until, web
+from harness import PORT, VIEWS, chat, check, finish, inside, until, web
 from playwright.sync_api import Page, Route, expect, sync_playwright
 
 NAMES = ["Anthropic", "DeepSeek", "Google", "Groq", "Mistral", "Ollama", "OpenAI", "OpenRouter", "xAI", "Other"]
@@ -38,10 +38,13 @@ def at(page: Page, title):
     expect(page.locator("#setup h1")).to_have_text(title)
 
 
-def add_key(page: Page, button, secret, shown):
+def open_secrets(page: Page, button):
     with page.expect_popup() as opened:
         page.get_by_role("button", name=button).click()
-    window = opened.value
+    return opened.value
+
+
+def add_key(page: Page, window: Page, secret, shown):
     expect(window.locator("#only b")).to_be_visible()
     check("the Secrets window has the name and says where the key goes, and asks only for the key",
           shown[0] == window.locator("#one h1").inner_text() and shown[1] == window.locator("#only b").inner_text() and window.locator("input:visible, textarea:visible").count() == 1, window.locator("body").inner_text())
@@ -52,11 +55,11 @@ def add_key(page: Page, button, secret, shown):
 
 
 def first_model(page: Page):
-    go(page, f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
+    page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
     page.evaluate("sessionStorage.draft = 'left over'")         # the browser keeps what another novum had at this address
-    go(page, f"http://localhost:{PORT}/novum.css")
+    page.goto(f"http://localhost:{PORT}/novum.css")
     page.evaluate("""sessionStorage.shared = '{"Chat/open": "gone"}'""")
-    go(page, f"http://localhost:{PORT}/")
+    page.goto(f"http://localhost:{PORT}/")
     at(page, "Welcome to Novum")
     expect(page.locator(".providers button")).to_have_count(len(NAMES))
     names = page.locator(".providers b").all_inner_texts()
@@ -68,7 +71,7 @@ def first_model(page: Page):
     page.get_by_role("button", name="OpenAI GPT").click()
     at(page, "Connect OpenAI")
     check("it says where to get a key", page.locator("#setup .link").get_attribute("href") == "https://platform.openai.com/api-keys")
-    add_key(page, "Add key", "real-setup", ("Add openai", "127.0.0.1:9997"))
+    add_key(page, open_secrets(page, "Add key"), "real-setup", ("Add openai", "127.0.0.1:9997"))
     at(page, "Pick a model from OpenAI")
     expect(page.locator(".list .name")).to_have_count(2)
     check("it goes on by itself, to the models that the provider lists", page.locator(".list .name").all_inner_texts() == ["gpt-9", "gpt-8"] and page.get_by_placeholder("Search 2 models").count() == 1, page.locator(".list").inner_text())
@@ -104,7 +107,7 @@ def first_model(page: Page):
 
 
 def in_chat(page: Page):
-    go(page, f"http://localhost:{PORT}/")
+    page.goto(f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     view.get_by_role("button", name="gpt-9").click()
     expect(view.locator(".picker .all button")).to_have_text(["gpt-9", "gpt-8"])
@@ -135,7 +138,7 @@ def a_part_fails(page: Page):
         lost.append(route.request.url)
         route.abort("failed")
     page.route("**/chat/chat.js", lose)
-    go(page, f"http://localhost:{PORT}/")
+    page.goto(f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     expect(view.get_by_role("button", name="gpt-9")).to_be_visible()
     expect(page.locator("#status")).to_be_empty()
@@ -143,7 +146,7 @@ def a_part_fails(page: Page):
 
 
 def another_one(page: Page):
-    go(page, f"http://localhost:{PORT}/")
+    page.goto(f"http://localhost:{PORT}/")
     expect(page.locator("#stage iframe").first).to_be_visible()       # before that, the button does nothing
     page.locator("#find").click()
     page.locator("#ask").fill("provider")
@@ -152,9 +155,10 @@ def another_one(page: Page):
     expect(page.locator(".providers button", has_text="Ready")).to_have_text(["OpenAIGPTReady"])
     page.get_by_role("button", name="OpenAI GPT").click()
     at(page, "Pick a model from OpenAI")
-    page.get_by_role("button", name="Replace key").click()
+    first = open_secrets(page, "Replace key")
     at(page, "Connect OpenAI")
-    add_key(page, "Open again", "real-setup-2", ("Replace openai", "127.0.0.1:9997"))
+    open_secrets(page, "Open again")
+    add_key(page, first, "real-setup-2", ("Replace openai", "127.0.0.1:9997"))
     at(page, "Pick a model from OpenAI")
     page.keyboard.press("Escape")
     at(page, "Model providers")
@@ -164,7 +168,7 @@ def another_one(page: Page):
 
 
 def an_address(page: Page):
-    go(page, f"http://localhost:{PORT}/")
+    page.goto(f"http://localhost:{PORT}/")
     inside("rm /home/agent/model.json")
     at(page, "Welcome to Novum")
     page.get_by_role("button", name="Ollama").click()
@@ -177,7 +181,7 @@ def an_address(page: Page):
     check("a key is only offered for an address that can take one", not page.get_by_role("button", name="Add a key").count())
     field.fill("https://models.example")
     expect(page.get_by_role("button", name="Add a key, if it needs one")).to_be_visible()
-    add_key(page, "Add a key", "real-setup-3", ("Add ollama", "models.example"))
+    add_key(page, open_secrets(page, "Add a key"), "real-setup-3", ("Add ollama", "models.example"))
     expect(page.get_by_text("Key saved")).to_be_visible()
     field.fill("http://127.0.0.1:9999")
     field.press("Enter")

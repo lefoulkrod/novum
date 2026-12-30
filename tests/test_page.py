@@ -1,0 +1,192 @@
+"""Tests the page: its views, layout, looks and spaces."""
+import json
+import re
+import subprocess
+
+from harness import (
+    NAME,
+    PORT,
+    VIEWS,
+    blank,
+    check,
+    finish,
+    inside,
+    problems,
+    requests,
+    say,
+    until,
+    web,
+)
+from playwright.sync_api import expect, sync_playwright
+
+
+def test_views():
+    check("a new agent has no copy of what novum comes with", "Chat" in blank and not {"look", "ollama", "start", "views"} & {*blank}, blank)
+    inside('''cd /home/agent/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
+echo secret > /home/agent/apps/secret.json''')
+    def listed():
+        return json.loads(web("/api/views")[1])
+    found = {v["name"]: v for v in listed()["views"] if v["app"] != "Chat"}
+    check("views are listed", found["To do/main"]["page"] == "views/main.html" and not found["To do/main"]["problem"], found)
+    check("an app with nothing in it is reported", found["empty"]["problem"] and until(lambda: "it needs" in problems().get("apps/empty", "")), found)
+    check("an app can have more views, with titles of their own", {n: (v["title"], v["page"]) for n, v in found.items() if v["app"] == "two"} == {"two/a": ("First & best", "views/a.html"), "two/b": ("two/b", "views/b.html")}, found)
+    path = "/apps/To%20do/"
+    check("a view is served on its own port", "hello" in web(path + "views/main.html", port=VIEWS)[1] and "const novum" in web("/novum.js", port=VIEWS)[1] and web(path + "views/main.html")[0] == 404 and web(path, port=VIEWS)[0] == 404)
+    check("a view's data can be read", json.loads(web(path + "data/items.json", port=VIEWS)[1]) == {"a": 1})
+    check("and saved", web(path + "data/items.json", ["é"], port=VIEWS)[0] == 200 and inside("cat '/home/agent/apps/To do/data/items.json'").split() == ["[", '"é"', "]"], inside("ls -la '/home/agent/apps/To do'"))
+    check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "views/main.html", path + "x.json", path + "data/..%2fx.json", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/home/agent/apps/To do/views/main.html'; ls /home/agent/x.json /home/agent/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/home/agent/apps/To do/views/main.html'"))
+    check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../layout.json", "/apps/../layout.json", "/apps/%2e%2e/layout.json", "/apps/secret.json", "/", "/api/nothing")))
+    check("a view can use the chats", web("/apps/Chat/api/chats", port=VIEWS)[0] == 200)
+    check("Chat's views come from there too, and none from the page's port", "<title>Chat" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404 and web("/apps/Chat/../../server/main.py", port=VIEWS)[0] == 404)
+    check("an error inside a view is reported", web("/api/problems", {"view": "To do/main", "problem": "x is not defined"}, port=VIEWS)[0] == 200 and problems().get("apps/To do/main in the browser") == "x is not defined", problems())
+    def was():
+        return next(v["changed"] for v in listed()["views"] if v["name"] == "To do/main")
+    before = was()
+    inside("echo 1 > '/home/agent/apps/To do/data/other.js'")
+    check("new data does not load a view again", was() == before)
+    inside("mkdir '/home/agent/apps/To do/js'; echo 1 > '/home/agent/apps/To do/js/a.js'")
+    check("a changed file does", was() != before)
+    check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
+    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
+
+
+def test_layout():
+    def now():
+        return json.loads(web("/api/views")[1])
+    first = now()
+    def tabs():
+        return [p["tabs"] for p in now()["layout"]["spaces"][0]["docked"]["row"]]
+    names = tabs()
+    check("the first layout has the history and the chat", names == [["Chat/history"], ["Chat/chat"]] and "Chat/history" in inside("cat /home/agent/layout.json"), first)
+    place = {"spaces": [{"name": "Main", "docked": {"tabs": ["Chat/chat"]}, "windows": [{"tabs": ["Chat/history"], "left": 10}]}, {"name": "Play", "pinned": True, "docked": {"tabs": ["Chat/chat"]}}], "space": "Play", "closed": []}
+    check("the page can save a layout", web("/api/layout", {"layout": place, "version": first["version"]})[0] == 200 and now()["layout"] == place, now())
+    check("but not over a change it has not seen", web("/api/layout", {"layout": place, "version": "1"})[0] == 409)
+    inside("""echo '{"spaces": [{"name": "Main", "docked": {"row": [{"tabs": ["Chat/chat"], "size": 2, "mine": 1}]}, "fill": "Notes"}], "mine": 2}' > /home/agent/layout.json""")
+    check("extra keys in a layout are left to the page", now()["layout"]["mine"] == 2 and not now()["problem"], now())
+    spaces = ["", '{"name": "a"}', '{"windows": []}', '{"name": "", "windows": []}', '{"name": "a", "windows": []}, {"name": "a", "windows": []}', *(f'{{"name": "a", {s}}}' for s in ('"docked": {"row": [5]}', '"docked": {"tabs": "Chat"}', '"docked": {"tabs": ["a"], "size": "big"}', '"windows": {}', '"docked": NaN'))]
+    good = '{"spaces": [{"name": "a", "windows": []}], '
+    unusable = ["[]", "{}", '{"docked": {"tabs": ["Chat/chat"]}}', *(f'{{"spaces": [{s}]}}' for s in spaces), good + '"closed": 1}', good + '"header": 1}', '{"spaces":' + "[" * 100000, '{"spaces":']
+    check("one that cannot be used is reported", all(inside(f"cat > /home/agent/layout.json <<'X'\n{u}\nX") == "" and now()["layout"] is None and now()["problem"] for u in unusable))
+    inside("echo 'body { color: red }' > /home/agent/style.css")
+    parts = re.findall(r'(?:src|href)="(/[^"]+)"', web("/")[1])
+    for part in parts:        # the modules that each file names are found on the way
+        parts += [p for p in (f"/windows/{name}" for name in re.findall(r'^import .* from "\./([^"]+)"', web(part)[1], re.M)) if p not in parts]
+    check("every file of the page is there, and nothing else of the core", "/windows/sync.js" in parts and all(web(p)[0] == 200 for p in parts) and web("/windows/../../server/main.py")[0] == web("/windows/")[0] == 404, parts)
+    check("the page gets the agent's style", now()["style"] and "red" in web("/style.css")[1])
+    check("a broken layout file is reported", now()["layout"] is None and "cannot be read" in now()["problem"], now())
+    until(lambda: "/home/agent/layout.json" in problems())
+    say("layout", "true")
+    finish("layout")
+    check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
+    check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and tabs() == names and not now()["problem"], now())
+    check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
+    check("both are kept", "spaces" in inside("cat /home/agent/layout.old.json") and "red" in inside("cat /home/agent/style.old.css"))
+    inside("echo 'body { color: blue }' > /home/agent/style.css")
+    web("/api/layout/reset", {})
+    check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
+    styled = "/* :root { color-scheme: x } */\n:root {\n  --gap: 1px;   /* mine */\n}\n@media print { :root { color-scheme: light } }"
+    inside(f"cat > /home/agent/style.css <<'X'\n{styled}\nX")
+    check("the user can make it dark", web("/api/scheme", {"scheme": "dark"})[0] == 200 and "{\n  color-scheme: dark;\n  --gap: 1px;" in web("/style.css")[1] and inside("stat -c %U /home/agent/style.css") == "agent\n", web("/style.css")[1])
+    check("then light, and as the screen is, and the rest stays", web("/api/scheme", {"scheme": "light"})[0] == 200 and "color-scheme: dark" not in web("/style.css")[1] and web("/api/scheme", {"scheme": None})[0] == 200 and web("/style.css")[1] == styled + "\n", web("/style.css")[1])
+    inside("rm /home/agent/style.css")
+    check("without a style there is one only while it is needed", web("/api/scheme", {"scheme": "dark"})[0] == 200 and "dark" in web("/style.css")[1] and web("/api/scheme", {"scheme": None})[0] == 200 and now()["style"] is None)
+    check("nothing else can be set", web("/api/scheme", {"scheme": "red; }"})[0] == 400 and now()["style"] is None)
+    check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
+
+
+def test_looks():
+    def now():
+        return json.loads(web("/api/views")[1])["look"]
+    def ids():
+        return [look["id"] for look in json.loads(web("/api/looks")[1])]
+    ours = ["slate", "forest", "indigo", "plum"]
+    looks = json.loads(web("/api/looks")[1])
+    tokens = [set(re.findall(r"(--(?:color|shadow)-[\w-]+):", look["css"])) for look in looks]
+    check("novum comes with looks, and each sets every color", ids() == ours and tokens[0] and all(t == tokens[0] for t in tokens), looks)
+    check("it starts with the first one", now() == {"name": "slate", "picked": False, "version": None} and web("/look.css")[0] == 404, now())
+    check("the user can pick one", web("/api/look", {"look": "forest"})[0] == 200 and now()["name"] == "forest" and "Forest" in web("/look.css")[1])
+    check("but not one that is not there", web("/api/look", {"look": "../../server/main"})[0] == web("/api/look", {})[0] == 404 and now()["name"] == "forest")
+    inside("echo ':root { --color-page: red }' > /home/agent/looks/warm-sand.css; echo '{\"look\": \"warm-sand\"}' > /home/agent/look.json")
+    check("the agent can add one and put it on", "warm-sand" in ids() and now()["name"] == "warm-sand" and "red" in web("/look.css")[1], now())
+    before = now()["version"]
+    inside("echo ':root { --color-page: blue }' > /home/agent/looks/warm-sand.css")
+    check("a change of it is seen", now()["version"] != before)
+    inside("rm /home/agent/looks/warm-sand.css")
+    check("without its file the first one is on, and that is reported", now()["name"] == "slate" and until(lambda: "warm-sand" in problems().get("/home/agent/look.json", "")), problems())
+    inside("echo '[' > /home/agent/look.json")
+    check("one that cannot be read is reported too", now()["name"] == "slate" and until(lambda: "cannot be read" in problems().get("/home/agent/look.json", "")), problems())
+    web("/api/look", {"look": "plum"})
+    check("picking one repairs it", now()["name"] == "plum" and until(lambda: "/home/agent/look.json" not in problems()), problems())
+    check("a reset turns it off, and can be undone", web("/api/layout/reset", {})[0] == 200 and now()["name"] == "slate" and web("/api/layout/undo", {})[0] == 200 and now()["name"] == "plum")
+    web("/api/look", {"look": "slate"})
+
+
+def test_spaces():
+    """The spaces in a browser: the agent makes them in the file, and the user moves between them."""
+    def file():
+        return json.loads(inside("cat /home/agent/layout.json"))
+    def is_at(name):
+        check(f"the page and the file are at {name}", until(lambda: file()["space"] == name, 5), file())
+    def pick(what, name=""):
+        page.keyboard.press("Control+k")
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+        page.keyboard.insert_text(what)
+        page.keyboard.press("Enter")
+        if name:
+            page.keyboard.insert_text(name)
+            page.keyboard.press("Enter")
+    web("/api/layout/reset", {})
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        ask, find, names = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True), page.locator("#find span"), page.locator("#spaces button")
+        ask.fill("half a thought")
+        check("with one space the page does not say so", find.inner_text() == "Search" and names.count() == 0)
+        talk = {"tabs": ["Chat/chat"]}
+        spaces = [{"name": "Work", "pinned": True, "docked": {"row": [talk, {"tabs": ["Chat/history"]}]}}, {"name": "Talk", "docked": talk}]
+        inside(f"cat > /home/agent/layout.json <<'X'\n{json.dumps({**file(), 'spaces': spaces, 'space': 'Talk'})}\nX")
+        expect(find).to_have_text("Talk")
+        expect(names).to_have_text(["Work"])
+        page.keyboard.press("Alt+Shift+Digit1")
+        expect(names).to_have_class("on")
+        expect(page.locator(".tab")).to_have_count(2)
+        is_at("Work")
+        check("an app in both spaces stays as it was", ask.input_value() == "half a thought")
+        pick("")
+        is_at("Talk")
+        pick("New space", "Work")
+        expect(find).to_have_text("Work 2")
+        expect(page.locator("#empty")).to_be_visible()
+        pick("Rename Work 2", "Play")
+        is_at("Play")
+        pick("Remove Play")
+        is_at("Talk")
+        page.get_by_role("button", name="Undo: remove Play").click()
+        is_at("Play")
+        check("a new space starts empty, and removing it can be undone", [s["name"] for s in file()["spaces"]] == ["Work", "Talk", "Play"] and file()["spaces"][2]["windows"] == [], file())
+        browser.close()
+    web("/api/layout/reset", {})
+
+
+def test_off():
+    """What the page says while novum is off. Its clock is moved on, so that nobody has to wait."""
+    with sync_playwright() as p:
+        page = p.chromium.launch().new_page()
+        page.clock.install()
+        page.goto(f"http://localhost:{PORT}/")
+        ask = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True)
+        ask.fill("keep this")
+        box, bar = page.locator("#repair"), page.locator("#status")
+        subprocess.run(["docker", "stop", "-t", "0", NAME], check=True, capture_output=True)
+        ask.press("Enter")
+        page.wait_for_timeout(1500)
+        expect(ask).to_have_value("keep this")
+        check("when novum stops, the page says nothing at first, and what was not sent is still there", box.is_hidden() and bar.inner_text() == "", (box.inner_text(), bar.inner_text()))
+        page.clock.fast_forward(10_000)
+        expect(box).to_contain_text("Reconnecting")
+        page.clock.fast_forward(50_000)
+        expect(box).to_contain_text("Not connected")
+        subprocess.run(["docker", "start", NAME], check=True, capture_output=True)
+        expect(box).to_be_hidden(timeout=30_000)
+        check("it says when novum stays off, until it is back", ask.input_value() == "keep this" and bar.inner_text() == "", bar.inner_text())

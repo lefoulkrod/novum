@@ -29,20 +29,22 @@ const ago = seconds => { const m = Math.round(seconds / 60), h = Math.round(m / 
 const time = () => { if (now && !off) parts.since.textContent = `${now.happened} ${ago(Date.now() / 1000 - now.since)}.`; };
 setInterval(time, 20000);
 
-export function repair(value) {                       // from sync.js, each time that the page is told what is new
+addEventListener("news", e => {
+  const value = e.detail.repair;
   if (JSON.stringify(value) === JSON.stringify(now)) return;
   if (value?.what !== now?.what) more = false;
   now = value;
   draw();
-}
-export function answers(yes) {                        // from sync.js: if novum does. Most of the time it only starts again, which nobody has to know
+});
+addEventListener("answers", e => {                    // Most of the time novum only starts again, which nobody has to know
+  const yes = e.detail;
   if (yes === !timers.length) return;
   timers.forEach(clearTimeout);
   const say = (title, text) => { off = { title, text }; draw(); };
   timers = yes ? [] : [setTimeout(say, 10000, "Reconnecting…", "Your agent can't answer until this page is connected again."),
     setTimeout(say, 60000, "Not connected", "This page can't reach the computer that your agent runs on. Check that it is on, and that Novum is started there. The page connects again by itself.")];
   if (yes && off) { off = null; draw(); }
-}
+});
 function draw() {
   box.hidden = !now && !off;
   agent.hidden = !!off;

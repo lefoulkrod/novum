@@ -1,13 +1,14 @@
 // ---- the command center ----
 
-import { $, closeMenu, el, icon, mac, secretsAt, state } from "./common.js";
+import { $, closeMenu, el, icon, mac, popup, secretsAt, state } from "./common.js";
 import { drag } from "./drag.js";
-import { groups } from "./draw.js";
-import { arrangements, spaceActions } from "./menus.js";
+import { arrangements } from "./menus.js";
+import { drawn } from "./place.js";
 import { openLooks, openSetup, settingUp } from "./setup.js";
-import { resetAll, setScheme, undo, views } from "./sync.js";
-import { enter, has, homeOf, join, label, left, others, pin, show, shown, wants } from "./tree.js";
-import { frames } from "./views.js";
+import { add, enter, left, pin, remove, rename, wants } from "./spaces.js";
+import { offer, resetAll, setScheme, undo } from "./sync.js";
+import { has, homeOf, label, others, shown } from "./tree.js";
+import { go } from "./views.js";
 
 // The user types a part of a name and presses Enter: the views first, then what can be done with the page.
 export const commandCenter = $("#command-center");
@@ -15,22 +16,22 @@ const ask = $("#ask"), results = $("#results");
 let rows = [], at = 0;
 let beside = null;      // the view that the picked one gets a tab beside, if the command center was opened by the + there
 let naming = null;      // {what, use}: the field is for a name now, and use gets it
-export let pulse = null;       // the view that the command center went to, for a moment
-export function go(name, mate) {                      // to a view, opened if it was not, or as a tab beside mate
-  state.front = state.current = pulse = name;
-  if (mate) join(name, mate); else show(name);
-  setTimeout(() => { if (state.current === name) frames.get(name)?.focus(); }, 320);       // when it is drawn, so that typing goes there
-  setTimeout(() => { if (pulse === name) pulse = null; }, 1000);
-}
 // The secrets container serves the Secrets window, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
 // at any time, and with it what the user types.
 const openSecrets = () => { open(secretsAt(), "_blank", "noopener,width=560,height=760"); };
 $("#secrets").onclick = openSecrets;
+function spaceActions(s) {
+  return [
+    ["plus", "New space", () => name("Name the new space", "", add)],
+    ...state.page.spaces.length < 2 ? [] : [["pin", s.pinned ? `Unpin ${s.name}` : `Pin ${s.name} to the bar on top`, () => pin(s)], ["pen", `Rename ${s.name}`, () => name(`Rename ${s.name}`, s.name, to => rename(s, to))], ["close", `Remove ${s.name}`, () => offer(`Undo: remove ${s.name}`, remove(s))]],
+  ];
+}
+export function chooseSpace(from, s) { const r = from.getBoundingClientRect(); popup(r.left, r.bottom + 4, spaceActions(s).slice(1), from); }
 function entries() {
   if (naming) return ask.value.trim() ? [{ head: naming.what, icon: "check", text: ask.value.trim(), act: () => naming.use(ask.value.trim()) }] : [];
   if (beside) {
-    const here = groups.map(g => shown(g.n)).find(names => names.includes(beside)) ?? [];      // on a phone that is every open view
-    return views.filter(v => !here.includes(v.name)).map(v => ({ head: `Open beside ${label(beside)}`, icon: v.problem ? "alert" : "views", text: v.title, note: v.problem || (homeOf(v.name) ? "Moves here" : ""), act: v.problem ? null : () => go(v.name, beside) }));
+    const here = drawn.groups.map(g => shown(g.n)).find(names => names.includes(beside)) ?? [];      // on a phone that is every open view
+    return state.views.filter(v => !here.includes(v.name)).map(v => ({ head: `Open beside ${label(beside)}`, icon: v.problem ? "alert" : "views", text: v.title, note: v.problem || (homeOf(v.name) ? "Moves here" : ""), act: v.problem ? null : () => go(v.name, beside) }));
   }
   const where = v => { const n = homeOf(v.name); return v.problem || (!n ? others().filter(s => has(s, v.name)).map(s => "In " + s.name)[0] ?? "" : n.minimized ? "Minimized" : v.name === state.current ? "You are here" : "Open"); };
   const scheme = getComputedStyle(document.documentElement).colorScheme;
@@ -40,7 +41,7 @@ function entries() {
   return [
     ...(all.length > 1 ? all : []).map((s, i) => ({ head: "Spaces", icon: "space", text: s.name, act: () => enter(s), here: s === state.layout, space: s, note: s === state.layout ? "You are here" : wants(s) ? `${label(wants(s))} needs you` : i < 9 ? keyed(i + 1) : "" })),
     ...all.length > 1 ? [{ ...make, head: "Spaces" }] : [],
-    ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
+    ...state.views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
     { head: "Look", icon: "views", text: "Pick a look", act: openLooks, note: "Colors for the page and every view" },      // before the reset, so that who types "look" does not get that
     look("Light", "light", "light"), look("Dark", "dark", "dark"), look("Automatic: light or dark", null, "light dark", "As your screen is"),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && keyed(keys) })),
