@@ -3,7 +3,6 @@ import http.client
 import json
 import os
 import queue
-import re
 import subprocess
 import sys
 import tempfile
@@ -11,20 +10,20 @@ import time
 import urllib.error
 import urllib.request
 
-import playwright.sync_api
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "broken", "stopping", "user", "window", "setup")
+GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "question", "broken", "no_answer", "stopping", "user", "window", "setup")
 IMAGE = "novum-test"        # not the one that the user's own novum runs on
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": IMAGE,
        "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
+QUIET = {"repair": "20", "question": "20", "broken": "10", "no_answer": "10"}        # shorter than for users, so that repairs are quicker
 # Where the fake services are. The group setup starts without a model, and says itself where Ollama is
 AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
                                    **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {}),
-                                   **({"NOVUM_QUIET": "10"} if GROUP == "broken" else {"NOVUM_QUIET": "20"} if GROUP == "repair" else {})}}}
+                                   **({"NOVUM_QUIET": QUIET[GROUP]} if GROUP in QUIET else {})}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
@@ -71,18 +70,6 @@ def inside(script):
     said = json.loads(runner.stdout.readline())
     runners.put(runner)
     return said
-
-
-def go(page, url):
-    """The other groups start and stop containers meanwhile. The browser takes that for another network, and gives up what it is loading."""
-    for _ in range(10):
-        try:
-            return page.goto(url)
-        except playwright.sync_api.Error as e:
-            if not re.search("ERR_NETWORK_CHANGED|chrome-error:", str(e)):      # the second is its page about that, which can come late
-                raise
-            time.sleep(0.2)
-    return page.goto(url)
 
 
 def web(path, body=None, kind="application/json", port=PORT):
