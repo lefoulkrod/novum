@@ -31,7 +31,7 @@ def make_folder(folder: Path) -> None:
 
 def main() -> None:
     own_tools = None if "NOVUM_RECOVERY" in os.environ else HOME / "tools"      # nothing in the agent's home is used then
-    tools = Tools(own_tools, CORE / "built-in" / "tools")
+    tools = Tools(own_tools, CORE / "built-in" / "tools", CORE / "tools")
     own_providers = own_tools and HOME / "providers"
     folders = [DATA / "chats", DATA / "plugins", *(f for f in (own_tools, own_providers) if f)]
 

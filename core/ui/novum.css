@@ -3,7 +3,13 @@
    The tokens below are the whole look. The page, Chat and History take every color, size, corner and shadow from them,
    so changing a token changes it everywhere. Use them in your own styles too: color: var(--color-muted).
    /home/agent/style.css can set them for everything at once: the tokens in its :root rule reach the page and every view that uses novum.js.
-   A look that the user picks sets them the same way, before style.css. This file has the first look, Slate, and the folder looks beside it the others.
+   That file can also hold the user's choice of light or dark, so edit it and do not replace it. Its rule must be exactly :root to reach the views. Any other
+   rule there changes only the page around them. --gap, --bar-height, --strip-height and --window-radius are of that page, in /core/ui/windows/windows.css.
+   Text must stay easy to read: set --color-on-accent with --color-accent, and --color-text with --color-surface.
+   If a style hides too much, the user can open http://localhost:4100/?reset.
+   A look that the user can pick, in the setup or the command center, is a file with one such rule, which has every color, light and dark. This file has the
+   first one, Slate, and the others are in /core/ui/looks. Put yours in /home/agent/looks: warm-sand.css is called "Warm sand". /home/agent/look.json says which
+   one is on: {"look": "warm-sand"}. What style.css sets wins over any look, so when the user wants to pick, take the colors out of it.
    All of this is in a layer, so any style of your own wins over it.
    Buttons: <button class="primary"> is the main action, <button class="quiet"> has no border. */
 @layer novum {

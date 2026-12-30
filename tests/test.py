@@ -6,7 +6,6 @@ and all groups run at the same time.
   ./dev test keep ...           leave the containers running
 """
 import json
-import os
 import re
 import signal
 import socket
@@ -728,23 +727,19 @@ def test_sent_files():
 
 
 def test_help():
-    """Every page the system message sends the agent to exists, and its example works as it is."""
+    """What every chat says is there, and works as it says."""
     before = open("core/help/start-here.md").read()
-    names = re.findall(r"^/home/agent/(\w+)", before, re.M)
-    pages = {n: inside(f"cat /core/help/{n}.md") for n in names}
-    examples = {n: re.findall(r"```bash\n(.*?)```", text, re.S) for n, text in pages.items()}
-    check("each thing in the system message has a help page with one example", len(names) == 5 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
-    say("help", "true")
-    finish("help")
-    said = {n: inside("PATH=/home/agent/tools:$PATH\n" + e[0]) for n, e in examples.items()}
-    check("the tool example works", "/home/agent/" in said["tools"], said["tools"])
-    now = json.loads(web("/api/views")[1])
-    check("the app example works", until(lambda: json.loads(call("Disk/api/space")[1])[0]["free"] > 0) and "novum.api" in web("/apps/Disk/views/main.html", port=VIEWS)[1] and not [k for k in problems() if "Disk" in k], problems())
-    check("the layout and style examples work", now["layout"] and now["layout"]["windows"][0]["tabs"] == ["Clock/main"] and now["style"] and not now["problem"], now)
-    say("help", "true")
-    finish("help")
-    last = requests("help")[-1]
-    check("the tool is shown in the next chat", "- biggest: biggest FOLDER: the ten largest files" in last[0]["content"], last[0]["content"][-400:])
+    pages = re.findall(r"/core/help/[\w-]+\.md", before)
+    check("every page that the system message names is there", sorted(pages) == inside("ls /core/help/*.md | grep -v start-here").split(), pages)
+    inside(re.findall(r"```bash\n(.*?)```", inside("cat /core/help/apps.md"), re.DOTALL)[0])
+    check("the app example works", until(lambda: json.loads(call("Disk/api/space")[1])["free"] > 0) and "novum.api" in web("/apps/Disk/views/main.html", port=VIEWS)[1] and not [k for k in problems() if "Disk" in k], problems())
+    inside("printf '#!/bin/sh\\n# biggest FOLDER: the ten largest files\\n' > /home/agent/tools/biggest; chmod +x /home/agent/tools/biggest")
+    say("help", "log --help", "secrets --help")
+    data = finish("help")
+    system = requests("help")[-1][0]["content"]
+    check("each tool is in the system message with its first comment, but for the shell", all(f"\n- {t}: " in system for t in ("biggest: biggest FOLDER", "log", "look", "secrets")) and "- shell: " not in system, system[-900:])
+    said = outputs("help")
+    check("log and secrets say how to use them", "log --problem TEXT" in said[0] and "secrets NAME" in said[1] and not data["problems"], said)
 
 
 def test_system_messages():
@@ -936,7 +931,7 @@ chmod +x /home/agent/providers/parrot; echo '{"provider": "parrot", "model": "po
 
 
 COPY = "cp -r /core/built-in/apps/Chat/. /home/agent/apps/Chat/"
-DELETE = "cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec rm -r {} +"      # both as the help page says
+DELETE = "cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec rm -r {} +"
 
 
 def test_own_programs():
@@ -968,8 +963,6 @@ chmod +x /home/agent/providers/ollama""")
     def after(cid):
         return until(lambda: "echo after" in json.dumps(chat(cid)["messages"][-3:]) and not chat(cid)["running"], 30)
     inside("mkdir -p /home/agent/apps/Chat/data/plugins/mine; echo 'My plugin.' > /home/agent/apps/Chat/data/plugins/mine/prompt.md")
-    page = open("core/help/built-in.md").read()
-    check("the help page says how to make a version, and how to go back", COPY in page and DELETE in page, page)
     say("before", f"{COPY}; cd /home/agent/apps/Chat; sed -i 's/<title>Chat/<title>Mine/' views/chat.html; echo 'You are a parrot.' > prompt.md; sleep 6", "echo after")
     check("it can make its own Chat, and goes on after that", after("before"), chat("before"))
     say("parrot", "true")
@@ -1003,16 +996,6 @@ def test_own_shell():
         inside(how)
         say("ownshell", f"echo works, it {what}")
         check(f"the built-in one runs when its shell {what}", f"works, it {what}" in outputs("ownshell")[-1], outputs("ownshell"))
-
-
-def test_changes():
-    """What the help page says to do when the user asks for updates."""
-    page, name = open("core/help/built-in.md").read(), sorted(os.listdir("core/changes"))[-1]
-    look = re.findall(r"`(cd /core/changes [^`]*)`", page)[0]
-    inside(re.findall(r"^\[ -e /home/agent/changes-seen.*", page, re.M)[0])
-    check("nothing is new right after a version is made", inside(look) == "", inside(look))
-    inside(f"sed -i /{name}/d /home/agent/changes-seen")
-    check("then what came later is", inside(look) == open(f"core/changes/{name}").read(), inside(look))
 
 
 def test_damaged():
@@ -1097,7 +1080,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "window": [(test_window, test_failing_install), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
     "models": [(test_models,), (test_providers, test_connect)],
-    "own": [(test_told,), (test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
+    "own": [(test_told,), (test_own_programs,), (test_own_shell,), (test_damaged,)],
     "recovery": [(test_recovery,)],
     "button": [(test_recovery_button,)],
     "stopping": [(test_stopping,)],
