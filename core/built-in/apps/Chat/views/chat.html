@@ -48,25 +48,30 @@
   .answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .answer img, .asked img, .step img { display: block; width: auto; max-width: 100%; max-height: 24rem; margin-top: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
   .last { opacity: 0.6; }         /* the answer before, while the new one is on its way */
-  .tell { justify-self: start; min-height: 1.75rem; margin-left: calc(0px - var(--space-3)); font-size: var(--text-xs); color: var(--color-muted); }
+  .after { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: calc(0px - var(--space-2)) 0 0 calc(0px - var(--space-2)); }       /* what can be done with an answer */
+  .after button { min-height: 1.75rem; gap: var(--space-1); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--color-muted); }
+  .after .icon { width: 0.875rem; height: 0.875rem; }
 
   /* What the agent says is markdown */
   .assistant { white-space: pre-wrap; overflow-wrap: anywhere; }
   .assistant > :first-child { margin-top: 0; }
   .assistant > :last-child, .assistant li > :last-child { margin-bottom: 0; }
-  .assistant :is(p, ul, ol, pre, blockquote, hr, div) { margin: 0 0 var(--space-3); }
+  .assistant :is(p, ul, ol, blockquote, hr, div) { margin: 0 0 var(--space-3); }
   .assistant :is(h1, h2, h3, h4, h5, h6) { margin: var(--space-4) 0 var(--space-2); font-size: var(--text-md); line-height: 1.25; font-weight: var(--weight-bold); }
   .assistant h1 { font-size: var(--text-xl); }
   .assistant h2 { font-size: var(--text-lg); }
   .assistant :is(ul, ol) { padding-left: var(--space-5); }
-  .assistant li + li, .assistant li > :is(p, ul, ol, pre) + * { margin-top: var(--space-1); }
+  .assistant li + li, .assistant li > :is(p, ul, ol, .code) + * { margin-top: var(--space-1); }
   .assistant li > :is(p, ul, ol) { margin-bottom: 0; }
   .assistant .task { list-style: none; }
   .assistant .task > input { margin: 0 var(--space-2) 0 calc(0px - var(--space-5)); vertical-align: -0.1em; }
   .assistant .task > p:first-of-type { display: inline; }
   .assistant blockquote { padding-left: var(--space-3); border-left: 3px solid var(--color-line-strong); color: var(--color-muted); }
   .assistant code { padding: 0.1em 0.35em; border-radius: var(--radius-sm); background: var(--color-soft-strong); }
-  .assistant pre { padding: var(--space-3); overflow-x: auto; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft);
+  .assistant .code { position: relative; }
+  .assistant .code > button { position: absolute; top: var(--space-1); right: var(--space-1); min-height: 1.75rem; padding: 0 var(--space-2); background: var(--color-raised); color: var(--color-muted); opacity: 0; }
+  .assistant .code:hover > button, .assistant .code > button:is(:focus-visible, .done) { opacity: 1; }
+  .assistant pre { margin: 0; padding: var(--space-3); overflow-x: auto; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft);
     line-height: 1.6; white-space: pre; }
   .assistant pre code { padding: 0; background: none; font-size: inherit; }
   .assistant .wide { overflow-x: auto; }         /* a table wider than the chat moves sideways */
@@ -178,6 +183,7 @@
   <symbol id="i-ask" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l2.5-3A8 8 0 1 1 21 12z"/><path d="M12 9v6M9 12h6"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v3"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
@@ -219,6 +225,15 @@ const icon = (name, cls = "icon") => `<svg class="${cls}" aria-hidden="true"><us
 const press = (cls, drawing, text, act) => {        // a button with a drawing and words
   const b = el("button", cls);
   b.type = "button"; b.innerHTML = drawing; b.append(...[text].flat()); b.onclick = act;
+  return b;
+};
+const copy = (what, text, words) => {       // a button that copies text, and says so for a moment. words: if it has any besides its drawing
+  const say = (drawing, said) => { b.innerHTML = icon(drawing); b.append(words ? said : ""); b.title = b.ariaLabel = said === "Copy" ? what : said; b.classList.toggle("done", said !== "Copy"); };
+  const b = press("quiet", "", "", async () => {
+    try { await navigator.clipboard.writeText(text); say("check", "Copied"); } catch { say("x", "Not copied"); }
+    clearTimeout(b.timer); b.timer = setTimeout(say, 1500, "copy", "Copy");
+  });
+  say("copy", "Copy");
   return b;
 };
 const first = text => String(text ?? "").trim().split("\n")[0];
@@ -273,11 +288,12 @@ function blocks(lines, into, level = 0) {      // past 20 levels, quotes and lis
     const line = lines[i]; let m;
     if (!line.trim()) i++;
     else if (m = line.match(FENCE)) {       // code, to the line that closes it, or to the end while the model is still writing
-      const body = [], shut = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`), pre = into.appendChild(el("pre"));
+      const body = [], shut = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`), pre = el("pre"), box = into.appendChild(el("div", "code"));
       for (i++; i < lines.length && !shut.test(lines[i]); i++) body.push(lines[i]);
       i++;
       if (m[2]) pre.dataset.label = m[2];
       pre.append(el("code", "", body.join("\n")));
+      box.append(pre, copy("Copy the code", body.join("\n")));
     } else if (m = line.match(HEAD)) { inline(m[2], into.appendChild(el("h" + m[1].length))); i++; }
     else if (RULE.test(line)) { into.append(el("hr")); i++; }
     else if (level < 20 && QUOTE.test(line)) {
@@ -434,7 +450,12 @@ function pane(root, more) {
       old.append(...before.answer.map(s => markdown(s.text)));
       out.push(old);
     }
-    return [...out, ...more.after(t)];
+    if (t.answer.length) {
+      const after = el("div", "after");
+      after.append(copy("Copy the answer", t.answer.map(s => s.text).join("\n\n"), true), ...more.after());
+      out.push(after);
+    }
+    return out;
   }
   function draw() {
     all = turnsOf(chat, more.from(chat));
@@ -566,7 +587,7 @@ const side = pane($("#side"), {
   placeholder: "Ask a side question", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.side) + 1, barKey: () => 0, bar: () => [],
   emptyKey: () => [sideId, quote],
   empty: () => sideId || !quote ? [] : [el("div", "quote", quote)],
-  after: t => t.answer.length ? [press("tell quiet", icon("back"), "Tell the main chat", tell)] : [],
+  after: () => [press("quiet", icon("back"), "Tell the main chat", tell)],
   send: async text => {
     if (sideId) return chats.send(text, sideId);
     sideId = await chats.side((quote && quote.split("\n").map(l => "> " + l).join("\n") + "\n\n") + text, open);
