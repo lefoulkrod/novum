@@ -174,6 +174,16 @@ func (c *commands) hidden(question string) (string, error) {
 	if !term.IsTerminal(in) {
 		return c.line(question)
 	}
+	before, err := unix.IoctlGetTermios(in, unix.TCGETS)
+	if err != nil {
+		return "", err
+	}
+	quiet := *before
+	quiet.Lflag &^= unix.ECHO
+	if err := unix.IoctlSetTermios(in, unix.TCSETS, &quiet); err != nil { // before the question, because what is pasted at once would still be shown
+		return "", err
+	}
+	defer unix.IoctlSetTermios(in, unix.TCSETS, before)
 	fmt.Print(question)
 	text, err := term.ReadPassword(in)
 	fmt.Println()
