@@ -169,6 +169,27 @@ def test_spaces():
     web("/api/layout/reset", {})
 
 
+def test_blank():
+    """Views that would stay blank, because what they give to novum.follow has a mistake."""
+    def view(name, script):
+        inside(f"mkdir -p /home/agent/apps/Blank/views; echo '<!doctype html><script src=\"/novum.js\"></script><script>{script}</script>' > /home/agent/apps/Blank/views/{name}.html")
+        page = browser.new_page()
+        page.goto(f"http://localhost:{VIEWS}/apps/Blank/views/{name}.html")
+
+    def said(name):
+        return problems().get(f"apps/Blank/{name} in the browser", "")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        view("reads", "novum.follow(async () => (await novum.load(\"x.json\")).items, use => {})")
+        view("shows", "novum.follow(async () => 1, now => now.items.length)")
+        check("a view that fails to show what it read is reported", until(lambda: "length" in said("shows"), 4), problems())
+        check("one that cannot read is too, but not at once", said("reads") == "" and until(lambda: "items" in said("reads"), 10), problems())
+        inside("mkdir -p /home/agent/apps/Blank/data; echo '{\"items\": []}' > /home/agent/apps/Blank/data/x.json")
+        check("and no more when it can", until(lambda: not said("reads"), 5) and said("shows"), problems())
+    inside("rm -r /home/agent/apps/Blank")
+
+
 def test_off():
     """What the page says while novum is off. Its clock is moved on, so that nobody has to wait."""
     with sync_playwright() as p:

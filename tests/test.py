@@ -53,7 +53,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "question": [(repair.test_question,)],
     "broken": [(repair.test_broken_chat,)],
     "no_answer": [(repair.test_no_answer,)],
-    "stopping": [(page.test_off,), (container.test_stopping,)],
+    "stopping": [(page.test_blank,), (page.test_off,), (container.test_stopping,)],
     "user": [(container.test_user,), (container.test_pkill,)],
     "setup": [(setup.test_setup,)],
 }
