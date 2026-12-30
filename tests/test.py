@@ -33,6 +33,7 @@ from harness import (
     compose,
     failed,
     finish,
+    go,
     inside,
     outputs,
     problems,
@@ -41,6 +42,7 @@ from harness import (
     until,
     web,
 )
+from playwright.sync_api import expect, sync_playwright
 from test_providers import test_connect, test_providers
 from test_repair import test_broken_chat, test_no_answer, test_repair
 from test_secrets import (
@@ -1049,6 +1051,29 @@ def test_stopping():
     check("nothing in the agent's home keeps it from starting", until(lambda: "it is not a file" in web("/api/views")[1]) and "it was not a folder" in problems().get("/home/agent/tools", ""), problems())
 
 
+def test_off():
+    """What the page says while novum is off. Its clock is moved on, so that nobody has to wait."""
+    with sync_playwright() as p:
+        page = p.chromium.launch().new_page()
+        page.clock.install()
+        go(page, f"http://localhost:{PORT}/")
+        ask = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True)
+        ask.fill("keep this")
+        box, bar = page.locator("#repair"), page.locator("#status")
+        subprocess.run(["docker", "stop", "-t", "0", NAME], check=True, capture_output=True)
+        ask.press("Enter")
+        page.wait_for_timeout(1500)
+        expect(ask).to_have_value("keep this")
+        check("when novum stops, the page says nothing at first, and what was not sent is still there", box.is_hidden() and bar.inner_text() == "", (box.inner_text(), bar.inner_text()))
+        page.clock.fast_forward(10_000)
+        expect(box).to_contain_text("Novum stopped for a moment")
+        page.clock.fast_forward(50_000)
+        expect(box).to_contain_text("Novum isn't running")
+        subprocess.run(["docker", "start", NAME], check=True, capture_output=True)
+        expect(box).to_be_hidden(timeout=30_000)
+        check("it says when novum stays off, until it is back", ask.input_value() == "keep this" and bar.inner_text() == "", bar.inner_text())
+
+
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_from_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
@@ -1060,7 +1085,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "own": [(test_told,), (test_own_programs,), (test_own_shell,), (test_damaged,)],
     "repair": [(test_repair,)],
     "broken": [(test_broken_chat,), (test_no_answer,)],
-    "stopping": [(test_stopping,)],
+    "stopping": [(test_off,), (test_stopping,)],
     "user": [(test_user,), (test_pkill,)],
     "setup": [(test_setup,)],
 }

@@ -1,4 +1,4 @@
-// ---- the box that says what novum is repairing ----
+// ---- the box that says what novum is repairing, or that novum itself is off ----
 
 import { $, el, icon, post } from "./common.js";
 import { openSetup } from "./setup.js";
@@ -8,22 +8,25 @@ import { refresh } from "./sync.js";
 const box = $("#repair");
 const parts = {}, part = (name, tag, cls, props) => parts[name] = el(tag, cls, props);
 let now = null, more = false;
+let off = null, timers = [];      // what the box says while novum does not answer
 
-const act = (path, body) => post("/apps/repair/api/" + path, { what: now.what, ...body }).then(() => refresh(), () => {});
+const act = (path, body) => post("/apps/repair/api/" + path, { what: now.what, ...body }).then(r => { refresh(); return r.ok; }, () => false);
 const top = part("top", "div", "top"), agent = el("div", "agent"), form = part("form", "form", "say");
-top.append(part("title", "b"), el("button", "quiet", { type: "button", title: "Hide", ariaLabel: "Hide", innerHTML: icon("close"), onclick: () => act("hide") }));
+top.append(part("title", "b"), el("button", "quiet", { type: "button", title: "Hide", ariaLabel: "Hide", innerHTML: icon("close"), onclick: () => { if (off) box.hidden = true; else act("hide"); } }));
 form.append(part("text", "input", "", { ariaLabel: "Message about this repair", placeholder: "Say something about this", autocomplete: "off" }), el("button", "primary", { title: "Send", ariaLabel: "Send", innerHTML: icon("send") }));
-form.onsubmit = e => {
+form.onsubmit = async e => {
   e.preventDefault();
   const text = parts.text.value.trim();
-  if (text) { parts.text.value = ""; act("say", { text }); }
+  if (!text) return;
+  parts.text.value = "";
+  if (!await act("say", { text })) parts.text.value ||= text;      // it was not sent
 };
 agent.append(part("says", "p", "says"), part("asked", "p", "asked"), part("answers", "div", "answers"), part("wrong", "p", "wrong"), form,
   part("more", "button", "more", { type: "button", onclick: () => { more = !more; draw(); } }));
 box.append(top, part("since", "p", "since"), agent);
 
 const ago = seconds => { const m = Math.round(seconds / 60), h = Math.round(m / 60); return m < 1 ? "just now" : m < 60 ? `${m} minute${m > 1 ? "s" : ""} ago` : h < 48 ? `${h} hour${h > 1 ? "s" : ""} ago` : `${Math.round(h / 24)} days ago`; };
-const time = () => { if (now) parts.since.textContent = `${now.happened} ${ago(Date.now() / 1000 - now.since)}.`; };
+const time = () => { if (now && !off) parts.since.textContent = `${now.happened} ${ago(Date.now() / 1000 - now.since)}.`; };
 setInterval(time, 20000);
 
 export function repair(value) {                       // from sync.js, each time that the page is told what is new
@@ -32,9 +35,19 @@ export function repair(value) {                       // from sync.js, each time
   now = value;
   draw();
 }
+export function answers(yes) {                        // from sync.js: if novum does. Most of the time it only starts again, which nobody has to know
+  if (yes === !timers.length) return;
+  timers.forEach(clearTimeout);
+  const say = (title, text) => { off = { title, text }; draw(); };
+  timers = yes ? [] : [setTimeout(say, 10000, "Novum stopped for a moment", "This page comes back by itself."),
+    setTimeout(say, 60000, "Novum isn't running", "Start it again, and this page comes back by itself. If it is running, check this device's connection to it.")];
+  if (yes && off) { off = null; draw(); }
+}
 function draw() {
-  box.hidden = !now;
-  if (!now) return;
+  box.hidden = !now && !off;
+  agent.hidden = !!off;
+  if (off) { parts.title.textContent = off.title; parts.since.textContent = off.text; }
+  if (!now || off) return;
   time();
   parts.title.textContent = now.title;
   parts.says.textContent = now.says || "Finding out what is wrong.";

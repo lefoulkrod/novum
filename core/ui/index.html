@@ -75,8 +75,8 @@ async function again() {
   if (broken) return;
   broken = true;
   const tries = +sessionStorage.tries || 0;
-  say(`A part of this page did not load. ${tries < 5 ? "Trying again." : "Reload the page."}`);
-  if (tries >= 5) return void delete sessionStorage.tries;
+  if (tries >= 5) { say("A part of this page did not load. Reload the page."); return void delete sessionStorage.tries; }
+  setTimeout(say, 10000, "Novum stopped for a moment. This page comes back by itself.");
   sessionStorage.tries = tries + 1;
   do await new Promise(r => setTimeout(r, 300)); while (!await fetch("/novum.css").then(r => r.ok, () => false));
   location.reload();

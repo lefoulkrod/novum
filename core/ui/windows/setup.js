@@ -66,7 +66,7 @@ async function pick() {
   while (!all) {
     all = await ask("").catch(() => null);
     if (!there()) return;
-    if (!all) { list.replaceChildren(spin("Novum is not answering. Trying again.")); await new Promise(r => setTimeout(r, 1000)); }
+    if (!all) { list.replaceChildren(spin("Waiting for Novum")); await new Promise(r => setTimeout(r, 1000)); }
   }
   list.replaceChildren(...all.map(p => button(make("span", "what", {}, make("b", "", { textContent: p.name }), p.about && small(p.about)), () => p.ready ? models(p) : connect(p))));
   all.forEach((p, i) => p.ready && list.children[i].append(good("Ready")));
