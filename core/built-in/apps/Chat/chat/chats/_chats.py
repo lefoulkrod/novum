@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from chat.files import append_line, read_lines
+from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
 
 
@@ -17,8 +17,8 @@ class Chats:
     """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/models.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
     programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
-    {"title": "..."}, if the user gave it a name. A side chat is <id>_side_<letters>.jsonl. It starts as a copy of the other chat, then a system
-    message with "side": "<id of the other chat>"."""
+    {"provider": "...", "model": "..."} for what answers in it, and "title" if the user gave it a name. A side chat is <id>_side_<letters>.jsonl. It
+    starts as a copy of the other chat, then a system message with "side": "<id of the other chat>". What is known about the other chat counts for it too."""
 
     def __init__(self, folder: Path, log: Path, problems: Problems) -> None:
         self._folder, self._log, self._problems = folder, log, problems
@@ -84,6 +84,13 @@ class Chats:
             self._problems.set(f"chats/{cid}", None)
         return sorted(times, key=times.__getitem__, reverse=True)
 
+    def exists(self, cid: str) -> bool:
+        return self.file(cid).exists() or self._waiting_file(cid).exists()
+
+    def main(self, cid: str) -> str:
+        """The chat that a side chat belongs to. Any other is its own."""
+        return re.sub(r"_side_\w+$", "", cid)
+
     def sides(self, cid: str) -> list[str]:
         """The side chats of a chat."""
         return [c for c in self.ids() if re.fullmatch(rf"{cid}_side_\w+", c)]
@@ -96,23 +103,19 @@ class Chats:
     def _about_file(self, cid: str) -> Path:
         return self._folder / f"{cid}.json"
 
-    def _about(self, cid: str) -> dict[str, Any]:
-        """What is known about the chat itself. A file that the agent broke says nothing."""
-        try:
-            value = json.loads(self._about_file(cid).read_text())
-        except (OSError, ValueError):
-            return {}
-        return value if isinstance(value, dict) else {}
+    def about(self, cid: str) -> dict[str, Any]:
+        """What is known about the chat itself."""
+        return read_json(self._about_file(cid))
 
     def note(self, cid: str, **values: str) -> None:
         """Keep something about the chat itself. An empty text takes it out."""
         with self._writing:
-            now = {k: v for k, v in {**self._about(cid), **values}.items() if v}
+            now = {k: v for k, v in {**self.about(cid), **values}.items() if v}
             self._about_file(cid).write_text(json.dumps(now) + "\n")
 
     def title(self, cid: str) -> str:
         """The name the user gave it, or how it begins."""
-        if name := self._about(cid).get("title"):
+        if name := self.about(cid).get("title"):
             return str(name)
         first = (str(m.get("content")) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]

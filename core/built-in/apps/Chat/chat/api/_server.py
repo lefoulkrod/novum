@@ -35,9 +35,10 @@ class _Api(BaseHTTPRequestHandler):
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
     POST /chats/<id>/delete {}                    also deletes its side chats
-    GET  /model                                   {"tool", "model", "tools"}: what answers in every chat, and the tools that can
-    GET  /model/<tool>                            {"models", "problem"}: the names of its models, or why it cannot list them
-    POST /model {"tool": ..., "model": ...}       picks another one, from the next step"""
+    GET  /chats/<id>/model                        {"provider", "model", "providers"}: what answers in this chat, or null, and all the providers there are
+    POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step
+    GET and POST /model                           the same, only for new ones
+    GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them"""
     server: _Server
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
@@ -57,10 +58,10 @@ class _Api(BaseHTTPRequestHandler):
             self._send_chat(chat[1])
         elif picture := re.fullmatch(r"/chats/([\w-]+)/pictures/(\d+)/(\d+)", path):
             self._send_picture(picture[1], int(picture[2]), int(picture[3]))
-        elif path == "/model":
-            tool, model = self.server.model.now()
-            self.send({"tool": tool, "model": model, "tools": self.server.model.tools()})
-        elif path.startswith("/model/") and path[7:] in self.server.model.tools():
+        elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
+            provider, name = self.server.model.now(model[1] or "") or (None, None)
+            self.send({"provider": provider, "model": name, "providers": self.server.model.providers()})
+        elif path.startswith("/model/") and path[7:] in self.server.model.providers():
             self.send(self.server.model.models(path[7:]))
         else:
             self.send({"error": "not found"}, code=404)
@@ -104,16 +105,18 @@ class _Api(BaseHTTPRequestHandler):
     def _asked(self, body: Any) -> Callable[[], None]:
         """What to do. An error says that it makes no sense."""
         chats, agent, model = self.server.chats, self.server.agent, self.server.model
-        if self.path == "/model":
-            tool, name = body["tool"], body["model"]
-            if tool not in model.tools() or not isinstance(name, str) or not name:
-                raise ValueError("no such model")
-            return lambda: model.pick(tool, name)
-        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|delete))?", self.path)
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|model|delete))?|/(model)", self.path)
         if not path:
             raise LookupError(self.path)
-        cid = path[1]
-        match path[2]:
+        cid, what = path[1] or "", path[2] or path[3]
+        if cid and what in ("again", "title", "model") and not chats.exists(cid):
+            raise LookupError(cid)
+        match what:
+            case "model":
+                provider, name = body["provider"], body["model"]
+                if provider not in model.providers() or not isinstance(name, str) or not name:
+                    raise ValueError("no such model")
+                return lambda: model.pick(provider, name, cid)
             case "stop":
                 return lambda: agent.stop(cid)
             case "again":
@@ -122,8 +125,6 @@ class _Api(BaseHTTPRequestHandler):
                 return lambda: agent.delete(cid)
             case "title":
                 title = " ".join(str(body["title"]).split())
-                if cid not in chats.ids():
-                    raise LookupError(cid)
                 return lambda: chats.note(cid, title=title)
         text, source = str(body["text"]), body.get("from")       # the chat that a side chat starts as a copy of
         return lambda: agent.say(cid, text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)

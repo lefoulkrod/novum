@@ -4,6 +4,7 @@ You run in an app: Chat, in /core/built-in/apps/Chat. You can have your own vers
 
 plugins     what happens before and after each step. See chat/plugins/_plugins.py
 chats       your conversations. Edit one to shorten it. The user can name and delete them in History. See chat/chats/_chats.py
-model.json  the model you run on. The user picks it under the box they type in
+
+Each chat has its own model, which the user picks under the box they type in. It is in chats/<id>.json, and /home/agent/model.json has the last one picked, which new chats start with. You can change both.
 
 Text in <system-message> tags is added automatically, by your plugins or by the system you run on. The user did not write it and does not expect a reply to it.

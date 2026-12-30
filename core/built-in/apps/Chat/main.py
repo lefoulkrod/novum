@@ -1,6 +1,6 @@
 """Chat: an agent with a shell, its conversations, and an API for its views. It is an ordinary app. The agent can
 have its own version, in which it can change all of it. What it saves is in data: the chats, what each step cost,
-which commands run in the background, the setting of the model, and the plugins of the agent. Every version of
+which commands run in the background, and the plugins of the agent. Every version of
 Chat uses the same data.
 
 This file reads the settings and connects the packages in chat/. They read no settings themselves."""
@@ -45,7 +45,7 @@ def main() -> None:
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
     chats = Chats(DATA / "chats", DATA / "steps.jsonl", problems)
     plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
-    model = Model(DATA / "model.json", ("model-ollama", os.environ.get("MODEL", "")), tools, programs, problems)
+    model = Model(HOME / "model.json", chats, tools, programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)

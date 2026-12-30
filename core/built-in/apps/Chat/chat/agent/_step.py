@@ -46,7 +46,7 @@ class Step:
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
         return self._plugins.run(name, cid, CHAT_FILE=str(self._chats.file(cid)), TOKENS_USED=str(self._chats.used(cid)),
-                                 TOKENS_LIMIT=str(self._model.limit()))
+                                 TOKENS_LIMIT=str(self._model.limit(cid)))
 
     def _ask(self, cid: str) -> dict[str, Any]:
         said = self._run_plugins("before", cid)     # first, because it may edit the chat
@@ -73,6 +73,6 @@ class Step:
                 raise
 
     def _send(self, cid: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
-        message, cost = self._model.ask(messages, [self._shell.definition()])
+        message, cost = self._model.ask(cid, messages, [self._shell.definition()])
         self._chats.log_step(cid, cost)
         return message
