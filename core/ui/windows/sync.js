@@ -5,7 +5,7 @@ import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
 import { setup } from "./setup.js";
 import { arrive, everywhere, fill, full, homeOf, shown, was } from "./tree.js";
-import { frames, recall, reload, tell } from "./views.js";
+import { forget, frames, recall, reload, tell } from "./views.js";
 
 export let views = [];         // what /api/views said last
 let version = null;     // of the layout file
@@ -38,7 +38,7 @@ function restyle(now) {
     // Only the tokens and the color scheme go to the views. Other rules are for this page.
     const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
     tokens = [...look?.sheet?.cssRules || []].filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
-    stage.querySelectorAll("iframe").forEach(tell);
+    stage.querySelectorAll("iframe").forEach(f => tell(f));
     if (state.layout) draw();
   };
   if (!look) return done();
@@ -99,6 +99,7 @@ export async function refresh(signal) {               // with a signal, it waits
     if (now.layout && now.version !== version) { state.layout = understand(now.layout); version = now.version; changed = true; }
     if (!state.layout) { state.layout = understand(first); changed = true; }
     if (!now.layout) version = now.version;
+    if (!told && now.setup && !now.recovery) forget();
     told = now; say();                                // down() needs the views and the layout
     const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
     if (fresh.length && now.layout) {

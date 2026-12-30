@@ -669,7 +669,12 @@ function picker(root) {
   });
   addEventListener("pointerdown", e => { if (shown && !list.contains(e.target) && !button.contains(e.target)) show(false, null); });
   addEventListener("blur", () => { if (shown) show(false, null); });      // the user went to another view
-  chats.model(value => { now = value; if (!button.isConnected) root.append(button); draw(); });
+  chats.model(value => {
+    if (!now && !value.model) { main.box.value = ""; main.fit(); }      // nobody could write to a model yet. What is there is of another novum, which was at this address before
+    now = value;
+    if (!button.isConnected) root.append(button);
+    draw();
+  });
 }
 
 function welcome() {

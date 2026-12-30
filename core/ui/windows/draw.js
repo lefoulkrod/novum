@@ -4,6 +4,7 @@ import { $, el, icon, placeRescue, stage, state } from "./common.js";
 import { drag, moveBar, startBar, startEdge, startMove } from "./drag.js";
 import { launch, pulse } from "./command-center.js";
 import { choose, chooseBar } from "./menus.js";
+import { settingUp } from "./setup.js";
 import { first, save } from "./sync.js";
 import { LEAST, everywhere, fill, full, homeOf, label, leaves, minimize, openTab, raise, remember, show, shown, size, take, thin, tidy } from "./tree.js";
 import { frameFor, frames, tell } from "./views.js";
@@ -135,7 +136,8 @@ export function move() {                              // puts what is drawn at i
 }
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export function morph() {                                    // draw, and let the browser slide what moved to its new place
-  if (!document.startViewTransition || calm.matches || drag || document.hidden) return draw();
+  // Meanwhile nothing on the page can be clicked, also not the recovery button. So not when there was nothing before, or when nobody sees it
+  if (!document.startViewTransition || calm.matches || drag || document.hidden || !groups.length || settingUp()) return draw();
   let drawn = false;
   document.startViewTransition(() => { drawn = true; draw(); }).ready.catch(() => {});      // it is skipped when the next one starts
   setTimeout(() => drawn || draw(), 300);             // a page that is not being painted would wait for this
