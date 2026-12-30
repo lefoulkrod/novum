@@ -638,7 +638,7 @@ def test_help():
     names = re.findall(r"^/home/agent/(\w+)", before, re.M)
     pages = {n: inside(f"cat /core/help/{n}.md") for n in names}
     examples = {n: re.findall(r"```bash\n(.*?)```", text, re.S) for n, text in pages.items()}
-    check("each thing in the system message has a help page with one example", len(names) == 4 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
+    check("each thing in the system message has a help page with one example", len(names) == 5 and all(len(e) == 1 for e in examples.values()), {n: len(e) for n, e in examples.items()})
     say("help", "true")
     finish("help")
     said = {n: inside("PATH=/home/agent/tools:$PATH\n" + e[0]) for n, e in examples.items()}
