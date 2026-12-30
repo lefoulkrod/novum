@@ -39,12 +39,18 @@ function restyle(now) {
     const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
     tokens = [...look?.sheet?.cssRules || []].filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
     stage.querySelectorAll("iframe").forEach(f => tell(f));
+    drawTab();
     if (state.layout) draw();
   };
   if (!look) return done();
   look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
   document.head.append(look);
 }
+function drawTab() {                                  // the icon in the browser tab. It cannot read the tokens, so they are written in it
+  const logo = $("#i-logo"), color = (part, what) => getComputedStyle(logo.querySelector(part))[what];
+  $("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" style="--color-logo-tile: ${color("rect", "fill")}; --color-logo: ${color("path", "stroke")}">${logo.innerHTML}</svg>`);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawTab);
 let told = null;        // what /api/views said last, all of it
 let complaint = "", complaintTimer;
 function say() {
