@@ -1,9 +1,0 @@
-{
-  "docked": {"row": [
-    {"column": [{"tabs": ["Music/beat"], "size": 3}, {"tabs": ["Music/keys"], "size": 2}], "size": 2.4},
-    {"tabs": ["Music/song"], "size": 1}
-  ]},
-  "windows": [],
-  "closed": ["Chat/history", "Chat/chat"],
-  "header": "thin"
-}
