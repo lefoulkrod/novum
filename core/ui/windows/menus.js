@@ -3,9 +3,9 @@
 import { closeMenu, mac, menu, popup, stage, state } from "./common.js";
 import { drag, float, stopDrag } from "./drag.js";
 import { GAP, close, groups, small } from "./draw.js";
-import { commandCenter, go, launch } from "./command-center.js";
-import { save } from "./sync.js";
-import { collapse, drop, fill, full, grid, homeOf, kids, label, leaves, minimize, openTab, parentOf, part, ready, setPlace, shown, size, thin, tile, was } from "./tree.js";
+import { commandCenter, go, launch, name as askName } from "./command-center.js";
+import { offer, save } from "./sync.js";
+import { add, collapse, drop, enter, fill, full, grid, homeOf, kids, label, leaves, minimize, openTab, parentOf, pin, part, ready, remove, rename, setPlace, shown, size, thin, tile, was } from "./tree.js";
 
 export function choose(x, y, n, name, from) {                // what can be done with a view, or with all the tabs of a group if no view is given: the same as by dragging
   const names = name ? [name] : shown(n), open = name || openTab(n), docked = !state.layout.windows.includes(n);
@@ -27,10 +27,11 @@ export function choose(x, y, n, name, from) {                // what can be done
 }
 // The keys, with Alt and Shift held, or Control and Option on a Mac. They are for the view that the user is in. novum.js passes them on from inside a view.
 // Control and K, or Command and K on a Mac, is the command center.
-export const KEYS = /^(Arrow(Left|Right|Up|Down)|Key[WFT])$/;
+export const KEYS = /^(Arrow(Left|Right|Up|Down)|Key[WFT]|Digit[1-9])$/;
 const chord = e => (mac ? e.ctrlKey && e.altKey : e.altKey && e.shiftKey) && !e.metaKey;
 export function key(code) {
   if (!state.layout || small) return;
+  if (code.startsWith("Digit")) return enter(state.page.spaces[code[5] - 1]);
   if (code === "KeyT") return tile();
   if (full()) {
     if (code === "ArrowUp") return;
@@ -60,6 +61,13 @@ export function chooseBar(e, b) {                            // the line between
     ["swap", b.row ? "Swap left and right" : "Swap top and bottom", () => { const i = all.indexOf(b.a), j = all.indexOf(b.b); [all[i], all[j]] = [all[j], all[i]]; save(true); }],
   ]);
 }
+export function spaceActions(s) {
+  return [
+    ["plus", "New space", () => askName("Name the new space", "", add)],
+    ...state.page.spaces.length < 2 ? [] : [["pin", s.pinned ? `Unpin ${s.name}` : `Pin ${s.name} to the bar on top`, () => pin(s)], ["pen", `Rename ${s.name}`, () => askName(`Rename ${s.name}`, s.name, name => rename(s, name))], ["close", `Remove ${s.name}`, () => offer(`Undo: remove ${s.name}`, remove(s))]],
+  ];
+}
+export function chooseSpace(from, s) { const r = from.getBoundingClientRect(); popup(r.left, r.bottom + 4, spaceActions(s).slice(1), from); }
 export function arrangements() {                             // for the whole page
   const last = [...was.keys()].findLast(name => ready(name) && !homeOf(name));
   return [

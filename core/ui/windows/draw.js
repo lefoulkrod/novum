@@ -3,10 +3,10 @@
 import { $, el, icon, stage, state } from "./common.js";
 import { drag, moveBar, startBar, startEdge, startMove } from "./drag.js";
 import { launch, pulse } from "./command-center.js";
-import { choose, chooseBar } from "./menus.js";
+import { choose, chooseBar, chooseSpace } from "./menus.js";
 import { settingUp } from "./setup.js";
 import { first, save } from "./sync.js";
-import { LEAST, everywhere, fill, full, homeOf, label, leaves, minimize, openTab, raise, remember, show, shown, size, take, thin, tidy } from "./tree.js";
+import { LEAST, enter, everywhere, fill, full, has, homeOf, label, leaves, minimize, openTab, others, raise, remember, show, shown, size, take, thin, tidy, wanted, wants } from "./tree.js";
 import { frameFor, frames, tell } from "./views.js";
 
 export let GAP = 8;            // --gap in the style
@@ -87,7 +87,10 @@ export function draw() {
     return b;
   }));
 
-  const placed = new Set([...everywhere().flatMap(shown), ...groups.flatMap(g => shown(g.n))]);
+  for (const g of groups) wanted.delete(openTab(g.n));
+  drawSpaces();
+  for (const n of others().flatMap(everywhere)) if (openTab(n)) frameFor(openTab(n));       // the other spaces are ready, and what is in them keeps running
+  const placed = new Set([...state.page.spaces.flatMap(everywhere).flatMap(shown), ...groups.flatMap(g => shown(g.n))]);
   for (const [name, f] of frames) if (!placed.has(name)) { f.remove(); f.next?.remove(); frames.delete(name); }
   const open = new Set(groups.map(g => g.frame));
   for (const f of frames.values()) {
@@ -108,6 +111,18 @@ export function draw() {
   }
   order.textContent = rules.join("\n"); before = sizes; lifted = now;
   if (focus) stage.querySelector(`[data-at="${CSS.escape(focus)}"]`)?.focus();
+}
+function drawSpaces() {                               // the bar on top has the names of the pinned ones. The button of the command center has the name of this one, if it is not pinned
+  const all = state.page.spaces, name = all.length > 1 && !state.layout.pinned ? state.layout.name : null, find = $("#find");
+  find.classList.toggle("space", !!name); find.classList.toggle("wants", others().some(s => !s.pinned && wants(s)));      // a dot: another space needs the user
+  $("#find span").textContent = name ?? "Search";
+  $("#spaces").replaceChildren(...all.length < 2 ? [] : all.filter(s => s.pinned).map(s => {
+    const on = s === state.layout, menu = e => { e.preventDefault(); chooseSpace(b, s); };
+    const b = el("button", (on ? "on" : "") + (wants(s) ? " wants" : ""), { onclick: e => { if (on) menu(e); else enter(s); }, oncontextmenu: menu, title: wants(s) ? `${label(wants(s))} needs you` : "" });
+    b.append(el("span", "", { textContent: s.name })); b.firstChild.dataset.label = s.name;
+    if (on) b.ariaCurrent = "true";
+    return b;
+  }));
 }
 function placeBar(b) { put(b.el, b, 2); b.el.ariaValueNow = Math.round(100 * size(b.a) / (size(b.a) + size(b.b))); }
 function placeView(g) {                               // under the tabs of its group, inside the border
@@ -208,5 +223,5 @@ export function close(...names) {
   const { fill } = state.layout, home = names.includes(fill) && homeOf(fill);
   for (const name of names) { if (homeOf(name)) remember(name); take([name]); tidy(); }
   if (names.includes(fill)) { const next = home && openTab(home); if (next) state.layout.fill = next; else delete state.layout.fill; }      // the next tab is the whole page then
-  state.layout.closed.push(...names); save(true);
+  state.page.closed.push(...names.filter(name => !others().some(s => has(s, name)))); save(true);
 }

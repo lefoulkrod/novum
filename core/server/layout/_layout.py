@@ -93,17 +93,26 @@ class Layout:
 
 def _mistake(value: Any) -> str | None:
     """What is wrong with a layout, if anything. Extra keys are fine."""
-    if not isinstance(value, dict) or not ("docked" in value or "windows" in value):
-        return "it has no docked and no windows"
-    windows, closed = value.get("windows", []), value.get("closed", [])
-    if not isinstance(windows, list) or not all(isinstance(w, dict) and "tabs" in w for w in windows):
-        return "windows must be a list, and each window needs tabs"
-    if not _texts(closed):
+    spaces = value.get("spaces") if isinstance(value, dict) else None
+    if not isinstance(spaces, list) or not spaces:
+        return "it needs spaces, a list with at least one"
+    if not _texts(names := [s.get("name") if isinstance(s, dict) else None for s in spaces]) or not all(names) or len(set(names)) < len(names):
+        return "each space needs a name of its own"
+    if not _texts(value.get("closed", [])):
         return "closed must be a list of names"
-    if not isinstance(value.get("fill") or "", str):
-        return "fill must be the name of a view"
     if value.get("header", "whole") not in ("whole", "thin"):
         return 'header must be "whole" or "thin"'
+    return next((f"in the space {s['name']}, {m}" for s in spaces if (m := _mistake_in_space(s))), None)
+
+
+def _mistake_in_space(value: dict[str, Any]) -> str | None:
+    if not ("docked" in value or "windows" in value):
+        return "there is no docked and no windows"
+    windows = value.get("windows", [])
+    if not isinstance(windows, list) or not all(isinstance(w, dict) and "tabs" in w for w in windows):
+        return "windows must be a list, and each window needs tabs"
+    if not isinstance(value.get("fill") or "", str):
+        return "fill must be the name of a view"
     return next((m for m in map(_mistake_in, [*windows, *([value["docked"]] if value.get("docked") else [])]) if m), None)
 
 
