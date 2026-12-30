@@ -33,7 +33,7 @@ cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec rm
 
 ## When the user asks to look for updates
 
-What has no version of your own is always the newest already. For the rest, /core/changes has one file for each change of novum, the oldest first. The first line says what kind it is: added, changed, fixed, removed, or internal, which is nothing that you would notice.
+What has no version of your own is always the newest already. For the rest, /core/changes has one file for each change of novum, the oldest first. The first line says what kind it is: added, changed, fixed or removed.
 
 1. See what is new to you: `cd /core/changes && ls | grep -vxFf /home/agent/changes-seen | xargs -r cat`. Without that file, read all of them.
 2. Some ask something of you, such as to move a file. Do that.

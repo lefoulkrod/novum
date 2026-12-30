@@ -1,0 +1,24 @@
+name: pull request
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: the title is a Conventional Commit, and the agent is told what changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TITLE: ${{ github.event.pull_request.title }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: pipx run commitizen==4.21.2 --name cz_conventional_commits check --message "$TITLE"
+      - run: python3 tests/check.py changes "$TITLE"
