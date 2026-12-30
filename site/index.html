@@ -65,7 +65,7 @@
   <h2>How it works</h2>
   <dl>
     <div><dt>You ask, it builds</dt><dd>The agent writes small programs and puts them on the page as windows. Move them, change them or throw them out.</dd></div>
-    <div><dt>It has its own computer</dt><dd>That's a Linux computer inside yours, where it installs and runs what it needs. It can reach the internet and your home network.</dd></div>
+    <div><dt>It has its own computer</dt><dd>That's a Linux computer inside yours, where it installs and runs what it needs. It can reach the internet, your home network and the programs on your computer that listen to the network. It can't see the files on your computer.</dd></div>
     <div><dt>You can change all of it</dt><dd>The chat and the tools it comes with are a starting point. Keep them, change them or replace them.</dd></div>
     <div><dt>It uses your keys without seeing them</dt><dd>You put a password or key in Secrets. The agent gets a fake one, and the real one goes in when it's sent to the service.</dd></div>
     <div><dt>It repairs itself</dt><dd>When something breaks, even the chat, Novum repairs it. It asks you only what it can't know.</dd></div>
@@ -76,22 +76,23 @@
 <section class="get" id="get">
   <h2>Get Novum</h2>
   <div class="ways">
+    <article id="mac">
+      <h3>Mac</h3>
+      <p>For a Mac with an Apple chip and macOS 14 or newer. So far it's only been tried on macOS 26. Open the file and drag Novum to Applications.</p>
+      <p class="small">160 MB. This is an early version, so expect rough edges. <a href="https://github.com/lefoulkrod/novum/releases/latest">What's in it</a></p>
+      <a class="button" href="https://github.com/lefoulkrod/novum/releases/latest/download/Novum.dmg">Download for Mac</a>
+    </article>
+    <article id="windows">
+      <h3>Windows</h3>
+      <p>There will be an app like the one for Mac.</p>
+      <p class="wait">Not ready yet</p>
+    </article>
     <article class="now" id="docker">
       <h3>With Docker</h3>
       <p>You need Docker and Git. Run this in a terminal, then open <b>localhost:4100</b>.</p>
       <div class="code"><pre><code>git clone https://github.com/lefoulkrod/novum
 cd novum
 ./dev up</code></pre><button type="button" id="copy">Copy</button></div>
-    </article>
-    <article id="mac">
-      <h3>Mac</h3>
-      <p>An app you download and open, with no Docker and no terminal.</p>
-      <p class="wait">Not ready yet</p>
-    </article>
-    <article id="windows">
-      <h3>Windows</h3>
-      <p>An app like the one for Mac. It comes after that one.</p>
-      <p class="wait">Not ready yet</p>
     </article>
   </div>
   <p class="small">You also need an AI model: a key for a service, or your own Ollama. Novum asks for it when it starts.</p>
