@@ -1,5 +1,5 @@
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from chat.chats import Chats, DamagedError
@@ -42,11 +42,12 @@ class Agent:
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
 
-    def say(self, cid: str, text: str, side_of: str | None = None) -> None:
-        """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one."""
+    def say(self, cid: str, text: str, side_of: str | None = None, files: Sequence[str] = (), images: Sequence[str] = ()) -> None:
+        """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one. files is what the user sent with it,
+        and images those pictures that the model is shown."""
         if side_of:
             self._branch(side_of, cid)
-        self._start(cid, {"role": "user", "content": text})
+        self._start(cid, {"role": "user", "content": text, **({"files": [*files]} if files else {}), **({"images": [*images]} if images else {})})
 
     def _branch(self, source: str, cid: str) -> None:
         with self._lock:

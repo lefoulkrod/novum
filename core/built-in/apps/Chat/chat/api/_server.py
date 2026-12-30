@@ -6,6 +6,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from chat.agent import Agent
 from chat.chats import Chats, DamagedError
@@ -31,6 +32,8 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>                              {"messages", "waiting", "running", "error", "stats", "problems"}
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it starts as a copy of that one
+                                                  With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
+    POST /chats/<id>/files/<name>                 a file that the user sends, as it is and not in JSON. Gives its {"path"}, for the message that comes after it
     POST /chats/<id>/stop {}
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
@@ -90,6 +93,8 @@ class _Api(BaseHTTPRequestHandler):
         self.send(data, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
 
     def do_POST(self) -> None:
+        if file := re.fullmatch(r"/chats/([\w-]+)/files/([^/?]+)", self.path):
+            return self._keep_file(file[1], unquote(file[2]))
         if self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "bad request"}, code=400)
         try:
@@ -101,6 +106,15 @@ class _Api(BaseHTTPRequestHandler):
         except (DamagedError, OSError) as e:
             return self.send({"error": str(e)}, code=500)
         self.send({"ok": True})
+
+    def _keep_file(self, cid: str, name: str) -> None:
+        if self.headers.get("Content-Type") != "application/octet-stream":      # another website cannot send that
+            return self.send({"error": "bad request"}, code=400)
+        try:
+            path = self.server.chats.add_file(cid, name, self.rfile, int(self.headers.get("Content-Length") or 0))
+        except OSError as e:
+            return self.send({"error": str(e)}, code=500)
+        self.send({"path": path})
 
     def _asked(self, body: Any) -> Callable[[], None]:
         """What to do. An error says that it makes no sense."""
@@ -127,7 +141,10 @@ class _Api(BaseHTTPRequestHandler):
                 title = " ".join(str(body["title"]).split())
                 return lambda: chats.note(cid, title=title)
         text, source = str(body["text"]), body.get("from")       # the chat that a side chat starts as a copy of
-        return lambda: agent.say(cid, text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)
+        files, images = body.get("files") or [], body.get("images") or []
+        if not all(isinstance(f, str) and chats.has_file(cid, f) for f in [*files, *images]):
+            raise LookupError("no such file")
+        return lambda: agent.say(cid, text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None, files, images)
 
     def address_string(self) -> str:
         return "novum"      # a socket file has no address

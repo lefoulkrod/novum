@@ -632,6 +632,28 @@ def test_names():
     check("its id can be used again", len(finish("named")["messages"]) == 4 and listed()["named"] == '["echo two"]', chat("named"))
 
 
+def test_sent_files():
+    api = f"http://127.0.0.1:{PORT}/apps/Chat/api/chats"
+    def send(cid, name, content, kind="application/octet-stream"):
+        req = urllib.request.Request(f"{api}/{cid}/files/{name}", content, {"Content-Type": kind})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)["path"]
+    folder = "/home/agent/apps/Chat/data/files/sent"
+    one, two, up = send("sent", "my%20notes.txt", b"one"), send("sent", "my%20notes.txt", b"two"), send("sent", "..%2F..%2Fup", b"up")
+    check("files with the same name are both kept", [one, two] == [f"{folder}/my notes.txt", f"{folder}/my notes-2.txt"] and inside(f"cat '{one}' '{two}'") == "onetwo", (one, two))
+    check("a name cannot lead out of the folder", up.startswith(f"{folder}/") and up.count("/") == folder.count("/") + 1, up)
+    picture = send("sent", "p.png", b"\x89PNG\r\n\x1a\nrest")
+    check("only what was sent in this chat goes with a message", web("/apps/Chat/api/chats/sent", {"text": "x", "files": ["/etc/passwd"]})[0] == web("/apps/Chat/api/chats/other", {"text": "x", "files": [one]})[0] == 400)
+    web("/apps/Chat/api/chats/sent", {"text": "", "files": [one, picture], "images": [picture]})
+    data, last = finish("sent"), requests("sent")[-1][-1]
+    check("the agent is told where they are, and sees the pictures", last["role"] == "user" and one in last["content"] and picture in last["content"] and last["images"] == ["iVBORw0KGgpyZXN0"], last)
+    check("what is saved is only what the user sent", data["messages"][0] == {"role": "user", "content": "", "files": [one, picture], "images": [picture]}, data["messages"][0])
+    title = next(c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "sent")
+    check("a chat that begins without words is called after its files", title == "my notes.txt, p.png", title)
+    web("/apps/Chat/api/chats/sent/delete", {})
+    check("they are deleted with the chat", "No such file" in inside(f"ls {folder}"))
+
+
 def test_help():
     """Every page the system message sends the agent to exists, and its example works as it is."""
     before = open("core/help/start-here.md").read()
@@ -986,7 +1008,7 @@ def test_stopping():
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
-    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
+    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],

@@ -1,7 +1,9 @@
+import itertools
 import json
 import re
 import shutil
 import threading
+from io import BufferedIOBase
 from pathlib import Path
 from typing import Any
 
@@ -16,12 +18,14 @@ class DamagedError(Exception):
 class Chats:
     """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
-    programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
+    programs or novum add. "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
+    are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
     {"provider": "...", "model": "..."} for what answers in it, and "title" if the user gave it a name. A side chat is <id>_side_<letters>.jsonl. It
     starts as a copy of the other chat, then a system message with "side": "<id of the other chat>". What is known about the other chat counts for it too."""
 
-    def __init__(self, folder: Path, log: Path, problems: Problems) -> None:
-        self._folder, self._log, self._problems = folder, log, problems
+    def __init__(self, folder: Path, sent: Path, log: Path, problems: Problems) -> None:
+        """sent is the folder for the files that the user sends, and log the file for what each step cost."""
+        self._folder, self._sent, self._log, self._problems = folder, sent, log, problems
         self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
         self._writing = threading.Lock()
         self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
@@ -99,6 +103,35 @@ class Chats:
         """All of it but what its steps cost."""
         for file in (self.file(cid), self._waiting_file(cid), self._about_file(cid)):
             file.unlink(missing_ok=True)
+        shutil.rmtree(self._sent / cid, ignore_errors=True)
+
+    def add_file(self, cid: str, name: str, content: BufferedIOBase, size: int) -> str:
+        """Keep a file that the user sends. Gives its path. Another one with that name stays, and this one gets a number."""
+        name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", name)[-60:].lstrip(".") or "file"
+        folder, start, end = self._sent / cid, Path(name).stem, Path(name).suffix
+        folder.mkdir(parents=True, exist_ok=True)
+        for number in itertools.count(1):
+            file = folder / (name if number == 1 else f"{start}-{number}{end}")
+            try:
+                out = file.open("xb")
+            except FileExistsError:
+                continue
+            break
+        try:
+            with out:
+                while size and (part := content.read(min(size, 1_000_000))):
+                    out.write(part)
+                    size -= len(part)
+            if size:
+                raise OSError(f"{name} was cut off")
+        except OSError:
+            file.unlink()
+            raise
+        return str(file)
+
+    def has_file(self, cid: str, path: str) -> bool:
+        """If it is one that the user sent in this chat."""
+        return Path(path).parent == self._sent / cid and Path(path).is_file()
 
     def _about_file(self, cid: str) -> Path:
         return self._folder / f"{cid}.json"
@@ -117,7 +150,7 @@ class Chats:
         """The name the user gave it, or how it begins."""
         if name := self.about(cid).get("title"):
             return str(name)
-        first = (str(m.get("content")) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
+        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:

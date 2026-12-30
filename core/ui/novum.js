@@ -105,8 +105,9 @@ const novum = (() => {
     },
 
     // The API of the view's own app: what its program called start answers. For another app, use fetch, at /apps/<app>/api/<path>.
-    // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer.
-    api: (path, value) => fetch(api.address(path), value === undefined ? {} : json(value)).then(check).then(r => r.json()),
+    // await novum.api("songs") gets, and await novum.api("songs", { name: "Blue" }) posts. Both give the JSON of the answer. A File or a Blob is posted as it is.
+    api: (path, value) => fetch(api.address(path), value === undefined ? {}
+      : value instanceof Blob ? { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: value } : json(value)).then(check).then(r => r.json()),
     address: path => `/apps/${encodeURIComponent(app)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
