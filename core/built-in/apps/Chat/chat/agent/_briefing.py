@@ -18,7 +18,7 @@ class Briefing:
 
     def full(self, chat: Path) -> str:
         """With the tools and the plugins."""
-        return "\n\n".join(t for t in [self.core(chat), self._tools.describe(), *self._plugins.prompts()] if t)
+        return "\n\n".join(t for t in [self.core(chat), self._tools.describe(without="shell"), *self._plugins.prompts()] if t)
 
     def now(self) -> list[str]:
         """What is wrong at this moment."""

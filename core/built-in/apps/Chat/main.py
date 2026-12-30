@@ -30,7 +30,7 @@ def make_folder(folder: Path) -> None:
 
 
 def main() -> None:
-    tools, providers = Tools(HOME / "tools", CORE / "built-in" / "tools"), Tools(HOME / "providers", CORE / "built-in" / "providers")
+    tools, providers = Tools(HOME / "tools", CORE / "built-in" / "tools", CORE / "tools"), Tools(HOME / "providers", CORE / "built-in" / "providers")
     folders = [DATA / "chats", DATA / "plugins", HOME / "tools", HOME / "providers"]
 
     def make_folders() -> None:

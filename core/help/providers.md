@@ -1,18 +1,8 @@
 # /home/agent/providers: programs that ask a model
 
-A provider is a program that talks to one service, such as Ollama or Anthropic. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. These come with novum, in /core/built-in/providers:
+A provider is an executable program that talks to one service. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. Those that come with novum are in /core/built-in/providers. `openai` is the one to copy for a service with an API like OpenAI's.
 
-| | |
-|---|---|
-| `anthropic` | Claude. A key in /home/agent/keys/anthropic comes before the one in `secrets` |
-| `ollama` | Models of Ollama, on the computer of the user or at https://ollama.com |
-| `openai`, `xai` | GPT and Grok, with the Responses API |
-| `deepseek`, `google`, `groq`, `mistral`, `openrouter` | Each with its own version of the older API of OpenAI, Chat Completions. They are links to `openai`, which looks at the name that it runs under |
-| `other` | Anything else with that older API, such as LM Studio or vLLM |
-
-Each finds its key with `secrets`. Where `ollama` and `other` are is in /home/agent/addresses.json, which the user sets in Model providers.
-
-To add a service, make an executable program in /home/agent/providers. It is in the picker of Chat at once. One with the name of a built-in one runs instead of it. If that fails, the built-in one is used and you are told.
+One in /home/agent/providers is in the picker of Chat at once. If it has the name of a built-in one and fails, the built-in one is used and you are told. Get the key with `secrets`.
 
 ## What it does
 
@@ -21,7 +11,7 @@ To add a service, make an executable program in /home/agent/providers. It is in 
 | `NAME --list` | Prints the names of its models, one on each line |
 | `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true}`: the most tokens the model takes, or 0 if that is not known, and if it can see pictures, or null if that is not known |
 | `NAME MODEL < CONVERSATION` | Prints the next message as it comes, and what it cost |
-| `NAME --setup` | Prints what novum needs to show it to the user in Model providers. See below |
+| `NAME --setup` | Prints what novum needs to show it to the user in Model providers |
 
 If it fails, it says why in its errors and ends with an exit code. The first line is for the user, in plain words and with what they can do, such as "Ollama does not answer. Check that it is running." What the service said comes on the lines after it. Chat shows the first line, and the rest when the user asks for it. Code 3 means that the model refuses these messages, so that asking again does not help.
 
@@ -67,13 +57,11 @@ JSON objects, one on each line, each printed as soon as it is there:
 - Pass over an object that has none of these. There can be more kinds later.
 - An answer without the last line is not finished. If the exit code is not 0, it failed.
 - `time` is when it began. `tokens_in` counts all that the model read, also what the service had remembered.
-- Some services want data back unchanged in the next step, such as signed thinking. A provider keeps that in the message, in `kept` under its own name, such as `"kept": {"anthropic": [...]}`. It is stored with the message and comes back in it. Every provider uses only its own.
+- Some services want data back unchanged in the next step, such as signed thinking. A provider keeps that in the message, in `kept` under its own name, such as `"kept": {"anthropic": [...]}`. It comes back with the message.
 
 ## The setup
 
-With `--setup`, a provider says how the user connects it. Then it is in Model providers too, also when you made it. Without that it works, but is not there.
-
-The user opens Model providers with Ctrl K, or from a view that calls `novum.setup()`. When one is picked there and answers a test message, it is written to /home/agent/model.json, such as `{"provider": "openai", "model": "gpt-6"}`. New chats use that. As long as that file is missing, or names a provider that is not there, the page shows nothing but the setup.
+With `--setup`, a provider says how the user connects it in Model providers. Without that it works, but is not there. A view can open Model providers with `novum.setup()`. What the user picks there is in /home/agent/model.json, and new chats use it.
 
 ```json
 {"name": "OpenAI", "about": "GPT", "ready": false,
@@ -81,5 +69,5 @@ The user opens Model providers with Ctrl K, or from a view that calls `novum.set
 ```
 
 - `name` is what the user sees, and `about` a few words, or nothing. `ready` says if it can be asked now.
-- `key` is for the Secrets window: the name to save the key under, or the one that it has there if it is saved, the only host that it is for, and the header that it goes in. `page` is where the user makes a key. It must be the host that the program calls. The user sees it before they type the key.
+- `key` is for the Secrets window: the name to save the key under, or the one that it has there if it is saved, the only host that it is for, which must be the one that the program calls, and the header that it goes in. `page` is where the user makes a key.
 - If the user has to say where the service is, there is also `address`: `{"now": "...", "example": "http://192.168.1.20:1234/v1", "about": "For LM Studio, vLLM and the like."}`. Then `NAME --connect ADDRESS` checks one and keeps it, or fails with the reason. `NAME --setup ADDRESS` says which key goes with an address before it is kept.

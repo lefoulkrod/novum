@@ -42,7 +42,7 @@ def main() -> None:
     # What goes wrong in the loop itself is not on the list of problems. The box says it
     problems = Problems(NOTHING, RUN / "problems.json", programs, {})
     chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
-    tools, plugins = Tools(None, BUILT_IN / "tools"), Plugins(DATA / "plugins", DATA, programs, {}, problems)
+    tools, plugins = Tools(None, BUILT_IN / "tools", CORE / "tools"), Plugins(DATA / "plugins", DATA, programs, {}, problems)
     model = Model(DATA / "model.json", chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), briefing, plugins, problems, prepare)

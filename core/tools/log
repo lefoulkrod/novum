@@ -1,13 +1,22 @@
 #!/novum/bin/python3
-"""Writes in your log, and says what is wrong. Use: log TEXT, log --problem TEXT, or log --fixed ID
+"""Writes a line in the log, or reports a problem so that you are told. Use it in what you make. See log --help
 
---problem also puts it on the list of what is wrong now, and prints its id. --fixed takes it off. An app has a log of its own."""
+log TEXT             writes a line in the log. An app has a log of its own
+log --problem TEXT   also puts it on the list of what is wrong now, so that you are told, and prints its id
+log --fixed ID       takes it off the list
+
+The same text gives the same id while the problem is open, so leave out what changes each time, such as the time or a count.
+When an app starts again, its problems are cleared. Take one off the list yourself if you repaired it and it is still there.
+The logs are in /run/novum/logs. What you log yourself is in agent.log."""
 import json
 import os
 import sys
 import urllib.error
 import urllib.request
 
+if sys.argv[1:] in (["--help"], ["-h"]):
+    print(__doc__)
+    sys.exit()
 how = sys.argv[1] if sys.argv[1:2] in (["--problem"], ["--fixed"]) else ""
 text = " ".join(sys.argv[2 if how else 1:]).strip()
 if not text or (how == "--fixed" and not text.isdecimal()):
