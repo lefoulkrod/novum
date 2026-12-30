@@ -666,19 +666,45 @@ def test_side():
     before = chat("trunk")["messages"]
     web("/apps/Chat/api/chats/trunk_side_1", {"text": '["echo aside"]', "from": "trunk"})
     side = finish("trunk_side_1")["messages"]
-    check("a side chat starts as a copy of the other chat", side[:4] == before, side)
+    check("a side chat begins with all that the other chat holds", side[:4] == before, side)
     check("a command that still runs there is closed here", side[4]["role"] == "tool" and "runs in the other chat" in side[4]["content"], side[4])
     check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/home/agent/apps/Chat/data/chats/trunk.jsonl" in side[5]["content"], side[5])
     check("and it answers what was asked there", [m["role"] for m in side[6:]] == ["user", "assistant", "tool", "assistant"] and side[8]["content"].startswith("aside") and side[9]["content"] == "done", side[6:])
     web("/apps/Chat/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
     more = finish("trunk_side_1")["messages"]
-    check("the next message does not copy again", len(more) == len(side) + 2 and sum("side" in m for m in more) == 1, more)
+    check("the next message goes on in it", len(more) == len(side) + 2 and sum("side" in m for m in more) == 1, more)
     trunk = finish("trunk")["messages"]
     check("the other chat goes on by itself", trunk[:4] == before and [m["role"] for m in trunk[4:]] == ["tool", "assistant"] and "aside" not in json.dumps(trunk), trunk)
+    own = [json.loads(line) for line in inside("cat /home/agent/apps/Chat/data/chats/trunk_side_1.jsonl").splitlines()]
+    check("its file has only what is its own, and where it goes on from", own[0] == {"from": "trunk", "until": before[3]["time"]} and [m["content"] for m in own[1:]] == [m["content"] for m in more[4:]], own)
+    inside("""cd /home/agent/apps/Chat/data/chats; (echo '{"role": "system", "content": "short"}'; tail -n +5 trunk.jsonl) > /tmp/short; cat /tmp/short > trunk.jsonl""")
+    check("it still knows where that was when the other chat was made shorter", [m["content"] for m in chat("trunk_side_1")["messages"]] == ["short"] + [m["content"] for m in more[4:]], chat("trunk_side_1")["messages"])
     for source in ("nothing", "../trunk", 7):
         web("/apps/Chat/api/chats/alone_side_1", {"text": "hello", "from": source})
     alone = finish("alone_side_1")["messages"]
     check("a chat that is not there is not copied", [m["content"] for m in alone if m["role"] != "assistant"] == ["hello"] * 3, alone)
+
+
+def test_from_side():
+    """What came out of a side chat goes to the chat that it belongs to."""
+    def tell(text):
+        status = web("/apps/Chat/api/chats/asker", {"text": text, "side": "asker_side_1"})[0]
+        found = next((m["from_side"] for m in reversed(finish("asker")["messages"]) if "from_side" in m), {"note": ""})
+        return status, found, [m for m in requests("asker")[-1] if m["role"] == "user"][-1]["content"]
+    say("asker")
+    near = finish("asker")["messages"][-1]["time"]
+    web("/apps/Chat/api/chats/asker_side_1", {"text": '["echo one > /tmp/asker"]', "from": "asker", "about": {"words": "some words", "time": near}})
+    finish("asker_side_1")
+    side = json.loads(web("/apps/Chat/api/chats/asker/sides")[1])
+    check("a chat lists its side chats", [(s["id"], s["words"], s["about"], s["at"], s["talk"]) for s in side] == [("asker_side_1", "some words", near, 2, [{"asked": '["echo one > /tmp/asker"]', "answer": "done"}])], side)
+    check("the agent knows there what it is about", "from your answer to “[]”:\n> some words" in chat("asker_side_1")["messages"][2]["content"], chat("asker_side_1")["messages"])
+    status, found, sent = tell("")
+    check("the other chat is told the words, what was said and done, and where all of it is", status == 200 and all(x in sent for x in ("> some words", 'User: ["echo one > /tmp/asker"]\nYou: done', "- echo one > /tmp/asker", "/chats/asker_side_1.jsonl", "expects a reply")), sent)
+    web("/apps/Chat/api/chats/asker_side_1", {"text": "[]"})
+    finish("asker_side_1")
+    status, found, sent = tell("and this")
+    check("the next time only what is new, before what the user writes with it", found["questions"] == 1 and "echo one" not in found["note"] and "</system-message>\n\nand this" in sent, (found, sent))
+    check("a side chat of another chat is not taken", web("/apps/Chat/api/chats/trunk", {"text": "x", "side": "asker_side_1"})[0] == 400)
 
 
 def test_names():
@@ -719,7 +745,7 @@ def test_sent_files():
     web("/apps/Chat/api/chats/sent", {"text": "", "files": [one, picture], "images": [picture]})
     data, last = finish("sent"), requests("sent")[-1][-1]
     check("the agent is told where they are, and sees the pictures", last["role"] == "user" and one in last["content"] and picture in last["content"] and last["images"] == ["iVBORw0KGgpyZXN0"], last)
-    check("what is saved is only what the user sent", data["messages"][0] == {"role": "user", "content": "", "files": [one, picture], "images": [picture]}, data["messages"][0])
+    check("what is saved is only what the user sent", {**data["messages"][0], "time": 0} == {"role": "user", "content": "", "files": [one, picture], "images": [picture], "time": 0}, data["messages"][0])
     title = next(c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "sent")
     check("a chat that begins without words is called after its files", title == "my notes.txt, p.png", title)
     web("/apps/Chat/api/chats/sent/delete", {})
@@ -1074,7 +1100,7 @@ def test_stopping():
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
-    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
+    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_from_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,), (test_looks,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window, test_failing_install), (test_no_leak,)],
