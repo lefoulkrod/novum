@@ -55,7 +55,7 @@ class Chats:
 
     def read(self, cid: str) -> list[dict[str, Any]]:
         """All that the agent knows in a chat. In a side chat, that begins with the other one."""
-        own, start = self.own(cid), self.start(cid)
+        own, start = self._own(cid), self.start(cid)
         return [*_until(self.read(start["from"]), start["until"]), *own] if start else own
 
     def start(self, cid: str) -> dict[str, Any]:
@@ -63,7 +63,7 @@ class Chats:
         first = next(iter(read_lines(self.file(cid), "from")), {})
         return first if isinstance(first.get("from"), str) and isinstance(first.get("until"), int | float) else {}
 
-    def own(self, cid: str) -> list[dict[str, Any]]:
+    def _own(self, cid: str) -> list[dict[str, Any]]:
         """The messages in the file of a chat."""
         key = f"chats/{cid}"
         try:
@@ -91,7 +91,7 @@ class Chats:
 
     def talk(self, cid: str) -> list[dict[str, Any]]:
         """What the user asked in a side chat, each with its answer: {"asked", "files", "answer", "commands"}. An answer is empty until it is there."""
-        own, talk = self.own(cid), list[dict[str, Any]]()
+        own, talk = self._own(cid), list[dict[str, Any]]()
         for m in own[max((n for n, m in enumerate(own) if "side" in m), default=-1) + 1:]:
             text = str(m.get("content") or "").strip()
             if m["role"] == "user" and (not talk or talk[-1]["answer"]):
@@ -189,7 +189,7 @@ class Chats:
         """The name the user gave it, or how it begins."""
         if name := self.about(cid).get("title"):
             return str(name)
-        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self.own(cid) + self.waiting(cid) if m["role"] == "user")
+        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self._own(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:
