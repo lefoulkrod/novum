@@ -616,7 +616,7 @@ def test_layout():
     check("and the agent is told", "layout.json" in requests("layout")[-1][-1]["content"], requests("layout")[-1][-1])
     check("reset works on a broken file", web("/api/layout/reset", {})[0] == 200 and tabs() == names and not now()["problem"], now())
     check("and turns the style off", now()["style"] is None and web("/style.css")[0] == 404)
-    check("both are kept", "docked" in inside("cat /home/agent/layout.old.json") and "red" in inside("cat /home/agent/style.old.css"))
+    check("both are kept", "spaces" in inside("cat /home/agent/layout.old.json") and "red" in inside("cat /home/agent/style.old.css"))
     inside("echo 'body { color: blue }' > /home/agent/style.css")
     web("/api/layout/reset", {})
     check("a reset can be undone", web("/api/layout/undo", {})[0] == 200 and "blue" in web("/style.css")[1] and web("/api/layout/undo", {})[0] == 409)
