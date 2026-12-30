@@ -10,7 +10,7 @@ import urllib.request
 
 how = sys.argv[1] if sys.argv[1:2] in (["--problem"], ["--fixed"]) else ""
 text = " ".join(sys.argv[2 if how else 1:]).strip()
-if not text or how == "--fixed" and not text.isdecimal():
+if not text or (how == "--fixed" and not text.isdecimal()):
     sys.exit("Use: log TEXT, log --problem TEXT, or log --fixed ID")
 said = {"fixed": int(text)} if how == "--fixed" else {"app": os.environ.get("NOVUM_APP"), "text": text, "problem": how == "--problem"}
 ask = urllib.request.Request("http://127.0.0.1:4100/api/log", json.dumps(said).encode(), {"Content-Type": "application/json"})

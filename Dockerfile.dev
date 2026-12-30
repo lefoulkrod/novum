@@ -1,11 +1,13 @@
 # The tools for working on novum itself. ./dev uses it. The agent never sees it.
 FROM docker:29-cli AS docker
 FROM ghcr.io/astral-sh/uv:0.11-debian-slim AS uv
+FROM ghcr.io/biomejs/biome:2.6 AS biome
 
 FROM golang:1.27-trixie
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 COPY --from=uv /usr/local/bin/uv /usr/local/bin/uv
+COPY --from=biome /usr/local/bin/biome /usr/local/bin/biome
 RUN --mount=type=tmpfs,target=/root/.cache --mount=type=tmpfs,target=/go/pkg GOBIN=/usr/local/bin go install golang.org/x/vuln/cmd/govulncheck@latest
 # What a browser without a screen needs. Playwright can install it too, but takes a lot more, such as fonts for all languages.
 # One library wants the drivers for graphics cards, which are large and never used here.

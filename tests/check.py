@@ -1,4 +1,4 @@
-"""Checks the rules in AGENTS.md: runs ruff, mypy, import-linter and Go's own tools, then looks for what they cannot see.
+"""Checks the rules in AGENTS.md: runs ruff, mypy, import-linter, Biome and Go's own tools, then looks for what they cannot see.
 
   ./dev check
   python3 tests/check.py changes TITLE      only if a pull request with this title says what it changes. GitHub runs that for every one
@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CORE, CHAT = ROOT / "core", ROOT / "core" / "built-in" / "apps" / "Chat"
 PLACES = {"server": CORE / "server", "chat": CHAT / "chat"}        # where packages are. Each place has one file that connects them
 CONNECTS = (CORE / "server" / "main.py", CHAT / "main.py")
-TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
+TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"],
+         "biome": ["lint", "--error-on-warnings", "--reporter=concise", "core", "secrets"]}
 GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
 PAGE_ONLY = r"\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|postMessage|\bparent\b|\bimport\(|/api/"

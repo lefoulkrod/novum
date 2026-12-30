@@ -111,7 +111,7 @@ def plain(status, text, model=""):
         why = f"{name} does not accept the key. Replace it in Model providers." if SERVICE["key"] else f"{name} wants a key, or does not accept the one it got."
     elif status == 403:
         why = f"{name} does not allow this."
-    elif status == 402 or status == 429 and re.search(NO_MONEY, all_said):
+    elif status == 402 or (status == 429 and re.search(NO_MONEY, all_said)):
         why = f"There is no credit left at {name}. Add some on its website."
     elif status == 429:
         why = f"{name} gets too many questions right now. Try again in a minute."
@@ -155,7 +155,7 @@ def for_chat(m):
     """If it is a model that can answer in a chat, and use a tool."""
     can = m.get("capabilities") if NAME == "mistral" else None
     return (not re.search(NO_CHAT, m["id"].lower()) and m.get("active") is not False and not m.get("archived") and not m.get("deprecation")
-            and (not can or can.get("completion_chat") and can.get("function_calling"))
+            and (not can or (can.get("completion_chat") and can.get("function_calling")))
             and (NAME != "openai" or re.match(r"gpt-|o\d", m["id"])) and (NAME != "google" or m["id"].startswith("gemini-"))
             and "text" in (as_list(m.get("output_modalities")) or as_list((m.get("architecture") or {}).get("output_modalities")) or ["text"]))
 
@@ -167,7 +167,7 @@ def models():
 
     def twice(m):
         latest = [a for a in as_list(m.get("aliases")) if a.endswith("-latest")] if NAME == "mistral" else []
-        return latest and m["id"] not in latest or re.sub(r"-\d{4}-\d\d-\d\d$", "", m["id"]) in ids - {m["id"]}
+        return (latest and m["id"] not in latest) or re.sub(r"-\d{4}-\d\d-\d\d$", "", m["id"]) in ids - {m["id"]}
     found = [m for m in found if not twice(m)]
     if NAME == "openrouter" or not all(m.get("created") for m in found) or len({m["created"] for m in found}) == 1:
         return sorted(ids & {m["id"] for m in found}, reverse=NAME == "google")
@@ -243,7 +243,7 @@ def ask(model, messages, tools):
             if pictures and e.code in (400, 404, 415, 422, 500) and re.search(r"image|picture|vision|multimodal|modalit|content", codes):
                 body, pictures = make(model, messages, tools, False), False
                 continue
-            if e.code not in (408, 409, 429) and e.code < 500 and not re.search(AGAIN, codes) or re.search(NO_MONEY, codes) or e.headers.get("x-should-retry") == "false":
+            if (e.code not in (408, 409, 429) and e.code < 500 and not re.search(AGAIN, codes)) or re.search(NO_MONEY, codes) or e.headers.get("x-should-retry") == "false":
                 raise failure from e
             wait = min(int(e.headers["Retry-After"]), 60) if str(e.headers.get("Retry-After")).isdigit() else wait
         except (OSError, http.client.HTTPException) as e:
@@ -305,7 +305,7 @@ def kept(message, model):
         return None
     same = said_responses(own["items"]) if RESPONSES else said_chat(own["message"])
     changed = [k for k in ("content", "tool_calls") if (message.get(k) or None) != (same.get(k) or None)]
-    return None if changed or same.get("thinking") and same["thinking"] != message.get("thinking") else own
+    return None if changed or (same.get("thinking") and same["thinking"] != message.get("thinking")) else own
 
 
 def kept_ids(message, model):
