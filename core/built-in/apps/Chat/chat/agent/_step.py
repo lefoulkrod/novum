@@ -61,7 +61,7 @@ class Step:
         chat, briefing = self._chats.file(cid), self._briefing
         core, full = briefing.core(chat), briefing.full(chat)
         said += briefing.now()
-        history = [_with_files(m) for m in self._chats.read(cid)]
+        history = [_for_model(m) for m in self._chats.read(cid)]
         # What plugins say goes last, so that the model's cache of everything above it still works.
         extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
         try:
@@ -88,10 +88,11 @@ class Step:
         return message
 
 
-def _with_files(message: dict[str, Any]) -> dict[str, Any]:
-    """Tell the model where the files are that the user sent with a message."""
-    files = message.get("files")
-    if not files or not isinstance(files, list):
-        return message
-    note = f"<system-message>\nThe user sent these files with this message:\n{chr(10).join(map(str, files))}\n</system-message>"
-    return {**message, "content": f"{message.get('content') or ''}\n\n{note}".strip()}
+def _for_model(message: dict[str, Any]) -> dict[str, Any]:
+    """With what the user sent besides the text: what came out of a side chat, and where the files are."""
+    files, side, parts = message.get("files"), message.get("from_side"), [str(message.get("content") or "")]
+    if files and isinstance(files, list):
+        parts.append(f"<system-message>\nThe user sent these files with this message:\n{chr(10).join(map(str, files))}\n</system-message>")
+    if isinstance(side, dict) and side.get("note"):
+        parts.insert(0, f"<system-message>\n{side['note']}\n</system-message>")
+    return {**{k: v for k, v in message.items() if k not in ("time", "from_side")}, "content": "\n\n".join(p for p in parts if p)}
