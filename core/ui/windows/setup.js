@@ -9,7 +9,6 @@ import { go, tell } from "./views.js";
 const box = $("#setup");
 let needed = false;     // if there is no model yet
 let turn = 0;           // another number for each screen, so that an answer that comes too late is dropped
-let secrets = null;     // the Secrets window that was opened from here
 
 let leave = null;       // what Escape does
 
@@ -74,12 +73,13 @@ const connect = (p, replace) => (p.address ? address : key)(p, replace);
 
 // ---- its key, or its address ----
 
-// Opens the Secrets window for the key, and shows that it waits. done() is called when the key is there. With replace there is one already, so it is when the window is closed.
+// Opens the Secrets window for the key, and shows that it waits. done() is called when the key is there. With replace there is one already, so it is when a window is closed,
+// which it does itself after it saved. There can be more than one, because a page cannot close the Secrets window.
 function keyWaiter(p, there, place, first, replace, done) {
   let waits = false, needs = p.key;
+  const opened = [];
   const start = () => {
-    secrets?.close();
-    secrets = open(secretsAt({ name: needs.name, host: needs.host, header: needs.header }), "_blank", "width=520,height=560");
+    opened.push(open(secretsAt({ name: needs.name, host: needs.host, header: needs.header }), "_blank", "width=520,height=560"));
     const again = button("Open again", start);
     place.replaceChildren(spin("Waiting for the key"), again);
     again.focus();
@@ -90,7 +90,7 @@ function keyWaiter(p, there, place, first, replace, done) {
       await new Promise(r => setTimeout(r, 1000));
       const now = await ask(`/${encodeURIComponent(p.id)}?` + new URLSearchParams({ address: p.address ? place.dataset.address : "" })).catch(() => null);
       if (!there()) return;
-      if (now?.key.saved && (!replace || !secrets || secrets.closed)) { place.replaceChildren(good("Key saved")); waits = false; return done(now); }
+      if (now?.key.saved && (!replace || opened.some(w => !w || w.closed))) { place.replaceChildren(good("Key saved")); waits = false; return done(now); }
     }
   };
   place.replaceChildren(first(start));
