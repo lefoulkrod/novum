@@ -9,8 +9,10 @@ from io import BufferedIOBase
 from pathlib import Path
 from typing import Any
 
-from chat.files import Mark, Recent, append_line, mark, read_json, read_lines
+from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
+
+from ._recent import Mark, Recent, mark
 
 COSTS = ("tokens_in", "tokens_out", "seconds")
 
