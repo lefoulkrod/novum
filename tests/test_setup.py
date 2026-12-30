@@ -85,7 +85,10 @@ def first_model(page: Page):
     page.get_by_role("button", name="Start").click()
     page.wait_for_function("document.querySelector('#setup').hidden")
     view = next(f for f in page.frames if "/views/chat" in f.url)
-    said = view.evaluate("[document.querySelector('.model').innerText, document.querySelector('textarea').value]")
+    def shown():
+        return view.evaluate("[document.querySelector('.model').innerText, document.querySelector('textarea').value]")
+    until(lambda: shown() == ["gpt-9", ""], 0.5)      # the view was told to look. By itself, it does so each second
+    said = shown()
     check("Chat has that model at once, and an empty box", said == ["gpt-9", ""] and page.evaluate("!sessionStorage.shared"), said)
     check("one that works is picked", picked() == {"provider": "openai", "model": "gpt-9"}, picked())
     web("/apps/Chat/api/chats/after", {"text": "hello"})
