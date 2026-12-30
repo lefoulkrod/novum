@@ -122,7 +122,7 @@ def plain(status, text, model=""):
     elif status >= 500:
         why = f"{name} has a problem right now. Try again later."
     else:
-        why = f"{name} does not accept this."
+        why = f"{name} does not accept this: {' '.join(said.split())[:300]}"
     return FailedError(why, f"{name} returned {status}: {said[:1000]}", REFUSED if status in (400, 413, 422) and "api key" not in all_said else 1)
 
 

@@ -439,7 +439,7 @@ def test_refused():
     check("the problem goes away once repaired", "the last step" not in data["problems"], data["problems"])
     say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-BIG")
     error = finish("refused2")["error"] or ""
-    check("a chat that is itself too big shows the error, in plain words first", error.startswith("Ollama does not take this chat.") and "prompt too long" in error.split("\n", 1)[1], error)
+    check("a chat that is itself too big shows what the service said first", error.startswith("Ollama does not accept this: prompt too long\n"), error)
     inside("sed -i s/TOO-BIG/too-big/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
     web("/apps/Chat/api/chats/refused2/again", {})
     data = finish("refused2")
@@ -814,7 +814,7 @@ def test_models():
     check("which then goes on", finish("none")["messages"][-1]["content"] == "done", chat("none"))
     known = {p["id"]: (p["name"], p["ready"]) for p in json.loads(web("/apps/Chat/api/providers")[1])}
     check("the providers say what they are called and if they are connected", len(known) == 10 and known["ollama"] == ("Ollama", True) and known["xai"] == ("xAI", False), known)
-    check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))       # and not those that cannot chat
+    check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))       # and not those that can use no tools
     check("one that cannot says why", "There is no key" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
     inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
     check("only models that work are listed", models("anthropic")["models"] == ["claude-new", "claude-small"], models("anthropic"))

@@ -12,15 +12,15 @@ def repair(messages):
     return turns[min(len(said), len(turns)) - 1]
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "draw", "capabilities": ["image"]}]}')
+        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "talk", "capabilities": ["completion"]}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
-            out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion"], "embed": ["embedding"]}.get(body["model"], ["completion", "vision"])}
+            out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion", "tools"], "embed": ["embedding"]}.get(body["model"], ["completion", "tools", "vision"])}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
             if "TOO-BIG" in json.dumps(body["messages"]):
-                self.send_response(400); self.end_headers(); self.wfile.write(b"prompt too long"); return
+                self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "prompt too long"}'); return
             todo, ran = [], 0
             for m in body["messages"]:
                 if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
