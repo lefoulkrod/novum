@@ -4,7 +4,7 @@ import { $, closeMenu, el, icon, mac, recoveryItems, secretsAt, state } from "./
 import { drag } from "./drag.js";
 import { groups } from "./draw.js";
 import { arrangements } from "./menus.js";
-import { openSetup, settingUp } from "./setup.js";
+import { openLooks, openSetup, settingUp } from "./setup.js";
 import { resetAll, setScheme, undo, unreset, views } from "./sync.js";
 import { homeOf, join, label, show, shown } from "./tree.js";
 import { frames } from "./views.js";
@@ -35,13 +35,14 @@ function entries() {
   const look = (text, value, is, note) => ({ head: "Look", icon: "scheme", text, act: () => setScheme(value), note: scheme === is ? "Now" : note });
   return [
     ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
+    { head: "Look", icon: "views", text: "Pick a look", act: openLooks, note: "Colors for the page and every view" },      // before the reset, so that who types "look" does not get that
+    look("Light", "light", "light"), look("Dark", "dark", "dark"), look("Automatic: light or dark", null, "light dark", "As your screen is"),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && (mac ? "⌃⌥" : "Alt+Shift+") + keys })),
     { head: "Actions", icon: "sliders", text: "Model providers", act: () => openSetup(), note: "Connect one, or change it" },
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
     ...recoveryItems().map(([icon, text, act, note]) => ({ head: "Actions", icon, text, act, note })),
-    look("Light", "light", "light"), look("Dark", "dark", "dark"), look("Automatic: light or dark", null, "light dark", "As your screen is"),
   ];
 }
 function find() {                                     // what fits the words that are typed

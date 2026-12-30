@@ -16,7 +16,7 @@ sys.path.insert(0, str(CORE))
 
 from server.apps import Apps, Installs, Runner
 from server.files import make_folder
-from server.layout import Layout
+from server.layout import Layout, Looks
 from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
@@ -26,7 +26,7 @@ from server.trust import trust
 from server.watch import Watch
 from server.web import Site, page_server, views_server
 
-APPS, TOOLS, PROVIDERS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "providers", CORE / "built-in", CORE / "ui"
+APPS, TOOLS, PROVIDERS, LOOKS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "providers", HOME / "looks", CORE / "built-in", CORE / "ui"
 USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
@@ -62,7 +62,7 @@ def main() -> None:
         problems.set("secrets", f"programs do not trust the secrets container, so what `secrets` lists does not work. {e}")
     normal = not recovery.on
     if normal:
-        for folder in (APPS, TOOLS, PROVIDERS):
+        for folder in (APPS, TOOLS, PROVIDERS, LOOKS):
             make_agent_folder(folder, problems)
         tools, env = [TOOLS, BUILT_IN / "tools"], {}
         apps = Apps(BUILT_IN / "apps", APPS, tools, lambda name: APPS / name / "data", watch)
@@ -79,9 +79,10 @@ def main() -> None:
     place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
     if not normal:
         (RECOVERY / "layout.json").unlink(missing_ok=True)
-    layout = Layout(place / "layout.json", place / "style.css", UI / "layout.json", apps)
-    site = Site(UI, release(), apps, installs, runner, layout, programs, providers, problems, logs, recovery, watch)
-    for folder in (place, RUN):         # the layout and the style, and the problems
+    looks = Looks(place / "look.json", UI / "novum.css", "slate", UI / "looks", LOOKS if normal else None)
+    layout = Layout(place / "layout.json", place / "style.css", looks.file, UI / "layout.json", apps)
+    site = Site(UI, release(), apps, installs, runner, layout, looks, programs, providers, problems, logs, recovery, watch)
+    for folder in (place, RUN, LOOKS):  # the layout and the style, the problems, and the agent's looks
         watch.add(folder)
 
     def look() -> None:

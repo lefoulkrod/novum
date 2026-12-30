@@ -101,6 +101,10 @@ class Page(BaseHTTPRequestHandler):
             self.send_file(site.folder / "windows", path.removeprefix("/windows/"))
         elif path == "/style.css":
             self.send_file(site.layout.style.parent, site.layout.style.name)
+        elif path == "/look.css" and (look := site.looks.picked()[1]):
+            self.send_file(look.parent, look.name)
+        elif path == "/api/looks":
+            self.send(site.looks.all())
         elif path == "/api/views":
             self.send_now(self.asked("after"))
         elif path == "/api/providers":
@@ -137,7 +141,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|recovery|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|look|problems|log|recovery|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -156,6 +160,9 @@ class Page(BaseHTTPRequestHandler):
                 return self.send({"error": "scheme must be light, dark or null"}, code=400)
             if not self.site.layout.set_scheme(scheme):
                 return self.send({"error": "the style cannot be changed"}, code=409)
+        elif self.path == "/api/look":
+            if not self.site.looks.pick(str(body.get("look"))):
+                return self.send({"error": "there is no such look"}, code=404)
         elif self.path == "/api/recovery":
             return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
         elif provider := re.fullmatch(r"/api/providers/([^/]+)/(connect|test)", unquote(self.path)):

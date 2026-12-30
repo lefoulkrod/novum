@@ -622,6 +622,33 @@ def test_layout():
     check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
 
 
+def test_looks():
+    def now():
+        return json.loads(web("/api/views")[1])["look"]
+    def ids():
+        return [look["id"] for look in json.loads(web("/api/looks")[1])]
+    ours = ["slate", "forest", "indigo", "plum"]
+    looks = json.loads(web("/api/looks")[1])
+    tokens = [set(re.findall(r"(--(?:color|shadow)-[\w-]+):", look["css"])) for look in looks]
+    check("novum comes with looks, and each sets every color", ids() == ours and tokens[0] and all(t == tokens[0] for t in tokens), looks)
+    check("it starts with the first one", now() == {"name": "slate", "picked": False, "version": None} and web("/look.css")[0] == 404, now())
+    check("the user can pick one", web("/api/look", {"look": "forest"})[0] == 200 and now()["name"] == "forest" and "Forest" in web("/look.css")[1])
+    check("but not one that is not there", web("/api/look", {"look": "../../server/main"})[0] == web("/api/look", {})[0] == 404 and now()["name"] == "forest")
+    inside("echo ':root { --color-page: red }' > /home/agent/looks/warm-sand.css; echo '{\"look\": \"warm-sand\"}' > /home/agent/look.json")
+    check("the agent can add one and put it on", "warm-sand" in ids() and now()["name"] == "warm-sand" and "red" in web("/look.css")[1], now())
+    before = now()["version"]
+    inside("echo ':root { --color-page: blue }' > /home/agent/looks/warm-sand.css")
+    check("a change of it is seen", now()["version"] != before)
+    inside("rm /home/agent/looks/warm-sand.css")
+    check("without its file the first one is on, and that is reported", now()["name"] == "slate" and until(lambda: "warm-sand" in problems().get("/home/agent/look.json", "")), problems())
+    inside("echo '[' > /home/agent/look.json")
+    check("one that cannot be read is reported too", now()["name"] == "slate" and until(lambda: "cannot be read" in problems().get("/home/agent/look.json", "")), problems())
+    web("/api/look", {"look": "plum"})
+    check("picking one repairs it", now()["name"] == "plum" and until(lambda: "/home/agent/look.json" not in problems()), problems())
+    check("a reset turns it off, and can be undone", web("/api/layout/reset", {})[0] == 200 and now()["name"] == "slate" and web("/api/layout/undo", {})[0] == 200 and now()["name"] == "plum")
+    web("/api/look", {"look": "slate"})
+
+
 def test_waiting():
     say("wait", ["sleep 7; echo slept", 600])
     until(lambda: chat("wait")["messages"])
@@ -1074,7 +1101,7 @@ def test_stopping():
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_from_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
-                  test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
+                  test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,), (test_looks,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window, test_failing_install), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],

@@ -83,8 +83,16 @@ def first_model(page: Page):
     page.get_by_label("Search models").fill("")
     page.locator(".list button", has_text="gpt-9").click()
     page.get_by_role("button", name="Start").click()
+    at(page, "Pick a look")
+    expect(page.locator(".looks b")).to_have_text(["Slate", "Forest", "Indigo", "Plum"])
+    color = "getComputedStyle(document.body).getPropertyValue('--color-accent')"
+    first = page.evaluate(color)
+    page.locator(".looks label", has_text="Forest").click()
+    page.wait_for_function(f"{color} !== {json.dumps(first)}")
+    page.get_by_role("button", name="Done").click()
     page.wait_for_function("document.querySelector('#setup').hidden")
     view = next(f for f in page.frames if "/views/chat" in f.url)
+    check("the look that was picked is in the page and in the views", view.evaluate(color) == page.evaluate(color) != first, view.evaluate(color))
     def shown():
         return view.evaluate("[document.querySelector('.model').innerText, document.querySelector('textarea').value]")
     until(lambda: shown() == ["gpt-9", ""], 0.5)      # the view was told to look. By itself, it does so each second
