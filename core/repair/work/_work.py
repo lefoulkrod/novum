@@ -12,7 +12,7 @@ from chat.model import Model
 from repair.broken import CHAT, Broken, Look
 
 from ._before import Before
-from ._one import AGAIN, Repair, State, split
+from ._one import AGAIN, HEARD, Repair, State, split
 
 TRIES = 3           # how often it is repaired before the user is asked
 SAME = 3600         # seconds in which something that breaks again is still the same repair
@@ -59,6 +59,7 @@ class Work:
             if not one or not one.chat:
                 return False
             one.tries, one.asked, one.answers, one.hidden, one.state = 0, "" if text == AGAIN else text, [], False, State.WORKING
+            one.before, one.said, one.heard, one.waits = split(self._last_said(one))[0], HEARD, True, False
             self._use_model(one)
             self._agent.say(one.chat, text)
             return True
@@ -66,21 +67,22 @@ class Work:
     def hide(self, what: str) -> None:
         """Until there is a question about it."""
         with self._lock:
-            if one := self._open.get(what):
-                one.hidden = True
+            if one := self._open.get(what) or self._done.get(what):
+                one.hidden, one.waits = True, False
 
     def _step(self, now: float) -> None:
         found = self._look.now()
         for what in found:
             self._since.setdefault(what, now)
             self._gone.pop(what, None)
-        for what in [w for w in self._since if w not in found]:
-            if now - self._gone.setdefault(what, now) > self._settled and not self._works(self._open.get(what)):
-                self._end(what, now)
         for what, one in self._open.items():
             if what in found:
                 one.broken = found[what]
             self._follow(one, what in found, now)
+        for what in [w for w in self._since if w not in found]:
+            doing = self._open.get(what)
+            if now - self._gone.setdefault(what, now) > self._settled and not self._works(doing) and not (doing and doing.waits):
+                self._end(what, now)
         if new := self._next(found, now):
             self._begin(found[new], now)
         self._write(now)
@@ -138,8 +140,8 @@ class Work:
         if one.state is not State.WORKING:
             return
         said, answers = split(self._last_said(one))
-        if said and said != one.said:
-            one.said, one.asked = said, ""
+        if said and said not in (one.said, one.before):
+            one.said, one.asked, one.before = said, "", ""
         if self._works(one):
             one.ended = 0
             return
@@ -148,8 +150,8 @@ class Work:
             one.said = wrong.split("\n")[0]
             return
         one.ended, one.pause = one.ended or now, 0
-        if answers and is_broken:
-            one.state, one.answers, one.hidden = State.ASKING, answers, False
+        if answers:
+            one.state, one.answers, one.hidden, one.waits = State.ASKING, answers, False, not is_broken
         elif is_broken and now - one.ended > self._unsettled:
             one.tries, one.ended = one.tries + 1, 0
             if one.tries >= TRIES:
@@ -168,13 +170,15 @@ class Work:
         self._chats.note(one.chat, provider="", model="")
 
     def _last_said(self, one: Repair) -> str:
-        """Its last text, or else what its last command is for."""
+        """Its last text since somebody told it something, or else what its last command is for."""
         why = ""
         try:
             messages = self._chats.read(one.chat)
         except DamagedError:        # the agent says so as its error
             return ""
         for m in reversed(messages):
+            if m["role"] == "user":
+                break
             if m["role"] == "assistant":
                 if text := str(m.get("content") or "").strip():
                     return text
@@ -185,12 +189,12 @@ class Work:
     def _end(self, what: str, now: float) -> None:
         del self._since[what], self._gone[what]
         if one := self._open.pop(what, None):
-            one.ended, one.said = now, split(self._last_said(one))[0] or one.said       # it can have stopped only just now
+            one.ended, one.said, one.state = now, split(self._last_said(one))[0] or one.said, State.DONE     # it can have stopped only just now
             self._done[what] = one
-            print(f"{what} works again. {one.said}", flush=True)
+            print(f"{what} works again. {' '.join(one.said.split())}", flush=True)
 
     def _write(self, now: float) -> None:
-        shown = sorted((r for r in self._open.values() if r.shows(now, self._quiet)), key=lambda r: (r.broken.what != CHAT, r.state is not State.ASKING, r.since))
+        shown = sorted((r for r in [*self._open.values(), *self._done.values()] if r.shows(now, self._quiet)), key=lambda r: (r.broken.what != CHAT or r.state is State.DONE, r.state is not State.ASKING, r.state is not State.DONE, r.since))
         text = json.dumps({"box": shown[0].box() if shown else None, "working": [r.broken.what for r in self._open.values() if r.state is State.WORKING]})
         if text != self._written or not self._file.exists():
             self._file.parent.mkdir(parents=True, exist_ok=True)
