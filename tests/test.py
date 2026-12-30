@@ -505,7 +505,7 @@ echo secret > /home/agent/apps/secret.json''')
     check("only data files can be saved", all(web(p, "x", port=VIEWS)[0] in (400, 404) for p in (path + "views/main.html", path + "x.json", path + "data/..%2fx.json", path + "..%2fx.json", "/apps/../x.json", "/apps/nope/x.json")) and inside("cat '/home/agent/apps/To do/views/main.html'; ls /home/agent/x.json /home/agent/apps/x.json").count("No such") == 2 and "hello" in inside("cat '/home/agent/apps/To do/views/main.html'"))
     check("files outside a view are not served", all(web(p, port=VIEWS)[0] == 404 for p in (path + "..%2fsecret.json", "/../layout.json", "/apps/../layout.json", "/apps/%2e%2e/layout.json", "/apps/secret.json", "/", "/api/nothing")))
     check("a view can use the chats", web("/apps/Chat/api/chats", port=VIEWS)[0] == 200)
-    check("Chat's views come from there too, and none from the page's port", "chats.follow(" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404 and web("/apps/Chat/../../server/main.py", port=VIEWS)[0] == 404)
+    check("Chat's views come from there too, and none from the page's port", "<title>Chat" in web("/apps/Chat/views/chat.html", port=VIEWS)[1] and web("/apps/Chat/views/chat.html")[0] == 404 and web("/apps/Chat/../../server/main.py", port=VIEWS)[0] == 404)
     check("an error inside a view is reported", web("/api/problems", {"view": "To do/main", "problem": "x is not defined"}, port=VIEWS)[0] == 200 and problems().get("apps/To do/main in the browser") == "x is not defined", problems())
     def was():
         return next(v["changed"] for v in listed()["views"] if v["name"] == "To do/main")
