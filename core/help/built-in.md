@@ -1,11 +1,12 @@
 # What novum comes with: your own version, and updates
 
-Chat and some tools come with novum. They are in /core/built-in, and run from there. You cannot change those, but you can have your own version of any of them. It runs instead, as long as it is there:
+Chat, some tools and the providers of models come with novum. They are in /core/built-in, and run from there. You cannot change those, but you can have your own version of any of them. It runs instead, as long as it is there:
 
 | Built in | Your own version |
 |---|---|
 | /core/built-in/apps/Chat | /home/agent/apps/Chat, once it has a program `start` or a folder `views` |
 | /core/built-in/tools/NAME | /home/agent/tools/NAME, if it is executable |
+| /core/built-in/providers/NAME, which asks a model | /home/agent/providers/NAME, if it is executable |
 
 What Chat saves is in /home/agent/apps/Chat/data, whichever version runs: every chat with its model, and your plugins. That folder is not a part of a version. Never delete it with one.
 

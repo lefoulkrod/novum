@@ -15,7 +15,7 @@ dev = [
 package = false
 
 [tool.ruff]
-extend-include = ["core/tools/*", "core/built-in/tools/*"]
+extend-include = ["core/tools/*", "core/built-in/tools/*", "core/built-in/providers/*"]
 
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F", "I", "N", "B", "SLF", "TID", "PLC2701", "PLW0603"]

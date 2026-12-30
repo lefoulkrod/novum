@@ -579,7 +579,7 @@ function picker(root) {
   find.placeholder = find.ariaLabel = "Find a model"; find.type = "search"; list.append(find, all, hint);
   button.ariaHasPopup = "true";
   const note = text => { const d = markdown(text); d.classList.add("none"); return d; };
-  const nameOf = provider => { const name = provider.replace(/^model-/, ""); return name[0].toUpperCase() + name.slice(1); };
+  const nameOf = provider => provider[0].toUpperCase() + provider.slice(1);
 
   function draw() {
     button.innerHTML = `<span></span>${icon("arrow")}`;

@@ -24,7 +24,6 @@ These come with novum, in /core/built-in/tools. A tool of yours with the same na
 |---|---|
 | `look FILE` | Shows you a picture |
 | `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If you made your own and it stops working, ask the user to start recovery mode, where the built-in one runs |
-| `model-ollama`, `model-anthropic` | Ask a model. The loop that runs you uses them too. See models.md |
 
 These are in /core/tools, and cannot be changed:
 

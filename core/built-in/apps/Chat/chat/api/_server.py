@@ -81,7 +81,7 @@ class _Api(BaseHTTPRequestHandler):
             messages, waiting, error = chats.read(cid), chats.waiting(cid), agent.error(cid)
         except (DamagedError, OSError) as e:
             messages, waiting, error = [], [], str(e)
-        messages = [{k: v for k, v in m.items() if not k.startswith("model-")} for m in messages]      # not what a model tool keeps for itself
+        messages = [{k: v for k, v in m.items() if k != "kept"} for m in messages]      # not what a provider keeps for itself
         self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "stats": chats.stats(cid), "problems": self.server.problems.now()})
 
     def _send_picture(self, cid: str, message: int, number: int) -> None:
