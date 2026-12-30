@@ -103,7 +103,7 @@ def ask(model, messages, tools):
                 stop(e)
         except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
-                sys.exit(f"{AWAY}\n{URL}: {e}")
+                sys.exit(f"{AWAY}\n{URL}: {getattr(e, 'reason', e)}")
         show(again=True)
         time.sleep(5 * 2 ** attempt)
         attempt += 1
@@ -230,6 +230,6 @@ try:
 except urllib.error.HTTPError as e:
     stop(e)
 except (OSError, http.client.HTTPException) as e:
-    sys.exit(f"{AWAY}\n{URL}: {e}")
+    sys.exit(f"{AWAY}\n{URL}: {getattr(e, 'reason', e)}")
 except (ValueError, LookupError, TypeError) as e:
     sys.exit(f"What answers at {URL} is not Ollama.\n{type(e).__name__}: {e}")

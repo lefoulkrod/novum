@@ -5,6 +5,7 @@ import { drag } from "./drag.js";
 import { draw } from "./draw.js";
 import { launch } from "./command-center.js";
 import { KEYS, key } from "./menus.js";
+import { openSetup } from "./setup.js";
 import { save, tokens } from "./sync.js";
 import { homeOf, raise, ready, show } from "./tree.js";
 
@@ -63,6 +64,7 @@ addEventListener("message", e => {
     stage.querySelectorAll("iframe").forEach(tell);
   }
   else if (typeof e.data.show === "string") { state.front = e.data.show; show(e.data.show); }
+  else if (e.data.setup) openSetup();
   else if (e.data.key === "KeyK") launch();
   else if (KEYS.test(e.data.key)) { state.current = f.dataset.name; key(e.data.key); }
   else tell(f);

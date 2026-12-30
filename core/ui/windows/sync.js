@@ -3,6 +3,7 @@
 import { $, el, post, recovery, stage, state } from "./common.js";
 import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
+import { setup } from "./setup.js";
 import { arrive, everywhere, fill, full, homeOf, shown, was } from "./tree.js";
 import { frames, recall, reload, tell } from "./views.js";
 
@@ -104,6 +105,7 @@ export async function refresh(signal) {               // with a signal, it waits
       for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
+    setup(now.setup);
     if (!reload()) mark = now.mark;
   } catch (e) { console.error(e); }
 }

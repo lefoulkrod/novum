@@ -199,7 +199,7 @@ class H(BaseHTTPRequestHandler):
         out = {"error": {"message": text, "type": "invalid_request_error", "param": None, "code": code}}
         self.answer(status, json.dumps([out] if name == "google" else {"object": "error", "message": text, "type": code} if name == "mistral" else out))
     def allowed(self):
-        if self.headers["Authorization"] in ("Bearer key", "Bearer poor") or self.path.startswith("/other/"): return True
+        if self.headers["Authorization"] not in (None, "Bearer bad") or self.path.startswith("/other/"): return True
         self.fail(400 if self.path.startswith("/google/") else 401, "API key not valid. Please pass a valid API key." if self.path.startswith("/google/") else "Incorrect API key provided")
     def do_GET(self):
         if not self.allowed(): return
@@ -224,7 +224,7 @@ class H(BaseHTTPRequestHandler):
         said = body["input"] if new else body["messages"]
         why = "Unknown path" if path != ("v1/responses" if new else "v1/chat/completions") else wrong_items(body) if new else wrong_messages(name, body)
         plain, pictures = body["model"] == "plain", "data:image/png;base64," in json.dumps(said)
-        if self.headers["Authorization"] == "Bearer poor": return self.fail(429, "You exceeded your current quota", "insufficient_quota")
+        if self.headers["Authorization"] == "Bearer poor" or body["model"] == "gpt-8": return self.fail(429, "You exceeded your current quota", "insufficient_quota")
         if plain and "reasoning" in body: return self.fail(400, "Your organization must be verified to generate reasoning summaries.")
         if plain and "include" in body: return self.fail(400, "Encrypted content is not supported with this model.")
         if plain and pictures: return self.fail(400, "This model does not support image input")

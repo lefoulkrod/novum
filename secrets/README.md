@@ -27,5 +27,5 @@ The sign-in is renewed by itself.
 
 - The agent, and every program it runs, can do all that a secret allows. Use ones with few rights.
 - If a service sends a secret back in an answer, the agent sees it.
-- The agent can reach the Secrets window too. It can remove a secret, or add one with any address. So check where a secret goes when you type it.
+- The agent can reach the Secrets window too. It can remove a secret, or add one with any address. It can also open the window with a name and an address filled in, as setup does. So check where a secret goes when you type it: the window says so above the button.
 - An agent that means to break out could show you a false window. Type a secret only in the terminal, or where the address is `localhost:4111`, never in the chat or in a view.

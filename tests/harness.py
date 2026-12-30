@@ -13,13 +13,15 @@ import urllib.request
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "recovery", "button", "stopping", "user", "window")
+GROUPS = ("together", "secrets", "restart", "models", "own", "recovery", "button", "stopping", "user", "window", "setup")
 IMAGE = "novum-test"        # not the one that the user's own novum runs on
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": IMAGE,
-       "OLLAMA_URL": "http://127.0.0.1:9999", "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
-AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998"}}}
+       "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
+# Where the fake services are. The group setup starts without a model, and says itself where Ollama is
+AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
+                                   **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {})}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],

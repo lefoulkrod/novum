@@ -2,6 +2,8 @@
 
 export const { $, el, icon, post, mac, menu, popup, closeMenu, recovery, recoveryItems, placeRescue, asked } = window.index;     // from index.html
 export const stage = $("#stage");
+// Where the Secrets window is, with the look that this page has now. more is what to open it for. See setup.js
+export const secretsAt = (more = {}) => `${location.protocol}//${location.hostname}:${+location.port + 11}/#${getComputedStyle(document.documentElement).colorScheme}&${new URLSearchParams(more)}`;
 // What more than one file changes. Everything else is changed only by the file that declares it, and the others can only read it.
 export const state = {
   layout: null,         // the tree. See tree.js

@@ -1,9 +1,10 @@
 // ---- the command center ----
 
-import { $, closeMenu, el, icon, mac, recoveryItems, state } from "./common.js";
+import { $, closeMenu, el, icon, mac, recoveryItems, secretsAt, state } from "./common.js";
 import { drag } from "./drag.js";
 import { groups } from "./draw.js";
 import { arrangements } from "./menus.js";
+import { openSetup, settingUp } from "./setup.js";
 import { resetAll, setScheme, undo, unreset, views } from "./sync.js";
 import { homeOf, join, label, show, shown } from "./tree.js";
 import { frames } from "./views.js";
@@ -22,10 +23,7 @@ export function go(name, mate) {                      // to a view, opened if it
 }
 // The secrets container serves the Secrets window, 11 ports above this one. It is a window of the browser and never a part of this page, because any view here can take the focus
 // at any time, and with it what the user types.
-function openSecrets() {
-  const scheme = getComputedStyle(document.documentElement).colorScheme;
-  open(`${location.protocol}//${location.hostname}:${+location.port + 11}/#${scheme}`, "_blank", "noopener,width=560,height=760");
-}
+const openSecrets = () => { open(secretsAt(), "_blank", "noopener,width=560,height=760"); };
 $("#secrets").onclick = openSecrets;
 function entries() {
   if (beside) {
@@ -38,6 +36,7 @@ function entries() {
   return [
     ...views.map(v => ({ head: "Views", icon: v.problem ? "alert" : "views", text: v.title, note: where(v), act: v.problem ? null : () => go(v.name) })),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && (mac ? "⌃⌥" : "Alt+Shift+") + keys })),
+    { head: "Actions", icon: "sliders", text: "Model providers", act: () => openSetup(), note: "Connect one, or change it" },
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
@@ -74,7 +73,7 @@ function run(i) {
 }
 export function launch(mate = null) {
   if (commandCenter.open) return commandCenter.close();
-  if (!state.layout || drag) return;
+  if (!state.layout || drag || settingUp()) return;
   beside = mate;
   ask.placeholder = ask.ariaLabel = mate ? "Search views" : "Search views and actions";
   closeMenu(); ask.value = ""; find(); commandCenter.showModal();
