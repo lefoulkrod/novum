@@ -3,6 +3,7 @@
 import { $, closeMenu, el, icon, post, recovery, secretsAt, stage } from "./common.js";
 import { go } from "./command-center.js";
 import { refresh } from "./sync.js";
+import { tell } from "./views.js";
 
 // It covers the page while there is no model to start with, so it is the first thing in a new novum. After that the user opens it to add a provider or change one.
 // Each provider is a program that says itself what it needs. A key never comes here: the user types it in the Secrets window, and this only asks if it is there.
@@ -179,11 +180,12 @@ async function models(p) {
     said.replaceChildren(wrong(r.problem, "The test message failed."));
   };
 }
-function done() {
+async function done() {
   const first = needed;
+  stage.querySelectorAll("iframe").forEach(f => tell(f, { look: true }));     // they know the model before the user sees them
+  await refresh();
   needed = false;
-  close();
-  refresh();
+  if (!box.hidden) close();
   if (first) go("Chat/chat");
 }
 

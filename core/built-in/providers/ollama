@@ -13,6 +13,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -81,6 +82,22 @@ def send(path, body=None, wait=10):
 def call(path, body=None):
     with send(path, body) as r:
         return json.load(r)
+
+
+def names():
+    """The models that can chat. Ollama says what each can do, in the list or, before it did that, one by one. Others only make embeddings or pictures."""
+    def chats(model):
+        can = model.get("capabilities")
+        if can is None:
+            try:
+                can = call("/api/show", {"model": model["name"]}).get("capabilities")
+            except (OSError, ValueError, http.client.HTTPException):
+                can = None
+        return not can or "completion" in can
+
+    found = call("/api/tags")["models"]
+    with ThreadPoolExecutor(8) as pool:
+        return sorted(m["name"] for m, yes in zip(found, pool.map(chats, found), strict=True) if yes)
 
 
 def about(model):
@@ -211,7 +228,7 @@ def add_notes(messages, notes):
 
 def main(args):
     if args == ["--list"]:
-        print("\n".join(sorted(m["name"] for m in call("/api/tags")["models"])))
+        print("\n".join(names()))
     elif args[:1] == ["--setup"] and len(args) < 3:
         print(json.dumps(setup(*args[1:])))
     elif len(args) == 2 and args[0] == "--connect":
