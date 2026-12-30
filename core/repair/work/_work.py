@@ -185,7 +185,7 @@ class Work:
     def _end(self, what: str, now: float) -> None:
         del self._since[what], self._gone[what]
         if one := self._open.pop(what, None):
-            one.ended = now
+            one.ended, one.said = now, split(self._last_said(one))[0] or one.said       # it can have stopped only just now
             self._done[what] = one
             print(f"{what} works again. {one.said}", flush=True)
 

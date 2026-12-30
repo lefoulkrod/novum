@@ -36,7 +36,7 @@ def app(name, script):
 
 
 def test_repair():
-    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"]], "A name was misspelled."]], Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
+    plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"], ["sleep 5", 20, "See if it stays"]], "A name was misspelled."]], Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
          Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
     say("busy", ["touch /tmp/busy; sleep 13", 60])
     app("Weather", WEATHER)
