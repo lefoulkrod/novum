@@ -88,10 +88,10 @@ class Model:
     def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
         said, known = self._run(program, model, given=given), set()
         try:
-            reply = json.loads(said)
+            reply = json.loads(said.split("\n")[-1])       # the lines before it are pieces of the answer, as they came
             message = {**reply["message"], "role": "assistant"}
         except (ValueError, LookupError, TypeError) as e:
-            raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\n{type(e).__name__}: {e}\n{said[:500]}") from e
+            raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\n{type(e).__name__}: {e}\n{said[-500:]}") from e
         for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
             if not call.get("id") or call["id"] in known:
                 call["id"] = f"call_{secrets.token_hex(8)}"

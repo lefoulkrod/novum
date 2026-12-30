@@ -88,8 +88,13 @@ def ask(model, messages, tools):
         except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
                 sys.exit(f"{AWAY}\n{e}")
+        show(again=True)
         time.sleep(5 * 2 ** attempt)
         attempt += 1
+
+
+def show(**piece):
+    print(json.dumps(piece), flush=True)
 
 
 def stop(error):
@@ -106,7 +111,7 @@ def stop(error):
 
 
 def read(stream):
-    """The answer comes in parts, so that a long one is not cut off on the way. Gives its blocks, why it ended, and the tokens used."""
+    """The answer comes in parts, and each is shown at once. Gives its blocks, why it ended, and the tokens used."""
     blocks, given, end, used = [], [], None, {}
     for line in stream:
         if not line.startswith(b"data:"):
@@ -123,6 +128,9 @@ def read(stream):
                 given[part["index"]] += delta["partial_json"]
             else:       # {"type": "text_delta", "text": "..."}, and the same for thinking and signature
                 field = delta["type"].removesuffix("_delta")
+                if field in ("text", "thinking") and delta.get(field):
+                    first = not block.get(field) and any(b.get(field) for b in blocks if b is not block)
+                    show(**{field: "\n\n" * first + delta[field]})      # said, below, puts an empty line between two blocks
                 if field in delta:
                     block[field] = (block.get(field) or "") + delta[field]
         elif part["type"] == "message_delta":

@@ -15,7 +15,7 @@ To add a service, make an executable program in /home/agent/tools whose name sta
 |---|---|
 | `model-x --list` | Prints the names of its models, one on each line |
 | `model-x --about MODEL` | Prints `{"limit": 200000, "sees": true}`: the most tokens the model takes, or 0 if that is not known, and if it can see pictures |
-| `model-x MODEL < CONVERSATION` | Prints the next message, and what it cost |
+| `model-x MODEL < CONVERSATION` | Prints the next message as it comes, and what it cost |
 
 If it fails, it says why in its errors and ends with an exit code. The first line is for the user, in plain words and with what they can do, such as "Ollama does not answer. Check that it is running." What the service said comes on the lines after it. Chat shows the first line, and the rest when the user asks for it. Code 3 means that the model refuses these messages, so that asking again does not help.
 
@@ -45,9 +45,20 @@ It is an object with `messages`, and `tools` if the model may use any. This form
 
 ## The answer
 
+JSON objects, one on each line, each printed as soon as it is there:
+
 ```json
-{"message": {"role": "assistant", "content": "One picture."}, "time": 1767000000.0, "seconds": 2.5, "tokens_in": 100, "tokens_out": 10}
+{"thinking": "A simple"}
+{"thinking": " question."}
+{"text": "One "}
+{"text": "picture."}
+{"message": {"role": "assistant", "content": "One picture.", "thinking": "A simple question."}, "time": 1767000000.0, "seconds": 2.5, "tokens_in": 100, "tokens_out": 10}
 ```
 
+- The last line has the whole message, and only that one counts. The lines before it are pieces of it, so that somebody can read along. A model tool can leave them out.
+- `thinking` and `text` are the next piece of the thinking and of the answer. What the model wants to run is only in the message.
+- `{"again": true}` means that the connection broke and the model tool asks again, so the pieces until there are void.
+- Pass over an object that has none of these. There can be more kinds later.
+- An answer without the last line is not finished. If the exit code is not 0, it failed.
 - `time` is when it began. `tokens_in` counts all that the model read, also what the service had remembered.
 - Some services want data back unchanged in the next step, such as signed thinking. A model tool keeps that in the message under its own name, such as `"model-anthropic": [...]`. It is stored with the message and comes back in it. Every tool uses only its own.
