@@ -602,6 +602,29 @@ def test_side():
     check("a chat that is not there is not copied", [m["content"] for m in alone if m["role"] != "assistant"] == ["hello"] * 3, alone)
 
 
+def test_names():
+    """A chat can be named, and deleted while it works."""
+    def listed():
+        return {c["id"]: c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1])}
+    say("named", "echo one")
+    finish("named")
+    web("/apps/Chat/api/chats/named/title", {"title": " My \n chat "})
+    check("a chat can have a name", listed()["named"] == "My chat" and json.loads(inside("cat /home/agent/apps/Chat/data/chats/named.json")) == {"title": "My chat"}, listed())
+    web("/apps/Chat/api/chats/named/title", {"title": ""})
+    check("without one, it is called after its first words", listed()["named"] == '["echo one"]', listed())
+    check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/title", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
+    web("/apps/Chat/api/chats/named/title", {"title": "again"})
+    web("/apps/Chat/api/chats/named_side_1", {"text": '[["sleep 66", 600]]', "from": "named"})
+    say("named", ["sleep 65; touch /tmp/named", 600], "touch /tmp/named")
+    until(lambda: inside("pgrep -xf 'sleep 66'").strip() and inside("pgrep -f 'sleep 65'").strip())
+    web("/apps/Chat/api/chats/named/delete", {})
+    check("deleting a chat ends what it does", until(lambda: not inside("pgrep -xf 'sleep 6[56]'").strip(), 5), inside("pgrep -af 'sleep 6'"))
+    time.sleep(1)
+    check("and leaves nothing of it or its side chats", not {"named", "named_side_1"} & {*listed()} and "named" not in inside("ls /home/agent/apps/Chat/data/chats; ls /tmp/named 2>/dev/null"), listed())
+    say("named", "echo two")
+    check("its id can be used again", len(finish("named")["messages"]) == 4 and listed()["named"] == '["echo two"]', chat("named"))
+
+
 def test_help():
     """Every page the system message sends the agent to exists, and its example works as it is."""
     before = open("core/help/start-here.md").read()
@@ -937,7 +960,7 @@ def test_stopping():
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
-    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
+    "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],

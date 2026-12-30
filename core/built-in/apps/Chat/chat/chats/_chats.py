@@ -1,4 +1,7 @@
+import json
+import re
 import shutil
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -13,12 +16,14 @@ class DamagedError(Exception):
 class Chats:
     """The files are the truth. No message is kept in memory, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/models.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
-    programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. A side chat is <id>_side_<letters>.jsonl. It
-    starts as a copy of the other chat, then a system message with "side": "<id of the other chat>"."""
+    programs or novum add. "images" is a list of paths. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
+    {"title": "..."}, if the user gave it a name. A side chat is <id>_side_<letters>.jsonl. It starts as a copy of the other chat, then a system
+    message with "side": "<id of the other chat>"."""
 
     def __init__(self, folder: Path, log: Path, problems: Problems) -> None:
         self._folder, self._log, self._problems = folder, log, problems
         self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
+        self._writing = threading.Lock()
         self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
 
     def _steps(self) -> list[dict[str, Any]]:
@@ -79,7 +84,36 @@ class Chats:
             self._problems.set(f"chats/{cid}", None)
         return sorted(times, key=times.__getitem__, reverse=True)
 
+    def sides(self, cid: str) -> list[str]:
+        """The side chats of a chat."""
+        return [c for c in self.ids() if re.fullmatch(rf"{cid}_side_\w+", c)]
+
+    def delete(self, cid: str) -> None:
+        """All of it but what its steps cost."""
+        for file in (self.file(cid), self._waiting_file(cid), self._about_file(cid)):
+            file.unlink(missing_ok=True)
+
+    def _about_file(self, cid: str) -> Path:
+        return self._folder / f"{cid}.json"
+
+    def _about(self, cid: str) -> dict[str, Any]:
+        """What is known about the chat itself. A file that the agent broke says nothing."""
+        try:
+            value = json.loads(self._about_file(cid).read_text())
+        except (OSError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def note(self, cid: str, **values: str) -> None:
+        """Keep something about the chat itself. An empty text takes it out."""
+        with self._writing:
+            now = {k: v for k, v in {**self._about(cid), **values}.items() if v}
+            self._about_file(cid).write_text(json.dumps(now) + "\n")
+
     def title(self, cid: str) -> str:
+        """The name the user gave it, or how it begins."""
+        if name := self._about(cid).get("title"):
+            return str(name)
         first = (str(m.get("content")) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]
 

@@ -63,6 +63,17 @@ class Agent:
         if turn:
             turn.stop = True        # the shell sees it, and ends the command
 
+    def delete(self, cid: str) -> None:
+        """Delete a chat and its side chats, also while they work."""
+        with self._lock:
+            for one in [cid, *self._chats.sides(cid)]:
+                if turn := self._turns.pop(one, None):
+                    with turn.writing:
+                        turn.stop = turn.gone = True
+                if self._errors.pop(one, None):
+                    self._problems.set("the last turn", None)
+                self._chats.delete(one)
+
     def resume(self) -> None:
         """Carry on with chats that a restart cut off. Commands are not run twice."""
         for cid in self._chats.ids():
@@ -102,16 +113,17 @@ class Agent:
             if cid in self._turns:
                 self._turns[cid].hurry |= message is not None and message["role"] == "user"
                 return
-            self._turns[cid] = Turn()
-        threading.Thread(target=self._run, args=(cid,), daemon=True).start()
+            turn = self._turns[cid] = Turn()
+        threading.Thread(target=self._run, args=(cid, turn), daemon=True).start()
 
-    def _run(self, cid: str) -> None:
+    def _run(self, cid: str, turn: Turn) -> None:
         """Keep going until the model answers without using the shell."""
-        turn = self._turns[cid]
         try:
             self._problems.set("the last turn", None)
             while True:
                 with self._lock:
+                    if turn.gone:
+                        return
                     self._chats.take_waiting(cid)
                     turn.hurry = False
                     history = self._chats.read(cid)
@@ -124,6 +136,8 @@ class Agent:
                 self._make_folders()
                 self._step.take(cid, turn)
         except Exception as e:
+            if turn.gone:
+                return
             wrong = f"{type(e).__name__}: {e}"
             if not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")

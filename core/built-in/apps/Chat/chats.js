@@ -29,6 +29,11 @@ const chats = (() => {
     picture: (message, number, chat = open()) =>      // the address of a picture: which message in the chat, and which of its images
       novum.address(`chats/${chat}/pictures/${message}/${number}`),
     stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat
+    rename: async (chat, title) => { await call(`/${chat}/title`, { title }); again(); },       // without a title, it is called after its first words again
+    delete: async chat => {                           // for good, with its side chats
+      await call(`/${chat}/delete`, {});
+      if (open() === chat) novum.share(OPEN, ""); else again();
+    },
     model: use => follow(() => novum.api("model"), use),     // what answers in every chat: {tool, model, tools}. tools are the model tools there are
     models: tool => novum.api("model/" + encodeURIComponent(tool)),       // {models, problem}: the names of its models, or why it cannot list them
     pick: async (tool, model) => { await novum.api("model", { tool, model }); again(); },       // another one answers from the next step

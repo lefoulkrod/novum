@@ -2,6 +2,7 @@ import json
 import mimetypes
 import re
 import socketserver
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,8 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it starts as a copy of that one
     POST /chats/<id>/stop {}
+    POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
+    POST /chats/<id>/delete {}                    also deletes its side chats
     GET  /model                                   {"tool", "model", "tools"}: what answers in every chat, and the tools that can
     GET  /model/<tool>                            {"models", "problem"}: the names of its models, or why it cannot list them
     POST /model {"tool": ..., "model": ...}       picks another one, from the next step"""
@@ -85,34 +88,42 @@ class _Api(BaseHTTPRequestHandler):
         self.send(data, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
 
     def do_POST(self) -> None:
-        chat = re.fullmatch(r"/chats/([\w-]+)(/stop)?", self.path)
-        if not chat and self.path != "/model" or self.headers.get("Content-Type") != "application/json":
+        if self.headers.get("Content-Type") != "application/json":
             return self.send({"error": "bad request"}, code=400)
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-            if not chat:
-                return self._pick(body["tool"], body["model"])
-            text = None if chat[2] else str(body["text"])
+            act = self._asked(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
         except (ValueError, LookupError, TypeError):
             return self.send({"error": "bad request"}, code=400)
         try:
-            if text is None:
-                self.server.agent.stop(chat[1])
-            else:
-                source = body.get("from")       # the chat that a side chat starts as a copy of
-                self.server.agent.say(chat[1], text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)
+            act()
         except (DamagedError, OSError) as e:
             return self.send({"error": str(e)}, code=500)
         self.send({"ok": True})
 
-    def _pick(self, tool: Any, model: Any) -> None:
-        if tool not in self.server.model.tools() or not isinstance(model, str) or not model:
-            return self.send({"error": "no such model"}, code=400)
-        try:
-            self.server.model.pick(tool, model)
-        except OSError as e:
-            return self.send({"error": str(e)}, code=500)
-        self.send({"ok": True})
+    def _asked(self, body: Any) -> Callable[[], None]:
+        """What to do. An error says that it makes no sense."""
+        chats, agent, model = self.server.chats, self.server.agent, self.server.model
+        if self.path == "/model":
+            tool, name = body["tool"], body["model"]
+            if tool not in model.tools() or not isinstance(name, str) or not name:
+                raise ValueError("no such model")
+            return lambda: model.pick(tool, name)
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|title|delete))?", self.path)
+        if not path:
+            raise LookupError(self.path)
+        cid = path[1]
+        match path[2]:
+            case "stop":
+                return lambda: agent.stop(cid)
+            case "delete":
+                return lambda: agent.delete(cid)
+            case "title":
+                title = " ".join(str(body["title"]).split())
+                if cid not in chats.ids():
+                    raise LookupError(cid)
+                return lambda: chats.note(cid, title=title)
+        text, source = str(body["text"]), body.get("from")       # the chat that a side chat starts as a copy of
+        return lambda: agent.say(cid, text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None)
 
     def address_string(self) -> str:
         return "novum"      # a socket file has no address
