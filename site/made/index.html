@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Made with Novum</title>
-<meta name="description" content="A game to play and a song to hear, both made with Novum.">
+<meta name="description" content="A game to download and a song to hear, both made with Novum.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'%3E%3Crect x='4' y='4' width='88' height='88' rx='21' fill='oklch(0.5 0.12 252)'/%3E%3Cpath d='M27 32C32 28 35 31 34.5 38L32 70C34 48 43 31 54 31C66 31 61 48 59.5 58C58.5 67 64 72 73 63' fill='none' stroke='%23fdf6e9' stroke-width='8.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="../style.css">
 <link rel="stylesheet" href="made.css">
@@ -18,7 +18,7 @@
 <main id="top">
 <section class="hero">
   <h1>Made with Novum</h1>
-  <p>A game you can play and a song you can listen to, right here. Both were made for the Novum demo videos.</p>
+  <p>A game to download and a song to listen to. Both were made for the Novum demo videos.</p>
 
   <article class="game" id="pip">
     <div class="stage">
@@ -38,11 +38,10 @@
     <circle cx="5" cy="-42" r="98" fill="#cfe4ff" opacity=".18"/><circle cx="5" cy="-42" r="98" fill="none" stroke="#e8f1ff" stroke-width="6"/><path d="M-62-84q16-34 48-44" fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".8"/>
     <path d="M-52 122q-34-2-42 14h56zM62 122q34-2 42 14h-56z" fill="#4d9a5b"/></g>
 </svg>
-      <button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>Play</button>
-      <p class="touch">This game needs a keyboard. Open this page on a computer to play it.</p>
     </div>
     <div class="about">
-      <div><h2>Pip on the moon</h2><p>Pip is a frog on the moon. Jump over the craters and collect the stars. It has three levels.</p></div>
+      <div><h2>Pip on the moon</h2><p>Pip is a frog on the moon. Jump over the craters and collect the stars. It has three levels, and you play it with a keyboard.</p>
+        <p class="get-it"><span>Download for</span><a class="button" href="https://github.com/lefoulkrod/novum/releases/download/made-with-novum/pip-windows.zip">Windows</a><a class="button" href="https://github.com/lefoulkrod/novum/releases/download/made-with-novum/pip-mac.zip">Mac</a><a class="button" href="https://github.com/lefoulkrod/novum/releases/download/made-with-novum/pip-linux.zip">Linux</a></p></div>
       <div><h3>How it was made</h3><p>First came the tools: a level editor, a window to playtest in and a slider for the jump. They were all built in Novum. The game itself runs on Godot, a free game engine.</p></div>
     </div>
   </article>
@@ -68,19 +67,13 @@
 <footer><span>Novum is open source, under the MIT license.</span><nav><a href="https://github.com/lefoulkrod/novum">Code on GitHub</a><a href="https://github.com/lefoulkrod/novum/issues">Report a problem</a></nav></footer>
 <script>
 {
-  const $ = s => document.querySelector(s), play = $("#play"), audio = Object.assign(new Audio(), { preload: "none", src: "harbour-lights.mp3" }), seek = $("#seek"), player = $(".player"), LENGTH = 43.05;
+  const $ = s => document.querySelector(s), audio = Object.assign(new Audio(), { preload: "none", src: "harbour-lights.mp3" }), seek = $("#seek"), player = $(".player"), LENGTH = 43.05;
   const draw = () => {
     const t = audio.currentTime;
     seek.value = t; seek.setAttribute("aria-valuetext", `${Math.floor(t)} seconds`);
     $("#now").textContent = `0:${String(Math.floor(t)).padStart(2, "0")}`;
     player.style.setProperty("--done", `${t / LENGTH * 100}%`);
     if (!audio.paused) requestAnimationFrame(draw);
-  };
-  play.onclick = () => {        // the game is large, so it only loads when somebody wants to play
-    const game = Object.assign(document.createElement("iframe"), { src: "pip/index.html", title: "Pip on the moon", allow: "autoplay; fullscreen" });
-    game.onload = () => game.focus();
-    audio.pause();
-    $(".stage").replaceChildren(game);
   };
   $("#listen").onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause();
   seek.oninput = () => { audio.currentTime = +seek.value; draw(); };

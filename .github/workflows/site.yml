@@ -1,6 +1,6 @@
 name: website
 
-# puts the folder site on GitHub Pages, as it is, with the game from the release made-with-novum, which is too large for the repo
+# puts the folder site on GitHub Pages, as it is
 on:
   push:
     branches: [main]
@@ -26,9 +26,6 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: gh release download made-with-novum --pattern pip.zip && unzip -q pip.zip -d site/made/pip
-        env:
-          GH_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
