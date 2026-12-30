@@ -20,9 +20,11 @@ class Step:
 
     def take(self, cid: str, turn: Turn) -> None:
         message, cut = self._ask(cid), False
-        self._chats.append(cid, message)
+        self._keep(cid, turn, message)
         for call in message.get("tool_calls") or []:
             args = call["function"].get("arguments") or {}
+            if turn.gone:
+                return
             if turn.stop:
                 text = "[the user pressed stop, this was not run]"
             elif cut:       # it may need the one before it to be done
@@ -31,10 +33,16 @@ class Step:
                 text = "[not run: the only tool is shell, with a command]"
             else:
                 result, cut = self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
-                self._chats.append(cid, {**result, "tool_call_id": call.get("id")})
+                self._keep(cid, turn, {**result, "tool_call_id": call.get("id")})
                 continue
-            self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"), "content": text})
-        self._run_plugins("after", cid)
+            self._keep(cid, turn, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"), "content": text})
+        if not turn.gone:
+            self._run_plugins("after", cid)
+
+    def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
+        with turn.writing:
+            if not turn.gone:
+                self._chats.append(cid, message)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
         return self._plugins.run(name, cid, CHAT_FILE=str(self._chats.file(cid)), TOKENS_USED=str(self._chats.used(cid)),
