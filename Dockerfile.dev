@@ -20,5 +20,18 @@ RUN cd /tools && UV_PYTHON_INSTALL_DIR=/python UV_PROJECT_ENVIRONMENT=/venv uv s
 # The browser, in the version that this Playwright knows
 ENV PLAYWRIGHT_BROWSERS_PATH=/browsers
 RUN /venv/bin/playwright install --only-shell chromium
+# Docker changes the network each time that a container starts, and the browser then drops what it is loading. The kernel tells it over a socket.
+# Without that socket it takes the network as it is, so the tests that run at the same time do not disturb it.
+RUN gcc -shared -fPIC -o /usr/local/lib/steady.so -xc - <<'END'
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <sys/socket.h>
+int socket(int family, int type, int protocol) {
+  if (family == AF_NETLINK) return errno = EACCES, -1;
+  return ((int (*)(int, int, int)) dlsym(RTLD_NEXT, "socket"))(family, type, protocol);
+}
+END
+ENV LD_PRELOAD=/usr/local/lib/steady.so
 RUN mkdir -m 777 /cache
 ENV PATH=/venv/bin:$PATH HOME=/cache GOCACHE=/cache/go GOMODCACHE=/cache/mod PYTHONDONTWRITEBYTECODE=1
