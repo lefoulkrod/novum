@@ -1,7 +1,7 @@
 #!/novum/bin/python3
-"""Asks a model at $OLLAMA_URL for its next message. Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list
+"""Asks a model at $OLLAMA_URL for its next message. Use: ollama MODEL < CONVERSATION, ollama --about MODEL, or ollama --list
 
-/core/help/models.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
+/core/help/providers.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
 import base64
 import http.client
 import json
@@ -169,7 +169,7 @@ def main(args):
         asked = json.load(sys.stdin)
         print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
     else:
-        sys.exit("Use: model-ollama MODEL < CONVERSATION, model-ollama --about MODEL, or model-ollama --list")
+        sys.exit("Use: ollama MODEL < CONVERSATION, ollama --about MODEL, or ollama --list")
 
 
 try:

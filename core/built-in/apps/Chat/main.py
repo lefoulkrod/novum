@@ -32,7 +32,8 @@ def make_folder(folder: Path) -> None:
 def main() -> None:
     own_tools = None if "NOVUM_RECOVERY" in os.environ else HOME / "tools"      # nothing in the agent's home is used then
     tools = Tools(own_tools, CORE / "built-in" / "tools")
-    folders = [DATA / "chats", DATA / "plugins", *([own_tools] if own_tools else [])]
+    own_providers = own_tools and HOME / "providers"
+    folders = [DATA / "chats", DATA / "plugins", *(f for f in (own_tools, own_providers) if f)]
 
     def make_folders() -> None:
         for folder in folders:
@@ -45,7 +46,7 @@ def main() -> None:
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
     chats = Chats(DATA / "chats", DATA / "steps.jsonl", problems)
     plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
-    model = Model(HOME / "model.json", chats, tools, programs, problems)
+    model = Model(HOME / "model.json", chats, Tools(own_providers, CORE / "built-in" / "providers"), programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)

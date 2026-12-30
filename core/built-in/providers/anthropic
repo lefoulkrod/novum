@@ -1,7 +1,7 @@
 #!/novum/bin/python3
-"""Asks a Claude model for its next message. Use: model-anthropic MODEL < CONVERSATION, model-anthropic --about MODEL, or model-anthropic --list
+"""Asks a Claude model for its next message. Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, or anthropic --list
 
-/core/help/models.md says what goes in and what comes out. This file only translates that to Anthropic's Messages API.
+/core/help/providers.md says what goes in and what comes out. This file only translates that to Anthropic's Messages API.
 The key is $ANTHROPIC_API_KEY, or in /home/agent/keys/anthropic, or the fake token that `secrets` lists."""
 import base64
 import http.client
@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-NAME = "model-anthropic"        # the key in a message under which its own data is kept
+NAME = "anthropic"        # the key in a message under which its own data is kept
 URL, KEY = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), Path("/home/agent/keys/anthropic")
 NO_KEY = ("There is no key for Anthropic yet. Add one in the Secrets window, which the button with a key on top of the page opens. "
           "The address is api.anthropic.com, and the header is X-Api-Key. Claude works right after that.")
@@ -151,7 +151,7 @@ def message(blocks, end):
         print("Claude refuses to answer this. Say it in another way, or pick another model", file=sys.stderr)
         sys.exit(REFUSED)
     if end in ("tool_use", "end_turn"):
-        return {"role": "assistant", **said(blocks), NAME: blocks}
+        return {"role": "assistant", **said(blocks), "kept": {NAME: blocks}}
     cut = [b for b in blocks if b["type"] != "tool_use"]        # half a command must not run
     text = said(cut)
     return {"role": "assistant", **text, "content": f"{text['content']}\n\n[cut off here: {end}]".strip()}
@@ -192,7 +192,7 @@ def translated(messages):
 
 def blocks_of(message, turn):
     """The blocks as Claude gave them, with its thinking. If they are of another model, or somebody changed the message since, they are made from what it says."""
-    kept = message.get(NAME)
+    kept = (message.get("kept") or {}).get(NAME)
     if kept and all((message.get(k) or None) == (said(kept).get(k) or None) for k in ("content", "thinking", "tool_calls")):
         return kept
     out = [text_block(message["content"])] if str(message.get("content") or "").strip() else []
@@ -268,7 +268,7 @@ def main(args):
         asked = json.load(sys.stdin)
         print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
     else:
-        sys.exit("Use: model-anthropic MODEL < CONVERSATION, model-anthropic --about MODEL, or model-anthropic --list")
+        sys.exit("Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, or anthropic --list")
 
 
 try:

@@ -9,8 +9,7 @@ from chat.plugins import Tools
 from chat.problems import Problems
 from chat.programs import Programs
 
-TOOLS = "model-"    # how the name of a model tool starts. /core/help/models.md says what it does
-REFUSED = 3         # the exit code that says that the model will not take these messages
+REFUSED = 3     # the exit code of a provider that says that the model will not take these messages. /core/help/providers.md says what it does
 
 
 class RefusedError(Exception):
@@ -22,18 +21,18 @@ class NoAnswerError(Exception):
 
 
 class Model:
-    """What answers: a model of a provider, which is a model tool. Each chat has its own, in what Chats keeps about it. The last one that the user
-    picked is in a file, as {"provider": "model-ollama", "model": "name"}. A new chat starts with that. The agent can change both, and they are
+    """What answers: a model of a provider, which is a program. Each chat has its own, in what Chats keeps about it. The last one that the user
+    picked is in a file, as {"provider": "ollama", "model": "name"}. A new chat starts with that. The agent can change both, and they are
     read before each step."""
 
-    def __init__(self, last: Path, chats: Chats, tools: Tools, programs: Programs, problems: Problems) -> None:
+    def __init__(self, last: Path, chats: Chats, providers: Tools, programs: Programs, problems: Problems) -> None:
         """last is that file."""
-        self._last, self._chats, self._tools, self._programs, self._problems = last, chats, tools, programs, problems
+        self._last, self._chats, self._providers, self._programs, self._problems = last, chats, providers, programs, problems
         self._limits: dict[tuple[str, str], int] = {}
 
     def providers(self) -> list[str]:
         """Every one there is."""
-        return self._tools.names(TOOLS)
+        return self._providers.names()
 
     def now(self, cid: str = "") -> tuple[str, str] | None:
         """The provider and the model that answer in a chat, or in a new one. None if none was picked yet."""
@@ -54,7 +53,7 @@ class Model:
     def models(self, provider: str) -> dict[str, Any]:
         """The names of the models of a provider, or why it cannot say."""
         try:
-            return {"models": self._run(self._tools.find(provider), "--list").split("\n"), "problem": None}
+            return {"models": self._run(self._providers.find(provider), "--list").split("\n"), "problem": None}
         except (NoAnswerError, RefusedError) as e:
             return {"models": [], "problem": str(e)}
 
@@ -63,7 +62,7 @@ class Model:
         now = self.now(cid)
         if now and not self._limits.get(now):
             try:
-                self._limits[now] = int(json.loads(self._run(self._tools.find(now[0]), "--about", now[1])).get("limit") or 0)
+                self._limits[now] = int(json.loads(self._run(self._providers.find(now[0]), "--about", now[1])).get("limit") or 0)
             except (NoAnswerError, ValueError, AttributeError, TypeError, RefusedError):
                 return 0
         return self._limits[now] if now else 0
@@ -76,7 +75,7 @@ class Model:
         provider, model = now
         if provider not in self.providers():
             raise NoAnswerError(f"The program {provider} is not there any more. Pick another model under the box you type in.")
-        given, program, built_in, key = json.dumps({"messages": messages, "tools": tools}), self._tools.find(provider), self._tools.built_in(provider), f"tools/{provider}"
+        given, program, built_in, key = json.dumps({"messages": messages, "tools": tools}), self._providers.find(provider), self._providers.built_in(provider), f"providers/{provider}"
         if program != built_in and built_in.exists():
             try:
                 reply = self._reply(program, model, given)

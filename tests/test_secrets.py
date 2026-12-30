@@ -94,7 +94,7 @@ def test_fake_tokens():
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSk -H 'Authorization: Bearer {fake}' https://api.test:8443/port
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test /core/built-in/tools/model-anthropic --list
+        ANTHROPIC_BASE_URL=https://api.test /core/built-in/providers/anthropic --list
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
         sudo curl -sS -H 'Authorization: Bearer {fake}' https://api.test/sudo

@@ -25,7 +25,7 @@ from server.trust import trust
 from server.watch import Watch
 from server.web import Site, page_server, views_server
 
-APPS, TOOLS, BUILT_IN, UI = HOME / "apps", HOME / "tools", CORE / "built-in", CORE / "ui"
+APPS, TOOLS, PROVIDERS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "providers", CORE / "built-in", CORE / "ui"
 USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
@@ -61,7 +61,7 @@ def main() -> None:
         problems.set("secrets", f"programs do not trust the secrets container, so what `secrets` lists does not work. {e}")
     normal = not recovery.on
     if normal:
-        for folder in (APPS, TOOLS):
+        for folder in (APPS, TOOLS, PROVIDERS):
             make_agent_folder(folder, problems)
         tools, env = [TOOLS, BUILT_IN / "tools"], {}
         apps = Apps(BUILT_IN / "apps", APPS, tools, lambda name: APPS / name / "data", watch)

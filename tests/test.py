@@ -446,7 +446,7 @@ def test_refused():
 
 
 def test_views():
-    check("a new agent has no copy of what novum comes with", "Chat" in blank and not {"look", "model-ollama", "start", "views"} & {*blank}, blank)
+    check("a new agent has no copy of what novum comes with", "Chat" in blank and not {"look", "ollama", "start", "views"} & {*blank}, blank)
     inside('''cd /home/agent/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
 echo secret > /home/agent/apps/secret.json''')
     def listed():
@@ -750,20 +750,20 @@ def test_models():
     inside(f"mv {LAST} /tmp/model.json")
     web("/apps/Chat/api/chats/none", {"text": "hello"})
     check("without a model, the user is told to pick one", (finish("none")["error"] or "").startswith("There is no model yet.") and now() == now("none") == (None, None), chat("none"))
-    check("and picks it in the chat", pick("model-ollama", "fake", "none") == 200 and now() == now("none") == ("model-ollama", "fake"), now())
+    check("and picks it in the chat", pick("ollama", "fake", "none") == 200 and now() == now("none") == ("ollama", "fake"), now())
     web("/apps/Chat/api/chats/none/again", {})
     check("which then goes on", finish("none")["messages"][-1]["content"] == "done", chat("none"))
-    check("a tool lists its models", models("model-ollama") == {"models": ["blind", "fake"], "problem": None}, models("model-ollama"))
-    check("one that cannot says why", "There is no key" in models("model-anthropic")["problem"] and not models("model-anthropic")["models"], models("model-anthropic"))
+    check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))
+    check("one that cannot says why", "There is no key" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
     inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
-    check("only models that work are listed", models("model-anthropic")["models"] == ["claude-new", "claude-small"], models("model-anthropic"))
-    check("a model that is not there cannot be picked", pick("model-none", "x") == 400 and pick("model-ollama", "") == 400 and pick("model-ollama", 5) == 400)
+    check("only models that work are listed", models("anthropic")["models"] == ["claude-new", "claude-small"], models("anthropic"))
+    check("a model that is not there cannot be picked", pick("none", "x") == 400 and pick("ollama", "") == 400 and pick("ollama", 5) == 400)
 
     say("models", "echo from ollama")
     finish("models")
-    check("a pick is saved in the file", pick("model-anthropic", "claude-new") == 200 and json.loads(inside(f"cat {LAST}")) == {"provider": "model-anthropic", "model": "claude-new"}, inside(f"cat {LAST}"))
-    check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("model-ollama", "fake") == now("models_side_1") and now("new") == ("model-anthropic", "claude-new"), (now("models"), now("new")))
-    check("a side question has the model of its chat", pick("model-anthropic", "claude-new", "models_side_1") == 400 and pick("model-anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("model-anthropic", "claude-new"), now("models"))
+    check("a pick is saved in the file", pick("anthropic", "claude-new") == 200 and json.loads(inside(f"cat {LAST}")) == {"provider": "anthropic", "model": "claude-new"}, inside(f"cat {LAST}"))
+    check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("ollama", "fake") == now("models_side_1") and now("new") == ("anthropic", "claude-new"), (now("models"), now("new")))
+    check("a side question has the model of its chat", pick("anthropic", "claude-new", "models_side_1") == 400 and pick("anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("anthropic", "claude-new"), now("models"))
     say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
     data = finish("models")
     sent = [r["body"] for r in claude("models")]
@@ -772,12 +772,12 @@ def test_models():
     check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
     check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
     check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
-    pick("model-ollama", "fake", "models")
+    pick("ollama", "fake", "models")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
-    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "model-anthropic" not in json.dumps(back[1:]) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
+    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "anthropic" not in json.dumps(back[1:]) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
 
-    pick("model-anthropic", "claude-new", "models")
+    pick("anthropic", "claude-new", "models")
     inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
 printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
     say("models", "true")
@@ -789,18 +789,18 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
 
     def printed(tool, model):
         asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": "BREAK"}]}
-        return [json.loads(line) for line in inside(f"ANTHROPIC_API_KEY=key /core/built-in/tools/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
-    for tool, model, pieces in (("model-ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
-                                ("model-anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}])):
+        return [json.loads(line) for line in inside(f"ANTHROPIC_API_KEY=key /core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
+    for tool, model, pieces in (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
+                                ("anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}])):
         *before, last = printed(tool, model)
         said = {k: "".join(p.get(name, "") for p in before[before.index({"again": True}):]) for k, name in (("content", "text"), ("thinking", "thinking"))}
         check(f"{tool} prints pieces of the answer as they come, says when it asks again, and ends with the message", before == pieces and {k: last["message"][k] for k in said} == said, [before, last])
 
-    pick("model-ollama", "blind")
+    pick("ollama", "blind")
     say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; look /tmp/q.png")
     finish("blind")
     check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /tmp/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
-    pick("model-anthropic", "claude-new")
+    pick("anthropic", "claude-new")
 
     for word in ("CUT", "REFUSE", "BREAK"):
         web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
@@ -814,24 +814,24 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     inside("echo bad > /home/agent/keys/anthropic")
     web("/apps/Chat/api/chats/badkey", {"text": "hello"})
     check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or "") or "headers" in (chat("badkey")["error"] or ""), chat("badkey"))
-    check("the picker says so too", "invalid x-api-key" in models("model-anthropic")["problem"], models("model-anthropic"))
+    check("the picker says so too", "invalid x-api-key" in models("anthropic")["problem"], models("anthropic"))
 
-    inside("""cat > /home/agent/tools/model-parrot <<'X'
+    inside("""cat > /home/agent/providers/parrot <<'X'
 #!/bin/sh
 # A model that says one thing
 case $1 in --list) echo polly;; --about) echo '{"limit": 7}';; *) echo "{\\"message\\": {\\"content\\": \\"$1 wants a cracker\\"}}";; esac
 X
-chmod +x /home/agent/tools/model-parrot; echo '{"provider": "model-parrot", "model": "polly"}' > /home/agent/model.json""")
+chmod +x /home/agent/providers/parrot; echo '{"provider": "parrot", "model": "polly"}' > /home/agent/model.json""")
     web("/apps/Chat/api/chats/parrot1", {"text": "hello"})
-    check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("model-parrot")["models"] == ["polly"], chat("parrot1"))
-    inside("printf '#!/bin/sh\\nexit 1\\n' > /home/agent/tools/model-parrot")
+    check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("parrot")["models"] == ["polly"], chat("parrot1"))
+    inside("printf '#!/bin/sh\\nexit 1\\n' > /home/agent/providers/parrot")
     say("parrot1", "true")
     data = finish("parrot1")
-    check("if it fails, no other model answers", (data["error"] or "").startswith("The program model-parrot does not work.") and data["messages"][-1]["role"] == "user", data)
-    inside("rm /home/agent/tools/model-parrot")
+    check("if it fails, no other model answers", (data["error"] or "").startswith("The program parrot does not work.") and data["messages"][-1]["role"] == "user", data)
+    inside("rm /home/agent/providers/parrot")
     say("parrot1", "true")
     data = finish("parrot1")
-    check("nor when it is gone", (data["error"] or "").startswith("The program model-parrot is not there any more."), data)
+    check("nor when it is gone", (data["error"] or "").startswith("The program parrot is not there any more."), data)
     inside(f"mv /tmp/model.json {LAST}; rm -r /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
 
 
@@ -841,26 +841,26 @@ DELETE = "cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name dat
 
 def test_own_programs():
     """The agent can have its own version of what novum comes with, and is not lost when that fails."""
-    inside("""cat > /home/agent/tools/model-ollama <<'X'
+    inside("""cat > /home/agent/providers/ollama <<'X'
 #!/usr/bin/env python3
 # My own model
 import json, sys
 print(json.dumps({"message": {"content": "from my own model"}}))
 X
-chmod +x /home/agent/tools/model-ollama""")
+chmod +x /home/agent/providers/ollama""")
     web("/apps/Chat/api/chats/own", {"text": "hello"})
     check("the agent can change how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
-    inside("echo 'syntax error (' > /home/agent/tools/model-ollama")
+    inside("echo 'syntax error (' > /home/agent/providers/ollama")
     say("own", "true")
     data = finish("own")
-    check("the built-in one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("tools/model-ollama", ""), data)
-    inside("chmod -x /home/agent/tools/model-ollama")
+    check("the built-in one is used if its own fails, and it is told", data["messages"][-1]["content"] == "done" and "it did not work" in data["problems"].get("providers/ollama", ""), data)
+    inside("chmod -x /home/agent/providers/ollama")
     say("own", "echo no")
     data = finish("own")
-    check("one that cannot run does not count, and its problem is gone", data["messages"][-1]["content"] == "done" and "tools/model-ollama" not in json.dumps(data["problems"]), data)
+    check("one that cannot run does not count, and its problem is gone", data["messages"][-1]["content"] == "done" and "providers/ollama" not in json.dumps(data["problems"]), data)
     system = requests("own")[-1][0]["content"]
-    check("each tool is described once", system.count("\n- model-ollama: Asks a model at") == 1 == system.count("\n- look: "), system)
-    inside("rm /home/agent/tools/model-ollama")
+    check("each tool is described once, and a provider is not", "Asks a model at" not in system and system.count("\n- look: ") == 1, system)
+    inside("rm /home/agent/providers/ollama")
 
     def views():
         return {v["name"]: v for v in json.loads(web("/api/views")[1])["views"]}
@@ -942,8 +942,8 @@ def test_recovery():
     last = requests("rescue")[-1][-1]["content"]
     check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "Problem in apps/Mine: it is broken 11", "x" * 1500, "/home/agent/apps", "/home/agent/apps/Chat/data has the conversations", "Repair nothing until the user asks", "recovery off")), last)
     check("the shell works there as the same user, with only the built-in tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and '"done"' in o[0], o)
-    pick("model-ollama", "blind")
-    pick("model-ollama", "fake")
+    pick("ollama", "blind")
+    pick("ollama", "fake")
     after = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
     check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
     check("what the agent's Chat logged is still there", "what Chat said last" in log("Chat"), log("Chat")[-2000:])
@@ -1014,7 +1014,7 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
-        inside("""echo '{"provider": "model-ollama", "model": "fake"}' > /home/agent/model.json""")
+        inside("""echo '{"provider": "ollama", "model": "fake"}' > /home/agent/model.json""")
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
         blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat").split())
         for step in STEPS[GROUP]:

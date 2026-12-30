@@ -7,8 +7,8 @@ MOST = 100          # how many tools are described
 
 
 class Tools:
-    """Programs. The model is told what each one is for, and runs it in the shell. Novum comes with some, and one of the agent's with the same
-    name runs instead."""
+    """Programs in a folder, such as the tools, which the model is told of and runs in the shell, or the providers. Novum comes with some, and one
+    of the agent's with the same name runs instead."""
 
     def __init__(self, own: Path | None, built_in: Path) -> None:
         """The folders with them. own is that of the agent. In recovery mode there is none."""
@@ -23,9 +23,9 @@ class Tools:
         """Where it is if novum comes with it."""
         return self._built_in / name
 
-    def names(self, start: str) -> list[str]:
-        """Those that can run and have a name that starts like this."""
-        return sorted(name for name in self._all() if name.startswith(start) and _runs(self.find(name)))
+    def names(self) -> list[str]:
+        """Those that can run."""
+        return sorted(name for name in self._all() if _runs(self.find(name)))
 
     def _all(self) -> dict[str, Path]:
         return {f.name: f for folder in (self._built_in, self._own) if folder for f in folder.glob("[!.]*")}
