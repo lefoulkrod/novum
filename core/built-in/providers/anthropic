@@ -1,5 +1,5 @@
 #!/novum/bin/python3
-"""Asks a Claude model for its next message. Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, or anthropic --list
+"""Asks a Claude model for its next message. Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, anthropic --list, or anthropic --setup
 
 /core/help/providers.md says what goes in and what comes out. This file only translates that to Anthropic's Messages API.
 The key is $ANTHROPIC_API_KEY, or in /home/agent/keys/anthropic, or the fake token that `secrets` lists."""
@@ -18,14 +18,13 @@ from urllib.parse import urlsplit
 
 NAME = "anthropic"        # the key in a message under which its own data is kept
 URL, KEY = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com"), Path("/home/agent/keys/anthropic")
-NO_KEY = ("There is no key for Anthropic yet. Add one in the Secrets window, which the button with a key on top of the page opens. "
-          "The address is api.anthropic.com, and the header is X-Api-Key. Claude works right after that.")
+NO_KEY = "There is no key for Anthropic yet. Add one in Model providers."
 LONGEST = 64_000                # tokens in one message, with its thinking
 PICTURES, STEP = 20, 10         # with more pictures than this, the oldest are left out, some at a time, because each change of old messages costs thinking and cache
 BIGGEST = 4_500_000             # bytes of a picture
 KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
 AWAY = "Anthropic does not answer. Check the internet connection, or try again in a few minutes."
-WHY = {401: "Anthropic does not accept your key. Replace it in the Secrets window, which the button with a key on top of the page opens.",
+WHY = {401: "Anthropic does not accept your key. Replace it in Model providers.",
        402: "Anthropic wants a payment first. Look at the billing page of your account there.",
        403: "Your Anthropic account may not use this model. Pick another one.",
        404: "Your Anthropic account does not have this model. Pick another one.",
@@ -36,18 +35,25 @@ REFUSED = 3
 
 
 def find_key():
+    """The key, and the name it has in the secrets. None if there is none."""
     own = os.environ.get("ANTHROPIC_API_KEY") or (KEY.read_text().strip() if KEY.is_file() else "")
     if own:
-        return own
+        return own, NAME
     listed = subprocess.run(["/core/tools/secrets", "--json"], capture_output=True, text=True, check=False)
     if listed.returncode:
-        sys.exit(listed.stderr.strip())
-    found = [k["fake"] for k in json.loads(listed.stdout) if urlsplit(URL).netloc in k["hosts"] and k["header"].lower() == "x-api-key"]
-    return found[0] if found else sys.exit(NO_KEY)
+        sys.exit(f"The secrets do not work right now.\n{listed.stderr.strip()}")
+    return next(((k["fake"], k["name"]) for k in json.loads(listed.stdout) if urlsplit(URL).netloc in k["hosts"] and k["header"].lower() == "x-api-key"), None)
+
+
+def setup():
+    """What the setup screen needs to know."""
+    found = find_key()
+    return {"name": "Anthropic", "about": "Claude", "ready": bool(found), "key": {
+        "name": found[1] if found else NAME, "saved": bool(found), "host": urlsplit(URL).netloc, "header": "X-Api-Key", "page": "https://platform.claude.com/settings/keys"}}
 
 
 def send(path, body=None, wait=10):
-    key = find_key()
+    key, _ = find_key() or sys.exit(NO_KEY)
     return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {
         "Content-Type": "application/json", "X-Api-Key": key, "anthropic-version": "2026-10-21",
         "anthropic-beta": "thinking-binding-controls-2026-08-01"}), timeout=wait)      # for block_binding, below
@@ -262,13 +268,15 @@ def picture(path):
 def main(args):
     if args == ["--list"]:
         print("\n".join(models()))
+    elif args == ["--setup"]:
+        print(json.dumps(setup()))
     elif len(args) == 2 and args[0] == "--about":
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
         print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
     else:
-        sys.exit("Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, or anthropic --list")
+        sys.exit("Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, anthropic --list, or anthropic --setup")
 
 
 try:

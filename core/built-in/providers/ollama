@@ -1,22 +1,27 @@
 #!/novum/bin/python3
-"""Asks a model at $OLLAMA_URL for its next message. Use: ollama MODEL < CONVERSATION, ollama --about MODEL, or ollama --list
+"""Asks a model of Ollama for its next message. Use: ollama MODEL < CONVERSATION, ollama --about MODEL, ollama --list, ollama --setup, or ollama --connect ADDRESS
 
-/core/help/providers.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat."""
+/core/help/providers.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat.
+The address is $OLLAMA_URL, or what the user connected. A key is only for an https address, such as https://ollama.com."""
 import base64
 import http.client
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
-URL = os.environ["OLLAMA_URL"]
+NAME, ADDRESSES = "ollama", Path("/home/agent/addresses.json")      # where the services are that the user has the address of
+USUAL = "http://host.docker.internal:11434"     # Ollama on the computer that novum runs on
 PICTURES = 10       # how many of the latest pictures are sent
 REFUSED = 3
 AWAY = "Ollama does not answer. Check that it is running."
-WHY = {401: "Ollama wants you to sign in. Run `ollama signin` on the computer that it runs on.",
+WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model providers, or run `ollama signin` on the computer that it runs on.",
        402: "Your Ollama account may not use this model. Pick another one.",
        403: "Your Ollama account may not use this model. Pick another one.",
        404: "Ollama does not have this model. Get it with `ollama pull`, or pick another one.",
@@ -25,8 +30,52 @@ WHY = {401: "Ollama wants you to sign in. Run `ollama signin` on the computer th
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
 
 
+def addresses():
+    try:
+        found = json.loads(ADDRESSES.read_text())
+        return found if isinstance(found, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+URL = (os.environ.get("OLLAMA_URL") or addresses().get(NAME) or "").rstrip("/")
+
+
+def find_key(url):
+    """The key for an address, and the name it has in the secrets."""
+    if url.startswith("https:"):
+        listed = subprocess.run(["/core/tools/secrets", "--json"], capture_output=True, text=True, check=False)
+        for k in json.loads(listed.stdout or "[]"):
+            if urlsplit(url).netloc in k["hosts"]:
+                return k["fake"], k["name"]
+    return "", NAME
+
+
+def setup(address=""):
+    """What the setup screen needs to know."""
+    key, name = find_key(address or URL)
+    return {"name": "Ollama", "about": "Models on your own computer", "ready": bool(URL), "address": {"now": URL or USUAL, "example": USUAL, "about": f"{USUAL} is Ollama on the computer that Novum runs on."},
+            "key": {"name": name, "saved": bool(key), "host": urlsplit(address or URL).netloc, "header": "Authorization", "page": "https://ollama.com/settings/keys"}}
+
+
+def connect(address):
+    """Saves the address if Ollama answers there."""
+    address = address.strip().rstrip("/")
+    if not re.match(r"https?://[^/\s]+", address):
+        sys.exit("That is not an address. It starts with http:// or https://.")
+    tried = subprocess.run([sys.argv[0], "--list"], env={**os.environ, "OLLAMA_URL": address}, capture_output=True, text=True, check=False)
+    if tried.returncode:
+        why, _, said = tried.stderr.partition("\n")
+        sys.exit(f"{'Nothing answers at this address. Check that Ollama is running, and that it was started with OLLAMA_HOST=0.0.0.0.' if why == AWAY else why}\n{said}")
+    ADDRESSES.write_text(json.dumps({**addresses(), NAME: address}, indent=2) + "\n")
+
+
 def send(path, body=None, wait=10):
-    return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {"Content-Type": "application/json"}), timeout=wait)
+    if not URL:
+        sys.exit("There is no address of Ollama yet. Set it in Model providers.")
+    key, _ = find_key(URL)
+    return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), {
+        "Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})}), timeout=wait)
 
 
 def call(path, body=None):
@@ -163,18 +212,24 @@ def add_notes(messages, notes):
 def main(args):
     if args == ["--list"]:
         print("\n".join(sorted(m["name"] for m in call("/api/tags")["models"])))
+    elif args[:1] == ["--setup"] and len(args) < 3:
+        print(json.dumps(setup(*args[1:])))
+    elif len(args) == 2 and args[0] == "--connect":
+        connect(args[1])
     elif len(args) == 2 and args[0] == "--about":
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
         print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
     else:
-        sys.exit("Use: ollama MODEL < CONVERSATION, ollama --about MODEL, or ollama --list")
+        sys.exit("Use: ollama MODEL < CONVERSATION, ollama --about MODEL, ollama --list, ollama --setup, or ollama --connect ADDRESS")
 
 
 try:
     main(sys.argv[1:])
 except urllib.error.HTTPError as e:
     stop(e)
-except OSError as e:
+except (OSError, http.client.HTTPException) as e:
     sys.exit(f"{AWAY}\n{URL}: {e}")
+except (ValueError, LookupError, TypeError) as e:
+    sys.exit(f"What answers at {URL} is not Ollama.\n{type(e).__name__}: {e}")

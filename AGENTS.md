@@ -6,7 +6,7 @@ Run `./dev check` after every change. `./dev test` runs it too. Both need only D
 
 Test at public API boundaries: HTTP, commands, files, or what a package exports. Do not write classic unit tests that mock the internals of things. If something outside has to be replaced, such as a model service, run a fake one.
 
-`tests/test.py` runs all tests and has those of the core. `tests/harness.py` starts novum and talks to it, `tests/fakes.py` has the fake services, and `tests/test_secrets.py` tests Secrets, also its window in a real browser. When you change Secrets, `./dev test secrets window` is enough until you are done. Call every real secret in a test `real-…`, so that `test_no_leak` finds it where it must not be.
+`tests/test.py` runs all tests and has those of the core. `tests/harness.py` starts novum and talks to it, `tests/fakes.py` has the fake services, `tests/test_providers.py` tests the providers, and `tests/test_secrets.py` tests Secrets, also its window in a real browser. When you change Secrets, `./dev test secrets window` is enough until you are done. Call every real secret in a test `real-…`, so that `test_no_leak` finds it where it must not be.
 
 ## Changes
 

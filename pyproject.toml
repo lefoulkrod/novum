@@ -41,7 +41,7 @@ mypy_path = "core:core/built-in/apps/Chat:tests"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]         # the tests are checked too, but need no types of their own
-module = ["check", "fakes", "harness", "test", "test_secrets"]
+module = ["check", "fakes", "harness", "test", "test_providers", "test_secrets"]
 disallow_untyped_defs = false
 disallow_untyped_calls = false
 disallow_incomplete_defs = false
