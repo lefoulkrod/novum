@@ -30,10 +30,30 @@ const chats = (() => {
   const api = {
     list: use => follow(async () =>                   // calls use([{id, title, running, open, side}, ...]) now, and at each change
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
-    follow: (use, other) => follow(async () => {      // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
-      const id = other ? other() : open();            // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
-      return id ? { id, ...await call("/" + id) } : id === "" ? none : undefined;
-    }, use),
+    follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
+      let chat = none, draft = null, seen = false, turn = 0;        // While the agent writes a message, there is a draft too: {thinking, text}, so far
+      const show = () => use(chat.running && draft?.at === chat.messages.length ? { ...chat, draft } : chat);
+      const listen = async id => {                    // asks what is new, and gets the answer when there is something
+        const mine = ++turn, on = () => mine === turn && seen && chat.id === id && chat.running;
+        for (let mark = 0; on();) {
+          const now = await call(`/${id}/draft?after=${mark}`).catch(() => null);
+          if (!on()) break;
+          if (now?.running && now.mark === mark) continue;
+          if (now?.draft) draft = now.draft;
+          if (now?.running && draft?.at === chat.messages.length && now.draft) show(); else await look();
+          if (now?.running) mark = now.mark; else if (on()) await new Promise(use => setTimeout(use, 1000));
+        }
+        if (mine === turn) turn++, listening = "";
+      };
+      let listening = "";                             // the chat that is listened to
+      const start = () => { if (seen && chat.running && listening !== chat.id) listen(listening = chat.id); };
+      const look = follow(async () => {
+        const id = other ? other() : open();          // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
+        return id ? { id, ...await call("/" + id) } : id === "" ? none : undefined;
+      }, now => { if (now.id !== chat.id) draft = null; chat = now; show(); start(); });
+      novum.seen(yes => { seen = yes; start(); });    // a browser has only a few requests at a time, so a view that nobody sees does not hold one
+      return look;
+    },
     send: async (text, chat = open(), files = []) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects
       const id = chat && chat !== "new" ? chat
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);

@@ -2,7 +2,10 @@ import contextlib
 import os
 import signal
 import subprocess
-from collections.abc import Mapping, Sequence
+import tempfile
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import IO
 
@@ -28,6 +31,24 @@ class Programs:
     def run(self, command: Sequence[str | Path], given: str, **env: str) -> subprocess.CompletedProcess[bytes]:
         """Run a program to its end, and keep what it prints. given is its input."""
         return subprocess.run(command, input=given.encode(errors="replace"), capture_output=True, env={**self._env, **env}, check=False)
+
+    def follow(self, command: Sequence[str | Path], given: str, each: Callable[[str], None], stopped: Callable[[], bool]) -> tuple[int, str]:
+        """Run a program, and call each with every line it prints, as it comes. It is killed when stopped() is true. Gives its exit code and its errors."""
+        with tempfile.TemporaryFile() as asked, tempfile.TemporaryFile() as wrong:
+            asked.write(given.encode(errors="replace"))
+            asked.seek(0)
+            with subprocess.Popen(command, stdin=asked, stdout=subprocess.PIPE, stderr=wrong, start_new_session=True, env=self._env) as proc:
+                def look() -> None:
+                    while proc.poll() is None and not stopped():
+                        time.sleep(0.05)
+                    if stopped():
+                        self.kill(proc)
+
+                threading.Thread(target=look, daemon=True).start()
+                for line in proc.stdout or []:
+                    each(line.decode(errors="replace"))
+            wrong.seek(0)
+            return proc.returncode, wrong.read().decode(errors="replace")
 
     def kill(self, proc: subprocess.Popen[bytes]) -> None:
         """The second time as root, for what it started with sudo."""

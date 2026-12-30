@@ -445,6 +445,44 @@ def test_refused():
     check("and not when all is answered", len(finish("refused2")["messages"]) == len(data["messages"]))
 
 
+def test_read_along():
+    inside(r"""mkdir -p /home/agent/providers; cat > /home/agent/providers/slowly << 'EOF'
+#!/bin/sh
+[ "$1" = --list ] && echo one && exit
+[ "$1" = --about ] && echo '{"limit": 1000}' && exit
+[ "$1" = plain ] && echo '{"message": {"role": "assistant", "content": "all at once"}}' && exit
+cat > /dev/null
+echo '{"text": "void"}'; echo '{"again": true}'; echo '{"thinking": "h"}'; echo '{"thinking": "m"}'; echo '{"news": 1}'; echo '{"text": "One "}'; echo '{"text": "two"}'
+if [ "$1" = sleeps ]; then sleep 1919; fi
+until [ -e /tmp/go-on ]; do sleep 0.1; done
+echo '{"message": {"role": "assistant", "content": "One two three", "thinking": "hm"}, "tokens_in": 5, "tokens_out": 3}'
+EOF
+chmod +x /home/agent/providers/slowly""")
+    def news(cid, after=0):
+        return json.loads(web(f"/apps/Chat/api/chats/{cid}/draft?after={after}")[1])
+    def ask_slowly(cid, model):
+        inside(f"""echo '{{"provider": "slowly", "model": "{model}"}}' > /home/agent/apps/Chat/data/chats/{cid}.json""")
+        web(f"/apps/Chat/api/chats/{cid}", {"text": "count"})
+    whole = {"at": 1, "thinking": "hm", "text": "One two"}
+    ask_slowly("along", "one")
+    check("an answer can be read while it is written", until(lambda: news("along")["draft"] == whole), news("along"))
+    check("and is not in the chat yet", [m["role"] for m in chat("along")["messages"]] == ["user"], chat("along"))
+    mark, began = news("along")["mark"], time.time()
+    threading.Timer(1, inside, ["touch /tmp/go-on"]).start()
+    said = news("along", mark)
+    check("who waits is told when there is more", said["mark"] != mark and 0.5 < time.time() - began < 9, (said, time.time() - began))
+    data = finish("along")
+    check("the last line of the provider is the message", (data["messages"][-1]["content"], data["messages"][-1]["thinking"], len(data["messages"])) == ("One two three", "hm", 2) and news("along") == {"running": False, "mark": 0, "draft": None}, data)
+    ask_slowly("halfway", "sleeps")
+    until(lambda: news("halfway")["draft"] == whole)
+    web("/apps/Chat/api/chats/halfway/stop", {})
+    check("stop ends it in the middle", until(lambda: not chat("halfway")["running"], 5) and not inside("pgrep -xf 'sleep 1919'").strip())
+    data = chat("halfway")
+    check("and what was written stays", [(m["content"], m.get("thinking")) for m in data["messages"][1:]] == [("One two\n\n[stopped by the user]", "hm")] and not data["error"], data)
+    ask_slowly("at-once", "plain")
+    check("a provider can give it all at once", finish("at-once")["messages"][-1]["content"] == "all at once", chat("at-once"))
+
+
 def test_views():
     check("a new agent has no copy of what novum comes with", "Chat" in blank and not {"look", "ollama", "start", "views"} & {*blank}, blank)
     inside('''cd /home/agent/apps; mkdir -p "To do/views" "To do/data" empty two/views; echo "<title>First &amp; best</title>" > two/views/a.html; echo b > two/views/b.html; echo '<p>hello' > "To do/views/main.html"; echo '{"a": 1}' > "To do/data/items.json"
@@ -1009,7 +1047,7 @@ def test_stopping():
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_names, test_sent_files, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
-                  test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
+                  test_programs, test_shell, test_look, test_views, test_refused, test_read_along, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
     "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
