@@ -10,10 +10,11 @@ import time
 import urllib.error
 import urllib.request
 
+import playwright.sync_api
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "recovery", "button", "stopping", "user", "window", "setup")
+GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "broken", "stopping", "user", "window", "setup")
 IMAGE = "novum-test"        # not the one that the user's own novum runs on
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
@@ -21,7 +22,8 @@ ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS":
        "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
 # Where the fake services are. The group setup starts without a model, and says itself where Ollama is
 AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
-                                   **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {})}}}
+                                   **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {}),
+                                   **({"NOVUM_QUIET": "15"} if GROUP == "broken" else {"NOVUM_QUIET": "30"} if GROUP == "repair" else {})}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
@@ -68,6 +70,17 @@ def inside(script):
     said = json.loads(runner.stdout.readline())
     runners.put(runner)
     return said
+
+
+def go(page, url):
+    """The other groups start and stop containers meanwhile. The browser takes that for another network, and gives up what it is loading."""
+    for _ in range(10):
+        try:
+            return page.goto(url)
+        except playwright.sync_api.Error as e:
+            if "ERR_NETWORK_CHANGED" not in str(e):
+                raise
+    return page.goto(url)
 
 
 def web(path, body=None, kind="application/json", port=PORT):

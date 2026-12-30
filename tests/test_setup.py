@@ -1,8 +1,7 @@
 """Tests the setup screen in a real browser, in a novum that has no model yet."""
 import json
-import re
 
-from harness import PORT, VIEWS, chat, check, finish, inside, until, web
+from harness import PORT, VIEWS, chat, check, finish, go, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
 
 NAMES = ["Anthropic", "DeepSeek", "Google", "Groq", "Mistral", "Ollama", "OpenAI", "OpenRouter", "xAI", "Other"]
@@ -17,7 +16,7 @@ def test_setup():
         browser = p.chromium.launch()
         try:
             expect.set_options(timeout=15000)
-            for part in (first_model, in_chat, a_part_fails, another_one, an_address, in_recovery):
+            for part in (first_model, in_chat, a_part_fails, another_one, an_address):
                 page = browser.new_context().new_page()
                 page.set_default_timeout(15000)
                 wrong: list[str] = []
@@ -53,17 +52,16 @@ def add_key(page: Page, button, secret, shown):
 
 
 def first_model(page: Page):
-    page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
+    go(page, f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
     page.evaluate("sessionStorage.draft = 'left over'")         # the browser keeps what another novum had at this address
-    page.goto(f"http://localhost:{PORT}/novum.css")
+    go(page, f"http://localhost:{PORT}/novum.css")
     page.evaluate("""sessionStorage.shared = '{"Chat/open": "gone"}'""")
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     at(page, "Welcome to Novum")
     expect(page.locator(".providers button")).to_have_count(len(NAMES))
     names = page.locator(".providers b").all_inner_texts()
     check("a new novum asks first where the models come from", names == NAMES, names)
     check("none is ready, and it cannot be closed", not page.get_by_text("Ready").count() and not page.get_by_role("button", name="Close", exact=True).count())
-    check("the recovery button is still there", page.evaluate("document.elementFromPoint(innerWidth - 50, 24).closest('button')?.id") == "rescue")
     page.keyboard.press("Control+k")
     check("and nothing else opens over it", not page.locator("#command-center").is_visible())
 
@@ -106,7 +104,7 @@ def first_model(page: Page):
 
 
 def in_chat(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     view.get_by_role("button", name="gpt-9").click()
     expect(view.locator(".picker .all button")).to_have_text(["gpt-9", "gpt-8"])
@@ -130,7 +128,7 @@ def a_part_fails(page: Page):
     """A browser stops what it loads when a container starts, because the network changes."""
     for file in ("/windows/draw.js", "/windows/setup.css", "/novum.js", "/chats.js"):
         page.route(f"**{file}", lambda route: route.abort("failed"), times=1)
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     expect(view.get_by_role("button", name="gpt-9")).to_be_visible()
     expect(page.locator("#status")).to_be_empty()
@@ -138,7 +136,7 @@ def a_part_fails(page: Page):
 
 
 def another_one(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     page.locator("#find").click()
     page.locator("#ask").fill("provider")
     page.keyboard.press("Enter")
@@ -158,7 +156,7 @@ def another_one(page: Page):
 
 
 def an_address(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     inside("rm /home/agent/model.json")
     at(page, "Welcome to Novum")
     page.get_by_role("button", name="Ollama").click()
@@ -180,16 +178,3 @@ def an_address(page: Page):
     page.get_by_role("button", name="Start").click()
     expect(page.locator("#setup")).to_be_hidden()
     check("an address that works is kept", picked() == {"provider": "ollama", "model": "fake"} and json.loads(inside("cat /home/agent/addresses.json")) == {"ollama": "http://127.0.0.1:9999"}, inside("cat /home/agent/addresses.json"))
-
-
-def in_recovery(page: Page):
-    inside("""printf '#!/bin/sh\\necho x\\n' > /home/agent/providers/mine; chmod +x /home/agent/providers/mine; echo '{"provider": "mine", "model": "x"}' > /home/agent/model.json""")
-    page.goto(f"http://localhost:{PORT}/")
-    check("a provider of the agent's counts", until(lambda: '"setup": false' in web("/api/views")[1]))
-    web("/api/recovery", {"on": True})
-    at(page, "Welcome to Novum")
-    check("in recovery mode it does not, so setup asks for another one, and can be closed", until(lambda: page.get_by_role("button", name="Close", exact=True).count(), 10))
-    page.get_by_role("button", name="Close", exact=True).click()
-    expect(page.locator("#setup")).to_be_hidden()
-    web("/api/recovery", {"on": False})
-    check("and after it, all is as before", until(lambda: '"setup": false' in web("/api/views")[1], 30) and re.sub(r"\s", "", inside("cat /home/agent/model.json")) == '{"provider":"mine","model":"x"}')

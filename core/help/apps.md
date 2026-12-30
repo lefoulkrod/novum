@@ -62,3 +62,4 @@ EOF_PAGE
 
 - You are told when `start` or `install` fails, or a view has an error. What they print is in /run/novum/logs, as `<app>.log` and `<app>-install.log`.
 - For what only the app knows, use `log --problem`. When the app starts again, its problems are cleared.
+- An app cannot be called `repair`. That one comes with novum.

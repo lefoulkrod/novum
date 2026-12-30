@@ -1,11 +1,12 @@
 // ---- keeping in step with the layout file ----
 
-import { $, el, post, recovery, stage, state } from "./common.js";
+import { $, el, post, stage, state } from "./common.js";
 import { drag } from "./drag.js";
 import { draw, morph } from "./draw.js";
+import { repair } from "./repair.js";
 import { setup } from "./setup.js";
-import { arrive, everywhere, fill, full, homeOf, shown, was } from "./tree.js";
-import { forget, frames, recall, reload, tell } from "./views.js";
+import { arrive, homeOf, was } from "./tree.js";
+import { forget, frames, reload, tell } from "./views.js";
 
 export let views = [];         // what /api/views said last
 let version = null;     // of the layout file
@@ -54,11 +55,9 @@ function drawTab() {                                  // the icon in the browser
   $("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" style="--color-logo-tile: ${color("rect", "fill")}; --color-logo: ${color("path", "stroke")}">${logo.innerHTML}</svg>`);
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawTab);
-let told = null;        // what /api/views said last, all of it
+let told = false;       // if /api/views said something once
 let complaint = "", complaintTimer;
-function say() {
-  if (told) $("#status").textContent = told.problem ? "The layout file has a mistake: " + told.problem : down(told) || complaint || (told.recovery ? "Recovery mode: built-in Chat and tools" : "");
-}
+const say = () => { if (told) $("#status").textContent = complaint; };
 function complain(text) {                             // says for five seconds what did not work
   complaint = text; say();
   clearTimeout(complaintTimer); complaintTimer = setTimeout(() => { complaint = ""; say(); }, 5000);
@@ -108,36 +107,23 @@ export async function refresh(signal) {               // with a signal, it waits
     currentLook = now.look;
     restyle(now.look.version, now.style ?? null);
     first = now.first;
-    mode(now.recovery);
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
     let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     if (now.layout && now.version !== version) { state.layout = understand(now.layout); version = now.version; changed = true; }
     if (!state.layout) { state.layout = understand(first); changed = true; }
     if (!now.layout) version = now.version;
-    if (!told && now.setup && !now.recovery) forget();
-    told = now; say();                                // down() needs the views and the layout
+    if (!told && now.setup) forget();
+    if (!told) dispatchEvent(new Event("ready"));       // for index.html
+    told = true; say();
     const fresh = views.filter(v => !v.problem && !homeOf(v.name) && !state.layout.closed.includes(v.name));
     if (fresh.length && now.layout) {
       for (const v of fresh) if (v.built_in) state.layout.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) morph();
-    setup(now.setup);
+    setup(now.setup); repair(now.repair);
     if (!reload()) mark = now.mark;
   } catch (e) { console.error(e); }
-}
-
-addEventListener("recovery", unsure);       // novum starts again
-function mode(on) {
-  recovery.known = true;
-  if (recovery.on !== on) { recovery.on = on; recall(); for (const f of frames.values()) { f.next?.remove(); f.remove(); } frames.clear(); state.layout = null; version = null; was.clear(); }
-  document.body.classList.toggle("recovering", recovery.on);
-}
-function down(now) {                                  // an app with an open view that does not run. If it is the chat, the user is the only one who can do something.
-                                                      // An install that fails is for the agent to repair, so it is shown only for novum's own apps, because without them nobody can tell it
-  const wrong = (v, what) => now.problems.some(p => p.in === `apps/${v.app}/${what}`);
-  const open = state.layout && everywhere().flatMap(shown).map(name => views.find(v => v.name === name)).find(v => wrong(v, "start") || v.built_in && wrong(v, "install"));
-  return open ? `${open.app} does not run. If you cannot chat, use recovery mode` : "";
 }
 
 export let undo = false;       // if there is a reset to undo
@@ -162,5 +148,4 @@ export async function unreset() {
   try { offer(false); await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
   refresh();
 }
-recovery.also.push(() => full() && ["back", "Show all windows", () => fill(null)]);       // in the menu of the recovery button
 $("#undo").onclick = unreset;
