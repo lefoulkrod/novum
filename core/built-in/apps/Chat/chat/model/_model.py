@@ -1,6 +1,7 @@
 import json
 import secrets
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +39,18 @@ class Model:
     def providers(self) -> list[str]:
         """Every one there is."""
         return self._providers.names()
+
+    def ready(self) -> list[dict[str, Any]]:
+        """What the user calls each, and if it can be asked now, such as when it has its key. It says so itself. One that does not is taken as ready."""
+        def about(name: str) -> dict[str, Any]:
+            try:
+                said = json.loads(self._run(self._providers.find(name), "--setup"))
+                return {"id": name, "name": str(said["name"]), "ready": bool(said["ready"])}
+            except (NoAnswerError, RefusedError, ValueError, LookupError, TypeError):
+                return {"id": name, "name": name.capitalize(), "ready": True}
+
+        with ThreadPoolExecutor(16) as pool:
+            return sorted(pool.map(about, self.providers()), key=lambda p: p["name"].lower())
 
     def now(self, cid: str = "") -> tuple[str, str] | None:
         """The provider and the model that answer in a chat, or in a new one. None if none was picked yet."""

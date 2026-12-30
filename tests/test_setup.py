@@ -17,7 +17,7 @@ def test_setup():
         browser = p.chromium.launch()
         try:
             expect.set_options(timeout=15000)
-            for part in (first_model, another_one, an_address, in_recovery):
+            for part in (first_model, in_chat, another_one, an_address, in_recovery):
                 page = browser.new_context().new_page()
                 page.set_default_timeout(15000)
                 wrong: list[str] = []
@@ -84,6 +84,27 @@ def first_model(page: Page):
     check("and Chat uses it", finish("after")["messages"][-1]["content"] == "openai is done", chat("after"))
     owner = inside("stat -c %U /home/agent/model.json").strip()
     check("the file is the agent's", owner == "agent", owner)
+
+
+def in_chat(page: Page):
+    page.goto(f"http://localhost:{PORT}/")
+    view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
+    view.get_by_role("button", name="gpt-9").click()
+    expect(view.locator(".picker .all button")).to_have_text(["gpt-9", "gpt-8"])
+    check("Chat has only the models of what is connected", view.locator(".picker .tool").all_inner_texts() == ["OpenAI"], view.locator(".picker").inner_text())
+    view.locator(".picker .all button", has_text="gpt-8").click()
+    view.locator("textarea").first.fill("hello")
+    page.keyboard.press("Enter")
+    expect(view.locator(".error")).to_contain_text("no credit left at OpenAI")
+    view.locator(".error").get_by_role("button", name="Model providers").click()
+    at(page, "Model providers")
+    page.keyboard.press("Escape")
+    view.get_by_role("button", name="gpt-8").click()
+    view.locator(".picker .all button").nth(1).wait_for()
+    view.locator(".picker").get_by_role("button", name="Model providers").click()
+    at(page, "Model providers")
+    web("/apps/Chat/api/model", {"provider": "openai", "model": "gpt-9"})
+    check("and opens the setup, from there and from an error", True)
 
 
 def another_one(page: Page):

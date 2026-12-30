@@ -81,6 +81,7 @@ const chats = (() => {
       const id = open();
       return id === undefined ? id : await novum.api(id ? `chats/${id}/model` : "model");
     }, use),
+    providers: () => novum.api("providers"),            // [{id, name, ready}]: what the user calls each, and if it is connected. novum.setup() lets the user connect one
     models: provider => novum.api("model/" + encodeURIComponent(provider)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
     pick: async (provider, model, chat = open()) => {        // another one answers in that chat from the next step, and in new ones
       await novum.api(chat ? `chats/${chat}/model` : "model", { provider, model }); again();
