@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import Any
 
 from chat.chats import Chats, DamagedError
-from chat.model import Model
+from chat.model import Model, NoAnswerError, RefusedError
 from chat.plugins import Plugins
 from chat.problems import Problems
 
@@ -34,7 +34,7 @@ class Agent:
         self._step = Step(chats, model, shell, briefing, plugins, problems, self._notify)
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
-        self._errors: dict[str, str] = {}       # chat id -> text of the last failure
+        self._errors: dict[str, str] = {}       # chat id -> why it failed the last time. The first line is for the user, the rest is what exactly went wrong
 
     def running(self, cid: str) -> bool:
         return cid in self._turns
@@ -57,6 +57,10 @@ class Agent:
                 self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
                                          "content": "[this command runs in the other chat, its result is not known here]"})
             self._chats.append(cid, {"role": "system", "content": SIDE.format(file=self._chats.file(source)), "side": source})
+
+    def again(self, cid: str) -> None:
+        """Go on with a chat that failed, from where it was."""
+        self._start(cid)
 
     def stop(self, cid: str) -> None:
         turn = self._turns.get(cid)
@@ -138,7 +142,8 @@ class Agent:
         except Exception as e:
             if turn.gone:
                 return
-            wrong = f"{type(e).__name__}: {e}"
+            known = isinstance(e, NoAnswerError | RefusedError | DamagedError)
+            wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
             if not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:

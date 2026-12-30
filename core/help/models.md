@@ -17,7 +17,7 @@ To add a service, make an executable program in /home/agent/tools whose name sta
 | `model-x --about MODEL` | Prints `{"limit": 200000, "sees": true}`: the most tokens the model takes, or 0 if that is not known, and if it can see pictures |
 | `model-x MODEL < CONVERSATION` | Prints the next message as it comes, and what it cost |
 
-If it fails, it says why in its errors and ends with an exit code. Code 3 means that the model refuses these messages, so that asking again does not help.
+If it fails, it says why in its errors and ends with an exit code. The first line is for the user, in plain words and with what they can do, such as "Ollama does not answer. Check that it is running." What the service said comes on the lines after it. Chat shows the first line, and the rest when the user asks for it. Code 3 means that the model refuses these messages, so that asking again does not help.
 
 ```bash
 echo '{"messages": [{"role": "user", "content": "Say hello"}]}' | model-ollama "$MODEL"

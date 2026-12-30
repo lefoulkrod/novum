@@ -24,6 +24,13 @@ LONGEST = 64_000                # tokens in one message, with its thinking
 PICTURES, STEP = 20, 10         # with more pictures than this, the oldest are left out, some at a time, because each change of old messages costs thinking and cache
 BIGGEST = 4_500_000             # bytes of a picture
 KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
+AWAY = "Anthropic does not answer. Check the internet connection, or try again in a few minutes."
+WHY = {401: "Anthropic does not accept your key. Replace it in the Secrets window, which the button with a key on top of the page opens.",
+       402: "Anthropic wants a payment first. Look at the billing page of your account there.",
+       403: "Your Anthropic account may not use this model. Pick another one.",
+       404: "Your Anthropic account does not have this model. Pick another one.",
+       413: "This chat has become too large for Anthropic. Start a new one.",
+       429: "You reached a limit of your Anthropic account. Wait a few minutes, or raise the limit there."}
 CACHE = {"cache_control": {"type": "ephemeral"}}
 REFUSED = 3
 
@@ -80,7 +87,7 @@ def ask(model, messages, tools):
                 stop(e)
         except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
-                sys.exit(f"cannot reach Anthropic: {e}")
+                sys.exit(f"{AWAY}\n{e}")
         show(again=True)
         time.sleep(5 * 2 ** attempt)
         attempt += 1
@@ -91,13 +98,15 @@ def show(**piece):
 
 
 def stop(error):
-    """Say why, and if it is about these messages."""
+    """Say why, in words for the user first, and if it is about these messages."""
     text = error.read().decode(errors="replace")
     try:
         text = json.loads(text)["error"]["message"]
     except (ValueError, LookupError, TypeError):
         pass
-    print(f"Anthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
+    why = WHY.get(error.code) or ("Anthropic has a problem or is busy. Try again in a few minutes." if error.code >= 500 else
+                                  "Anthropic does not take this chat. It may be too long, or there may be something in it that this model cannot use.")
+    print(f"{why}\nAnthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
     sys.exit(REFUSED if error.code in (400, 413) else 1)
 
 
@@ -267,4 +276,4 @@ try:
 except urllib.error.HTTPError as e:
     stop(e)
 except OSError as e:
-    sys.exit(f"cannot reach Anthropic: {e}")
+    sys.exit(f"{AWAY}\n{e}")

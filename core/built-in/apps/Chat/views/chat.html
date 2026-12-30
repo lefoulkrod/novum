@@ -45,6 +45,9 @@
   .quote { max-height: 6lh; overflow-y: auto; margin: var(--space-1) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md);
     background: var(--color-accent-soft); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .error .retry { float: right; margin: calc(0px - var(--space-1)) calc(0px - var(--space-2)) 0 var(--space-3); min-height: 2rem; color: var(--color-text); }
+  .error summary { width: fit-content; margin-top: var(--space-1); font-size: var(--text-xs); cursor: pointer; }
+  .error pre { margin: var(--space-1) 0 0; font-size: var(--text-xs); white-space: pre-wrap; }
   .answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
   .answer img, .asked img, .step img { display: block; width: auto; max-width: 100%; max-height: 24rem; margin-top: var(--space-2); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
   .last { opacity: 0.6; }         /* the answer before, while the new one is on its way */
@@ -241,7 +244,8 @@ const plain = text => first(text).replace(/^[#>*+\-\s]+/, "").replace(/[*_`]/g, 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
 const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Build a game I can play on a break"];
 const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
-const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && !(chat.error && p.problem.includes(chat.error)));      // an install that fails is told only to the agent, which repairs it
+const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
+const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && ![chat.error, about(chat.error)].some(e => e && p.problem.includes(e)));      // an install that fails is told only to the agent, which repairs it
 
 // Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
 // A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
@@ -457,6 +461,16 @@ function pane(root, more) {
     }
     return out;
   }
+  function failed(error) {
+    const box = el("div", "error"), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
+    box.append(retry, inline(first(error), el("span")));
+    if (about(error)) {
+      const more = el("details");
+      more.append(el("summary", "", "Details"), el("pre", "", about(error)));
+      box.append(more);
+    }
+    return box;
+  }
   function draw() {
     all = turnsOf(chat, more.from(chat));
     if (at !== null && at >= all.length - 1) at = null;
@@ -466,7 +480,7 @@ function pane(root, more) {
     put("asked", [i, t?.asks, t?.pictures, t?.steps[0]?.title], () => t ? asked(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, t?.running && all[i - 1]?.answer, wrong, more.emptyKey()], () => [...(t ? said(t, i) : more.empty()),
-      ...(wrong[0] ? [el("div", "error", wrong[0])] : []), ...(wrong[1] ?? []).map(p => el("div", "error", `Problem in ${p.in}: ${p.problem}`))]);
+      ...(wrong[0] ? [failed(wrong[0])] : []), ...(wrong[1] ?? []).map(p => el("div", "error", `Problem in ${p.in}: ${p.problem}`))]);
     const where = `${chat.id} ${i} ${t?.answer.length}`;
     if (where !== top) { top = where; scroll.scrollTop = 0; }       // a new turn or a new answer is read from its start
     put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", first(m.content)))] : []; });
@@ -529,7 +543,7 @@ function picker(root) {
         return b;
       });
       const why = got && (got.problem || !got.models.length && "It has no models.");
-      return find.value && !rows.length ? [] : [head, ...rows, why ? note(why) : ""];
+      return find.value && !rows.length ? [] : [head, ...rows, why ? note(first(why)) : ""];
     }));
     if (!all.childElementCount) all.append(el("p", "none", "No model has that name."));
     all.scrollTop = place;

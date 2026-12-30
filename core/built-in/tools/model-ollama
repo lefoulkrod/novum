@@ -15,6 +15,13 @@ from pathlib import Path
 URL = os.environ["OLLAMA_URL"]
 PICTURES = 10       # how many of the latest pictures are sent
 REFUSED = 3
+AWAY = "Ollama does not answer. Check that it is running."
+WHY = {401: "Ollama wants you to sign in. Run `ollama signin` on the computer that it runs on.",
+       402: "Your Ollama account may not use this model. Pick another one.",
+       403: "Your Ollama account may not use this model. Pick another one.",
+       404: "Ollama does not have this model. Get it with `ollama pull`, or pick another one.",
+       413: "This chat has become too large for Ollama. Start a new one.",
+       429: "You reached a limit of Ollama. Wait a while, or pick another model."}
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
 
 
@@ -47,7 +54,7 @@ def ask(model, messages, tools):
                 stop(e)
         except (OSError, http.client.HTTPException) as e:
             if attempt == 3:
-                sys.exit(f"cannot reach Ollama at {URL}: {e}")
+                sys.exit(f"{AWAY}\n{URL}: {e}")
         show(again=True)
         time.sleep(5 * 2 ** attempt)
         attempt += 1
@@ -80,8 +87,10 @@ def read(stream):
 
 
 def stop(error):
-    """Say why, and if it is about these messages."""
-    print(f"model returned {error.code}: {error.read().decode(errors='replace')[:1000]}", file=sys.stderr)
+    """Say why, in words for the user first, and if it is about these messages."""
+    why = WHY.get(error.code) or ("Ollama could not run this model. Try again, or pick another one." if error.code >= 500 else
+                                  "Ollama does not take this chat. It may be too long, or there may be something in it that this model cannot use.")
+    print(f"{why}\nOllama returned {error.code}: {error.read().decode(errors='replace')[:1000]}", file=sys.stderr)
     sys.exit(REFUSED if error.code in (400, 413, 500) else 1)
 
 
@@ -168,4 +177,4 @@ try:
 except urllib.error.HTTPError as e:
     stop(e)
 except OSError as e:
-    sys.exit(f"cannot reach Ollama at {URL}: {e}")
+    sys.exit(f"{AWAY}\n{URL}: {e}")

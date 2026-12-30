@@ -32,6 +32,7 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it starts as a copy of that one
     POST /chats/<id>/stop {}
+    POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
     POST /chats/<id>/delete {}                    also deletes its side chats
     GET  /model                                   {"tool", "model", "tools"}: what answers in every chat, and the tools that can
@@ -108,13 +109,15 @@ class _Api(BaseHTTPRequestHandler):
             if tool not in model.tools() or not isinstance(name, str) or not name:
                 raise ValueError("no such model")
             return lambda: model.pick(tool, name)
-        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|title|delete))?", self.path)
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|delete))?", self.path)
         if not path:
             raise LookupError(self.path)
         cid = path[1]
         match path[2]:
             case "stop":
                 return lambda: agent.stop(cid)
+            case "again":
+                return lambda: agent.again(cid)
             case "delete":
                 return lambda: agent.delete(cid)
             case "title":
