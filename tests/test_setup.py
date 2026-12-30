@@ -152,7 +152,9 @@ def another_one(page: Page):
     expect(page.locator(".providers button", has_text="Ready")).to_have_text(["OpenAIGPTReady"])
     page.get_by_role("button", name="OpenAI GPT").click()
     at(page, "Pick a model from OpenAI")
-    page.get_by_role("button", name="Replace key").click()
+    with page.expect_popup() as opened:
+        page.get_by_role("button", name="Replace key").click()
+    opened.value.wait_for_load_state()          # or the next one is taken for this one
     at(page, "Connect OpenAI")
     add_key(page, "Open again", "real-setup-2", ("Replace openai", "127.0.0.1:9997"))
     at(page, "Pick a model from OpenAI")

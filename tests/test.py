@@ -674,7 +674,7 @@ def test_spaces():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
-        go(page, f"http://localhost:{PORT}/")
+        page.goto(f"http://localhost:{PORT}/")
         ask, find, names = page.frame_locator("iframe[src*='Chat/views/chat']").get_by_label("Message", exact=True), page.locator("#find span"), page.locator("#spaces button")
         ask.fill("half a thought")
         check("with one space the page does not say so", find.inner_text() == "Search" and names.count() == 0)
