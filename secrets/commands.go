@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"golang.org/x/term"
 
 	"novum/secrets/internal/connections"
@@ -72,6 +73,11 @@ func (c *commands) add(args []string) error {
 	if err != nil {
 		return err
 	}
+	more, err := c.rest()
+	if err != nil {
+		return err
+	}
+	asked.Key += "\n" + more // so that a secret of many lines is refused, and not cut without a word
 	return c.save(asked)
 }
 
@@ -172,4 +178,29 @@ func (c *commands) hidden(question string) (string, error) {
 	text, err := term.ReadPassword(in)
 	fmt.Println()
 	return strings.TrimSpace(string(text)), err
+}
+
+// rest gives what comes after the last answer: all that another program sends, or more lines that a person pasted in the terminal.
+func (c *commands) rest() (string, error) {
+	in := int(os.Stdin.Fd())
+	if !term.IsTerminal(in) {
+		text, err := io.ReadAll(c.in)
+		return string(text), err
+	}
+	before, err := term.MakeRaw(in) // or a last line without an end would not be there yet
+	if err != nil {
+		return "", err
+	}
+	defer term.Restore(in, before)
+	var text []byte
+	for part := make([]byte, 4096); ; {
+		if n, err := unix.Poll([]unix.PollFd{{Fd: int32(in), Events: unix.POLLIN}}, 100); n == 0 || err != nil { // nothing more was pasted
+			return string(text), nil
+		}
+		n, err := os.Stdin.Read(part)
+		if n == 0 || err != nil {
+			return string(text), nil
+		}
+		text = append(text, part[:n]...)
+	}
 }
