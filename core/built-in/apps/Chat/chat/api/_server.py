@@ -1,3 +1,4 @@
+import contextlib
 import json
 import mimetypes
 import re
@@ -30,6 +31,8 @@ def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems:
 class _Api(BaseHTTPRequestHandler):
     """GET  /chats                                   [{"id", "title", "running"}], the latest first
     GET  /chats/<id>                              {"messages", "waiting", "running", "error", "stats", "problems"}
+    GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
+                                                  what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text"}, or null
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it starts as a copy of that one
                                                   With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
@@ -59,6 +62,10 @@ class _Api(BaseHTTPRequestHandler):
             self.send([{"id": c, "title": self._title(c), "running": agent.running(c)} for c in chats.ids()])
         elif chat := re.fullmatch(r"/chats/([\w-]+)", path):
             self._send_chat(chat[1])
+        elif draft := re.fullmatch(r"/chats/([\w-]+)/draft", path):
+            after = re.search(r"\bafter=(\d+)", self.path.partition("?")[2])
+            with contextlib.suppress(OSError):      # the view was closed meanwhile
+                self.send(agent.news(draft[1], int(after[1]) if after else 0))
         elif picture := re.fullmatch(r"/chats/([\w-]+)/pictures/(\d+)/(\d+)", path):
             self._send_picture(picture[1], int(picture[2]), int(picture[3]))
         elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):

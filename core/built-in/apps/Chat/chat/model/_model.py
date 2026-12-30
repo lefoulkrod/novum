@@ -1,5 +1,6 @@
 import json
 import secrets
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,10 @@ REFUSED = 3     # the exit code of a provider that says that the model will not 
 
 class RefusedError(Exception):
     """The model will not take these messages. The first line says why to the user, and the rest is what the service said."""
+
+
+class StoppedError(Exception):
+    """The user did not want the rest of the answer."""
 
 
 class NoAnswerError(Exception):
@@ -67,8 +72,13 @@ class Model:
                 return 0
         return self._limits[now] if now else 0
 
-    def ask(self, cid: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
-        """The next message in a chat, and what that cost."""
+    def ask(self, cid: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]], again: Callable[[], None],
+            piece: Callable[[str, str], None], stopped: Callable[[], bool]) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The next message in a chat, and what that cost. piece(kind, text) is called with each piece of it as it comes, where kind is thinking or
+        text, and again() when it starts from nothing again. When stopped() is true, it ends with a StoppedError."""
+        def reply(program: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+            return self._reply(program, model, given, again, piece, stopped)
+
         now = self.now(cid)
         if not now:
             raise NoAnswerError("There is no model yet. Pick one under the box you type in.")
@@ -78,22 +88,47 @@ class Model:
         given, program, built_in, key = json.dumps({"messages": messages, "tools": tools}), self._providers.find(provider), self._providers.built_in(provider), f"providers/{provider}"
         if program != built_in and built_in.exists():
             try:
-                reply = self._reply(program, model, given)
+                answer = reply(program)
                 self._problems.set(key, None)
-                return reply
+                return answer
             except NoAnswerError as e:      # with the built-in one, the agent can still work and repair its own
                 self._problems.set(key, f"it did not work, so {built_in} was used. {e}")
-                return self._reply(built_in, model, given)
+                again()
+                return reply(built_in)
         self._problems.set(key, None)       # its own was deleted
-        return self._reply(program, model, given)
+        return reply(program)
 
-    def _reply(self, program: Path, model: str, given: str) -> tuple[dict[str, Any], dict[str, Any]]:
-        said, known = self._run(program, model, given=given), set()
+    def _reply(self, program: Path, model: str, given: str, again: Callable[[], None], piece: Callable[[str, str], None],
+               stopped: Callable[[], bool]) -> tuple[dict[str, Any], dict[str, Any]]:
+        reply: dict[str, Any] = {}
+        known: set[str] = set()
+
+        def read(line: str) -> None:
+            try:
+                said = json.loads(line)
+            except ValueError:
+                return
+            if not isinstance(said, dict):
+                return
+            if isinstance(said.get("message"), dict):       # the whole answer, at the end. It counts, and not the pieces
+                reply.update(said)
+            elif said.get("again"):
+                again()
+            for kind in ("thinking", "text"):
+                if isinstance(said.get(kind), str):
+                    piece(kind, said[kind])
+
         try:
-            reply = json.loads(said.split("\n")[-1])       # the lines before it are pieces of the answer, as they came
-            message = {**reply["message"], "role": "assistant"}
-        except (ValueError, LookupError, TypeError) as e:
-            raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\n{type(e).__name__}: {e}\n{said[-500:]}") from e
+            code, wrong = self._programs.follow([program, model], given, read, stopped)
+        except OSError as e:
+            raise NoAnswerError(f"The program {program.name} does not start.\n{e}") from e
+        if not stopped():
+            _check(program, code, wrong)
+        elif not reply:
+            raise StoppedError
+        if not reply:
+            raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\nIts last line must be an object with a message.")
+        message = {**reply["message"], "role": "assistant"}
         for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
             if not call.get("id") or call["id"] in known:
                 call["id"] = f"call_{secrets.token_hex(8)}"
@@ -101,23 +136,27 @@ class Model:
         return message, {"model": model, "time": reply.get("time", 0), "seconds": reply.get("seconds", 0),
                          "tokens_in": reply.get("tokens_in", 0), "tokens_out": reply.get("tokens_out", 0)}
 
-    def _run(self, program: Path, *args: str, given: str = "") -> str:
+    def _run(self, program: Path, *args: str) -> str:
         """What it prints."""
         try:
-            proc = self._programs.run([program, *args], given)
+            proc = self._programs.run([program, *args], "")
         except OSError as e:
             raise NoAnswerError(f"The program {program.name} does not start.\n{e}") from e
-        why, _, rest = proc.stderr.decode(errors="replace").strip().partition("\n")
-        if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
-            why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {proc.returncode}."
-        said = f"{why}\n{rest.strip()[-1000:]}".strip()
-        if proc.returncode == REFUSED:
-            raise RefusedError(said)
-        if proc.returncode:
-            raise NoAnswerError(said)
+        _check(program, proc.returncode, proc.stderr.decode(errors="replace"))
         return proc.stdout.decode(errors="replace").strip()
 
 
 def _named(value: dict[str, Any]) -> tuple[str, str] | None:
     provider, model = value.get("provider"), value.get("model")
     return (provider, model) if provider and model and isinstance(provider, str) and isinstance(model, str) else None
+
+
+def _check(program: Path, code: int, wrong: str) -> None:
+    """Raise what a program says is wrong."""
+    if not code:
+        return
+    why, _, rest = wrong.strip().partition("\n")
+    if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
+        why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {code}."
+    said = f"{why}\n{rest.strip()[-1000:]}".strip()
+    raise RefusedError(said) if code == REFUSED else NoAnswerError(said)

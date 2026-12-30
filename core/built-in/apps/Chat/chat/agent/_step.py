@@ -1,13 +1,13 @@
 from typing import Any
 
 from chat.chats import Chats
-from chat.model import Model, RefusedError
+from chat.model import Model, RefusedError, StoppedError
 from chat.plugins import Plugins
 from chat.problems import Problems
 
 from ._briefing import Briefing
 from ._shell import Notify, Shell
-from ._turn import Turn
+from ._turn import STOPPED, Turn
 
 
 class Step:
@@ -19,7 +19,14 @@ class Step:
         self._problems, self._notify = problems, notify
 
     def take(self, cid: str, turn: Turn) -> None:
-        message, cut = self._ask(cid), False
+        cut = False
+        try:
+            message = self._ask(cid, turn)
+        except StoppedError:        # what it wrote until then stays
+            draft = turn.draft() or {"thinking": "", "text": ""}
+            self._keep(cid, turn, {"role": "assistant", "content": f"{draft['text']}\n\n{STOPPED}".strip(),
+                                   **({"thinking": draft["thinking"]} if draft["thinking"] else {})})
+            return
         self._keep(cid, turn, message)
         for call in message.get("tool_calls") or []:
             args = call["function"].get("arguments") or {}
@@ -43,12 +50,13 @@ class Step:
         with turn.writing:
             if not turn.gone:
                 self._chats.append(cid, message)
+        turn.begin(None)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
         return self._plugins.run(name, cid, CHAT_FILE=str(self._chats.file(cid)), TOKENS_USED=str(self._chats.used(cid)),
                                  TOKENS_LIMIT=str(self._model.limit(cid)))
 
-    def _ask(self, cid: str) -> dict[str, Any]:
+    def _ask(self, cid: str, turn: Turn) -> dict[str, Any]:
         said = self._run_plugins("before", cid)     # first, because it may edit the chat
         chat, briefing = self._chats.file(cid), self._briefing
         core, full = briefing.core(chat), briefing.full(chat)
@@ -57,7 +65,7 @@ class Step:
         # What plugins say goes last, so that the model's cache of everything above it still works.
         extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
         try:
-            message = self._send(cid, [{"role": "system", "content": full}, *history, *extra])
+            message = self._send(cid, turn, len(history), [{"role": "system", "content": full}, *history, *extra])
             self._problems.set("the last step", None)
             return message
         except RefusedError as e:
@@ -67,13 +75,15 @@ class Step:
             self._problems.set("the last step", f"it only worked without your plugins and tool list. With them: {e}")
             note = f"Your plugins and tool list were left out of this step. With them, the model refused: {e}\nFind what is wrong and repair it."
             try:
-                return self._send(cid, [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
+                return self._send(cid, turn, len(history), [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
             except RefusedError:
                 self._problems.set("the last step", None)     # they were not the cause
                 raise
 
-    def _send(self, cid: str, messages: list[dict[str, Any]]) -> dict[str, Any]:
-        message, cost = self._model.ask(cid, messages, [self._shell.definition()])
+    def _send(self, cid: str, turn: Turn, at: int, messages: list[dict[str, Any]]) -> dict[str, Any]:
+        """at is which message of the chat the answer will be."""
+        turn.begin(at)
+        message, cost = self._model.ask(cid, messages, [self._shell.definition()], lambda: turn.begin(at), turn.add, lambda: turn.stop)
         self._chats.log_step(cid, cost)
         return message
 
