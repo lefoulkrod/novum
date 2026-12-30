@@ -1,4 +1,4 @@
-// ---- the box that says what novum is repairing, or that novum itself is off ----
+// ---- the box that says what novum is repairing, or that the page is not connected to it ----
 
 import { $, el, icon, post } from "./common.js";
 import { openSetup } from "./setup.js";
@@ -8,7 +8,7 @@ import { refresh } from "./sync.js";
 const box = $("#repair");
 const parts = {}, part = (name, tag, cls, props) => parts[name] = el(tag, cls, props);
 let now = null, more = false;
-let off = null, timers = [];      // what the box says while novum does not answer
+let off = null, timers = [];      // what the box says while novum does not answer. To the user the page is novum, so it must not say that novum is off
 
 const act = (path, body) => post("/apps/repair/api/" + path, { what: now.what, ...body }).then(r => { refresh(); return r.ok; }, () => false);
 const top = part("top", "div", "top"), agent = el("div", "agent"), form = part("form", "form", "say");
@@ -39,8 +39,8 @@ export function answers(yes) {                        // from sync.js: if novum 
   if (yes === !timers.length) return;
   timers.forEach(clearTimeout);
   const say = (title, text) => { off = { title, text }; draw(); };
-  timers = yes ? [] : [setTimeout(say, 10000, "Novum stopped for a moment", "This page comes back by itself."),
-    setTimeout(say, 60000, "Novum isn't running", "Start it again, and this page comes back by itself. If it is running, check this device's connection to it.")];
+  timers = yes ? [] : [setTimeout(say, 10000, "Reconnecting…", "Your agent can't answer until this page is connected again."),
+    setTimeout(say, 60000, "Not connected", "This page can't reach the computer that your agent runs on. Check that it is on, and that Novum is started there. The page connects again by itself.")];
   if (yes && off) { off = null; draw(); }
 }
 function draw() {
