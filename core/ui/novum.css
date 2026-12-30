@@ -7,6 +7,9 @@
    rule there changes only the page around them. --gap, --bar-height, --strip-height and --window-radius are of that page, in /core/ui/windows/windows.css.
    Text must stay easy to read: set --color-on-accent with --color-accent, and --color-text with --color-surface.
    If a style hides too much, the user can open http://localhost:4100/?reset.
+   A look that the user can pick, in the setup or the command center, is a file with one such rule, which has every color, light and dark. This file has the
+   first one, Slate, and the others are in /core/ui/looks. Put yours in /home/agent/looks: warm-sand.css is called "Warm sand". /home/agent/look.json says which
+   one is on: {"look": "warm-sand"}. What style.css sets wins over any look, so when the user wants to pick, take the colors out of it.
    All of this is in a layer, so any style of your own wins over it.
    Buttons: <button class="primary"> is the main action, <button class="quiet"> has no border. */
 @layer novum {
@@ -14,23 +17,25 @@
     color-scheme: light dark;
 
     /* Colors: light-dark(on a light screen, on a dark screen) */
-    --color-page: light-dark(oklch(0.955 0.006 220), oklch(0.155 0.006 220));          /* behind the windows */
-    --color-surface: light-dark(oklch(0.995 0.002 220), oklch(0.205 0.007 220));       /* a window, a view */
-    --color-raised: light-dark(oklch(1 0 0), oklch(0.25 0.008 220));                   /* a menu, a card over a surface */
-    --color-soft: light-dark(oklch(0.965 0.005 220), oklch(0.25 0.008 220));           /* a quiet fill: hover, code */
-    --color-soft-strong: light-dark(oklch(0.93 0.007 220), oklch(0.3 0.01 220));       /* a stronger fill: what is chosen */
-    --color-line: light-dark(oklch(0.9 0.006 220), oklch(0.3 0.008 220));              /* borders */
-    --color-line-strong: light-dark(oklch(0.82 0.008 220), oklch(0.4 0.01 220));       /* borders of things to type in */
-    --color-text: light-dark(oklch(0.24 0.012 220), oklch(0.93 0.005 220));
-    --color-muted: light-dark(oklch(0.48 0.012 220), oklch(0.72 0.01 220));            /* text that matters less */
-    --color-accent: light-dark(oklch(0.5 0.09 185), oklch(0.78 0.11 185));             /* the main action, focus, what is on */
-    --color-accent-strong: light-dark(oklch(0.43 0.08 185), oklch(0.85 0.11 185));     /* the accent under the pointer */
-    --color-on-accent: light-dark(oklch(1 0 0), oklch(0.2 0.03 185));                  /* text on the accent */
-    --color-accent-soft: color-mix(in oklch, var(--color-accent) 14%, var(--color-surface));
-    --color-danger: light-dark(oklch(0.5 0.18 25), oklch(0.76 0.14 25));               /* errors */
-    --color-danger-soft: color-mix(in oklab, var(--color-danger) 14%, var(--color-surface));
-    --color-success: light-dark(oklch(0.5 0.13 150), oklch(0.78 0.15 150));
-    --color-warning: light-dark(oklch(0.55 0.13 70), oklch(0.82 0.14 80));
+    --color-page: light-dark(oklch(0.95 0.008 255), oklch(0.28 0.02 255));                  /* behind the windows */
+    --color-surface: light-dark(#ffffff, oklch(0.33 0.021 255));                            /* a window, a view */
+    --color-raised: light-dark(#ffffff, oklch(0.375 0.022 255));                            /* a menu, a card over a surface */
+    --color-soft: light-dark(oklch(0.965 0.006 255), oklch(0.375 0.022 255));               /* a quiet fill: hover, code */
+    --color-soft-strong: light-dark(oklch(0.93 0.03 252), oklch(0.42 0.06 252));            /* a stronger fill: what is chosen */
+    --color-line: light-dark(oklch(0.91 0.008 255), oklch(0.41 0.02 255));                  /* borders */
+    --color-line-strong: light-dark(oklch(0.76 0.014 255), oklch(0.61 0.022 255));          /* borders of things to type in */
+    --color-text: light-dark(oklch(0.28 0.02 255), oklch(0.95 0.006 255));
+    --color-muted: light-dark(oklch(0.49 0.02 255), oklch(0.815 0.016 255));                /* text that matters less */
+    --color-accent: light-dark(oklch(0.5 0.12 252), oklch(0.8 0.096 252));                  /* the main action, focus, what is on */
+    --color-accent-strong: light-dark(oklch(0.44 0.12 252), oklch(0.87 0.072 252));         /* the accent under the pointer */
+    --color-on-accent: light-dark(#ffffff, oklch(0.23 0.025 255));                          /* text on the accent */
+    --color-accent-soft: light-dark(oklch(0.93 0.03 252), oklch(0.42 0.06 252));
+    --color-danger: light-dark(oklch(0.52 0.16 25), oklch(0.8 0.1 22));                     /* errors */
+    --color-danger-soft: light-dark(oklch(0.96 0.018 20), oklch(0.36 0.055 20));
+    --color-success: light-dark(oklch(0.5 0.1 155), oklch(0.82 0.1 155));
+    --color-warning: light-dark(oklch(0.53 0.1 70), oklch(0.85 0.09 80));
+    --color-logo: #fdf6e9;                                                                  /* the n in the icon */
+    --color-logo-tile: oklch(0.5 0.12 252);                                                 /* what it is on */
 
     /* Type */
     --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -61,9 +66,9 @@
     --control: 2.25rem;                 /* the height of a button or a field */
 
     /* Depth */
-    --shadow-sm: 0 1px 2px light-dark(oklch(0.3 0.02 220 / 0.07), oklch(0 0 0 / 0.4));
-    --shadow-md: 0 1px 2px light-dark(oklch(0.3 0.02 220 / 0.06), oklch(0 0 0 / 0.4)), 0 4px 14px light-dark(oklch(0.3 0.02 220 / 0.08), oklch(0 0 0 / 0.35));
-    --shadow-lg: 0 2px 6px light-dark(oklch(0.3 0.02 220 / 0.08), oklch(0 0 0 / 0.45)), 0 16px 40px light-dark(oklch(0.3 0.02 220 / 0.16), oklch(0 0 0 / 0.5));
+    --shadow-sm: 0 1px 2px light-dark(oklch(0.3 0.02 255 / 0.06), oklch(0 0 0 / 0.16));
+    --shadow-md: 0 1px 2px light-dark(oklch(0.3 0.02 255 / 0.05), oklch(0 0 0 / 0.14)), 0 4px 14px light-dark(oklch(0.3 0.02 255 / 0.08), oklch(0 0 0 / 0.18));
+    --shadow-lg: 0 2px 6px light-dark(oklch(0.3 0.02 255 / 0.08), oklch(0 0 0 / 0.18)), 0 16px 40px light-dark(oklch(0.3 0.02 255 / 0.16), oklch(0 0 0 / 0.3));
 
     /* Motion */
     --motion-fast: 120ms;
@@ -116,5 +121,8 @@
     &:focus-visible { border-color: var(--color-accent); outline-offset: -1px; }
   }
   input:is([type=checkbox], [type=radio], [type=range]) { accent-color: var(--color-accent); }
+  /* An empty one. The browser would draw it almost black in the dark. */
+  input:is([type=checkbox], [type=radio]):not(:checked, :indeterminate) { appearance: none; width: 13px; height: 13px; border: 1px solid var(--color-line-strong); border-radius: 3px; background: var(--color-raised); }
+  input[type=radio]:not(:checked) { border-radius: var(--radius-full); }
   :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 }

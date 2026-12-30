@@ -27,25 +27,34 @@ function understand(l) {                              // take what makes sense, 
   };
   return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
 }
-let style = null, look = null;      // which version of style.css is on, and its element
-export let tokens = "";        // what it sets. The views get those too
-function restyle(now) {
+let style = "[null,null]", sheets = [];      // which versions of the look and of style.css are on, and their elements
+export let currentLook = null;        // its name, and if the user or the agent picked it
+export let tokens = "";        // what they set. The views get those too
+function restyle(picked, own) {                        // own is style.css, which comes last, so that what the agent sets there wins
+  const now = JSON.stringify([picked, own]);
   if (now === style) return;
   style = now;
-  const old = look;
-  look = now && el("link", "", { rel: "stylesheet", href: "/style.css?" + now });
+  const old = sheets;
+  sheets = [picked && "/look.css?" + encodeURIComponent(picked), own && "/style.css?" + own].filter(Boolean).map(href => el("link", "", { rel: "stylesheet", href }));
   const done = () => {
-    old?.remove();
+    old.forEach(s => s.remove());
     // Only the tokens and the color scheme go to the views. Other rules are for this page.
     const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
-    tokens = [...look?.sheet?.cssRules || []].filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
+    tokens = sheets.flatMap(s => [...s.sheet?.cssRules || []]).filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
     stage.querySelectorAll("iframe").forEach(f => tell(f));
+    drawTab();
     if (state.layout) draw();
   };
-  if (!look) return done();
-  look.onload = look.onerror = done;      // the old one stays until the new one is there, so that nothing flashes
-  document.head.append(look);
+  let left = sheets.length;
+  if (!left) return done();
+  for (const s of sheets) s.onload = s.onerror = () => { if (!--left) done(); };      // the old ones stay until the new ones are there, so that nothing flashes
+  document.head.append(...sheets);
 }
+function drawTab() {                                  // the icon in the browser tab. It cannot read the tokens, so they are written in it
+  const logo = $("#i-logo"), color = (part, what) => getComputedStyle(logo.querySelector(part))[what];
+  $("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" style="--color-logo-tile: ${color("rect", "fill")}; --color-logo: ${color("path", "stroke")}">${logo.innerHTML}</svg>`);
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawTab);
 let told = false;       // if /api/views said something once
 let complaint = "", complaintTimer;
 const say = () => { if (told) $("#status").textContent = complaint; };
@@ -57,6 +66,12 @@ export async function setScheme(scheme) {              // light, dark, or null f
   const r = await post("/api/scheme", { scheme }).catch(() => null);
   if (!r?.ok) complain("The look could not be changed.");
   refresh();
+}
+export const ownColors = () => sheets.some(s => s.href.includes("/style.css") && [...s.sheet?.cssRules || []].some(r => r.selectorText === ":root" && [...r.style].some(p => p.startsWith("--color-"))));      // they win over any look
+export async function pickLook(name) {
+  const r = await post("/api/look", { look: name }).catch(() => null);
+  if (!r?.ok) complain("The look could not be changed.");
+  await refresh();
 }
 export function save(smooth) {
   if (smooth) morph(); else draw();
@@ -89,7 +104,8 @@ export async function refresh(signal) {               // with a signal, it waits
     if (drag || saves || began !== version) return;
     release ??= now.release;
     if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
-    restyle(now.style ?? null);
+    currentLook = now.look;
+    restyle(now.look.version, now.style ?? null);
     first = now.first;
     const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
     views = now.views;
@@ -117,7 +133,7 @@ export async function reset() {
   const r = await post("/api/layout/reset");
   if (!r.ok) throw Error("reset did not work");
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
-  frames.clear(); state.front = null; unsure(); state.layout = null; was.clear(); restyle(null);
+  frames.clear(); state.front = null; unsure(); state.layout = null; was.clear(); restyle(null, null);
 }
 function offer(on) {                                  // for ten seconds after a reset, the bar on top has a button that undoes it
   undo = on; $("#undo").hidden = !on;

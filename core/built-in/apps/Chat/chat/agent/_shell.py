@@ -1,4 +1,5 @@
 import json
+import re
 import signal
 import subprocess
 import threading
@@ -64,7 +65,7 @@ class Shell:
                 break
             if turn.stop:
                 proc.send_signal(signal.SIGTERM)
-            elif turn.hurry and not hurried and time.monotonic() - began > 1:       # the user sent a message. Let quick commands finish
+            elif turn.hurry and not hurried and time.monotonic() - began > 1 and _listens(proc):       # the user sent a message. Let quick commands finish
                 hurried = True
                 proc.send_signal(signal.SIGUSR1)
         said = first.value
@@ -134,6 +135,15 @@ class _Line:
     def ready(self, wait: float) -> bool:
         self._thread.join(wait)
         return not self._thread.is_alive()
+
+
+def _listens(proc: subprocess.Popen[bytes]) -> bool:
+    """If it has said what to do on USR1. Until then, and that can take a while on a busy computer, the signal would end it."""
+    try:
+        caught = re.search(r"SigCgt:\s*(\w+)", Path(f"/proc/{proc.pid}/status").read_text())
+    except OSError:     # it has just ended
+        return False
+    return bool(caught and int(caught[1], 16) >> (signal.SIGUSR1 - 1) & 1)
 
 
 def _first(proc: subprocess.Popen[bytes]) -> _Line:

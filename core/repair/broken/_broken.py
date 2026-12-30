@@ -10,7 +10,7 @@ from urllib.parse import quote
 
 CHAT = "apps/Chat"
 MINE = "apps/repair"
-LAYOUT, TOOLS, SECRETS = "layout", "tools", "secrets"
+LAYOUT, LOOK, TOOLS, SECRETS = "layout", "look", "tools", "secrets"
 WAIT = 5            # seconds for an app to answer
 HANGS = 3           # how many times in a row Chat does not answer when it hangs
 
@@ -18,14 +18,14 @@ HANGS = 3           # how many times in a row Chat does not answer when it hangs
 @dataclass
 class Broken:
     """One thing that is broken, with all that is wrong with it."""
-    what: str           # apps/<name>, layout, tools or secrets
+    what: str           # apps/<name>, layout, look, tools or secrets
     stopped: bool = False       # if it does not run at all
     problems: list[str] = field(default_factory=list)
 
     @property
     def name(self) -> str:
         """What the user calls it."""
-        return {LAYOUT: "the layout", TOOLS: "a tool of your agent", SECRETS: "your secrets"}.get(self.what) or f"the {self.what.partition('/')[2]} app"
+        return {LAYOUT: "the layout", LOOK: "the look", TOOLS: "a tool of your agent", SECRETS: "your secrets"}.get(self.what) or f"the {self.what.partition('/')[2]} app"
 
     @property
     def can_be_repaired(self) -> bool:
@@ -97,4 +97,6 @@ def _what(problem: dict[str, Any]) -> str | None:
         return None if what == MINE else what
     if place.endswith("/layout.json"):
         return LAYOUT
+    if place.endswith("/look.json"):
+        return LOOK
     return {"agent": TOOLS, "secrets": SECRETS}.get(place)

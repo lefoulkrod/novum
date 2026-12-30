@@ -13,7 +13,7 @@ class Before:
 
     def keep(self, what: str, anew: bool) -> Path | None:
         """Where they are now. None if there are none, such as for a built-in app. If not anew, those that are kept already stay."""
-        name = {"layout": "layout.json"}.get(what, what)
+        name = {"layout": "layout.json", "look": "look.json"}.get(what, what)
         source, to = self._home / name, self._to / name
         if to.exists() and not anew:
             return to

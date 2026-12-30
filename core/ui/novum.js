@@ -1,11 +1,11 @@
 // For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
 // and gets a message
-// {novum: 1, tokens: "<the tokens that /home/agent/style.css sets>", shared: {<what views told each other>}, open: <if it is on the page now>} from the page.
+// {novum: 1, tokens: "<the tokens that the look and /home/agent/style.css set>", shared: {<what views told each other>}, open: <if it is on the page now>} from the page.
 const novum = (() => {
   const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
   let shared = null;                                  // not known yet
   const looks = [];
-  const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that /home/agent/style.css sets, as in the page
+  const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that the look and /home/agent/style.css set, as in the page
   const at = (file, folder = "") => `/apps/${encodeURIComponent(app)}/${folder}${encodeURIComponent(file)}`;
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
   const check = r => { if (!r.ok) throw Error(`novum: ${r.url} gave ${r.status}`); return r; };
