@@ -1,16 +1,11 @@
 // ---- keeping in step with the layout file ----
 
-import { $, el, post, stage, state } from "./common.js";
+import { $, el, post, redraw, save, state } from "./common.js";
 import { drag } from "./drag.js";
-import { draw, morph } from "./draw.js";
-import { answers, repair } from "./repair.js";
-import { setup } from "./setup.js";
 import { arrive, has, was } from "./tree.js";
-import { forget, frames, reload, tell } from "./views.js";
+import { forget, frames, reload, restyle } from "./views.js";
 
-export let views = [];         // what /api/views said last
 let version = null;     // of the layout file
-export let first = null;       // the layout that novum starts with
 let release;            // the version of novum that this page is of
 let mark = "", asking = null;   // what the server calls all that this page knows, and the request that waits for something else. See unsure
 let saves = 0, saving = Promise.resolve();      // how many saves are not done, and the last of them
@@ -34,8 +29,7 @@ function understand(l) {                              // take what makes sense, 
 function turn(l) { state.page = understand(l); state.layout = state.page.spaces.find(s => s.name === state.page.space) ?? state.page.spaces[0]; }
 let style = "[null,null]", sheets = [];      // which versions of the look and of style.css are on, and their elements
 export let currentLook = null;        // its name, and if the user or the agent picked it
-export let tokens = "";        // what they set. The views get those too
-function restyle(picked, own) {                        // own is style.css, which comes last, so that what the agent sets there wins
+function dress(picked, own) {                          // own is style.css, which comes last, so that what the agent sets there wins
   const now = JSON.stringify([picked, own]);
   if (now === style) return;
   style = now;
@@ -45,10 +39,9 @@ function restyle(picked, own) {                        // own is style.css, whic
     old.forEach(s => s.remove());
     // Only the tokens and the color scheme go to the views. Other rules are for this page.
     const token = (r, p) => p.startsWith("--") || p === "color-scheme" ? `${p}: ${r.style.getPropertyValue(p)};` : "";
-    tokens = sheets.flatMap(s => [...s.sheet?.cssRules || []]).filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n");
-    stage.querySelectorAll("iframe").forEach(f => tell(f));
+    restyle(sheets.flatMap(s => [...s.sheet?.cssRules || []]).filter(r => r.selectorText === ":root").map(r => `:root { ${[...r.style].map(p => token(r, p)).join(" ")} }`).join("\n"));
     drawTab();
-    if (state.layout) draw();
+    if (state.layout) redraw();
   };
   let left = sheets.length;
   if (!left) return done();
@@ -78,8 +71,7 @@ export async function pickLook(name) {
   if (!r?.ok) complain("The look could not be changed.");
   await refresh();
 }
-export function save(smooth) {
-  if (smooth) morph(); else draw();
+addEventListener("save", () => {
   saves++;
   state.page.space = state.layout.name;
   const mine = JSON.stringify(state.page);
@@ -88,9 +80,10 @@ export function save(smooth) {
     const r = await post("/api/layout", { layout: JSON.parse(mine), version });
     if (r.ok) version = (await r.json()).version; else unsure();      // the agent changed the file: take that one
   }).catch(unsure).finally(() => { saves--; });
-}
+});
+const heard = yes => { dispatchEvent(new CustomEvent("answers", { detail: yes })); };      // if novum answers
 function unsure() { version = null; mark = ""; asking?.abort(); }      // read the layout anew, now
-document.addEventListener("visibilitychange", () => { if (document.hidden) { asking?.abort(); answers(true); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { asking?.abort(); heard(true); } });
 export async function follow() {                      // for ever. The server answers when something changed
   while (true) {
     // Nobody sees this page. A browser has only 6 connections to novum for all its tabs, so this one gives its own back
@@ -105,30 +98,30 @@ export async function refresh(signal) {               // with a signal, it waits
   let now;
   mark = "";                                          // until all of the answer is used
   try { now = await (await fetch("/api/views" + (knew && "?after=" + knew), { signal })).json(); }
-  catch (e) { if (e.name !== "AbortError") answers(false); return; }
-  answers(true);
+  catch (e) { if (e.name !== "AbortError") heard(false); return; }
+  heard(true);
   try {
     if (drag || saves || began !== version) return;
     release ??= now.release;
     if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
     currentLook = now.look;
-    restyle(now.look.version, now.style ?? null);
-    first = now.first.spaces[0];
-    const before = JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
-    views = now.views;
-    let changed = before !== JSON.stringify([views.map(v => [v.name, v.title, v.problem])]);
+    dress(now.look.version, now.style ?? null);
+    state.first = now.first.spaces[0];
+    const before = JSON.stringify([state.views.map(v => [v.name, v.title, v.problem])]);
+    state.views = now.views;
+    let changed = before !== JSON.stringify([state.views.map(v => [v.name, v.title, v.problem])]);
     if (now.layout && now.version !== version) { turn(now.layout); version = now.version; changed = true; }
     if (!state.layout) { turn(now.first); changed = true; }
     if (!now.layout) version = now.version;
     if (!told && now.setup) forget();
     if (!told) dispatchEvent(new Event("ready"));       // for index.html
     told = true; say();
-    const fresh = views.filter(v => !v.problem && !state.page.spaces.some(s => has(s, v.name)) && !state.page.closed.includes(v.name));
+    const fresh = state.views.filter(v => !v.problem && !state.page.spaces.some(s => has(s, v.name)) && !state.page.closed.includes(v.name));
     if (fresh.length && now.layout) {
       for (const v of fresh) if (v.built_in) state.page.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
-    } else if (changed) morph();
-    setup(now.setup); repair(now.repair);
+    } else if (changed) redraw(true);
+    dispatchEvent(new CustomEvent("news", { detail: now }));       // for setup.js and repair.js
     if (!reload()) mark = now.mark;
   } catch (e) { console.error(e); }
 }
@@ -140,7 +133,7 @@ export async function reset() {
   const r = await post("/api/layout/reset");
   if (!r.ok) throw Error("reset did not work");
   for (const f of frames.values()) { f.next?.remove(); f.remove(); }        // load the chat again too
-  frames.clear(); state.front = null; unsure(); state.layout = null; was.clear(); restyle(null, null);
+  frames.clear(); state.front = null; unsure(); state.layout = null; was.clear(); dress(null, null);
 }
 export function offer(text, act) {                   // for ten seconds after a reset, or after a space is removed, the bar on top has a button that undoes it
   undo = text ? { text, act: () => { offer(); act(); } } : null; $("#undo").hidden = !undo; $("#undo span").textContent = text ?? "";
