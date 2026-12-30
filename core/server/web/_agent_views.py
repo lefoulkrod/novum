@@ -24,20 +24,24 @@ class AgentViews(Page):
     They can use the same APIs."""
     call_headers: ClassVar = {}
 
-    def may_show(self) -> bool:
-        return not self.site.apps.locked
-
     def do_GET(self) -> None:
         if self.path.partition("?")[0] == "/":
             return self.send({"error": "not found"}, code=404)
         super().do_GET()
+
+    def send_view(self) -> None:
+        app, name = self.app()
+        if not app:
+            return self.send({"error": "not found"}, code=404)
+        in_data = name.startswith("data/")
+        self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
 
     def do_POST(self) -> None:
         """Save a data file: /apps/<app>/data/<name>.json. Or run a program: /apps/<app>/<program>, with a list of arguments."""
         app, name = self.app()
         if not app or re.match(r"/apps/[^/]+/api/", self.path):
             return super().do_POST()
-        if not self.may_show() or not name or not self.is_json():
+        if not name or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             value = json.loads(self.body())

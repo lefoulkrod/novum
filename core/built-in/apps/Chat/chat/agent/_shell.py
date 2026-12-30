@@ -10,6 +10,7 @@ from typing import Any
 
 from chat.files import read_lines
 from chat.plugins import Tools
+from chat.problems import Problems
 from chat.programs import Programs
 
 from ._turn import Turn
@@ -21,11 +22,13 @@ type Notify = Callable[[str, str, list[str]], None]        # is given the chat, 
 
 
 class Shell:
-    """The one tool the model has. It is a tool like the others, so the agent can change it."""
+    """The one tool the model has. It is a tool like the others, so the agent can change it. When its own does not work, the built-in one runs until it changes."""
 
-    def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs) -> None:
+    def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs, problems: Problems) -> None:
         """home is where commands run. background is a folder for a note of each command that runs there."""
-        self._tools, self._home, self._background, self._programs = tools, home, background, programs
+        self._tools, self._home, self._background, self._programs, self._problems = tools, home, background, programs, problems
+        self._wrong = ""
+        self._broken = 0        # when its own was last changed, if that one does not work
 
     def definition(self) -> dict[str, Any]:
         return {"type": "function", "function": {
@@ -48,10 +51,12 @@ class Shell:
             wait = WAIT if wait is None else float(wait)
         except (TypeError, ValueError):
             wait = WAIT
-        tool = self._tools.find("shell")
+        tool = self._pick()
         try:
             proc = self._programs.start([tool, "--wait", str(wait)], tool.parent, subprocess.PIPE, given=command)
         except OSError as e:        # such as when its first line names a program that is not there
+            if self._gave_up(tool, str(e)):
+                return self.run(cid, turn, command, wait, notify)
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}, False
         began, first = time.monotonic(), _first(proc)
         hurried = False
@@ -66,7 +71,10 @@ class Shell:
         said = first.value
         if not said:
             self._programs.kill(proc)
-            return {"role": "tool", "tool_name": "shell", "content": f"[the shell stopped with exit code {proc.wait()}, the result is not known]"}, False
+            why = f"the shell stopped with exit code {proc.wait()}"
+            note = f". This was your own, {tool}. The built-in one runs until you change it" if self._gave_up(tool, why) else ""
+            return {"role": "tool", "tool_name": "shell", "content": f"[{why}, the result is not known{note}]"}, False
+        self._problems.set("shell", self._wrong if self._broken else None)
         status = said["status"]
         if said["running"]:
             why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn.hurry and wait > 0 else ""
@@ -81,6 +89,21 @@ class Shell:
         if said["images"]:
             result["images"] = said["images"]
         return result, said["running"] and wait > 0
+
+    def _pick(self) -> Path:
+        tool = self._tools.find("shell")
+        if tool == self._tools.built_in("shell") or tool.stat().st_ctime_ns != self._broken:
+            self._broken = 0
+            return tool
+        return self._tools.built_in("shell")
+
+    def _gave_up(self, tool: Path, why: str) -> bool:
+        """If it was its own that did not work, so that the built-in one runs from now on."""
+        if tool == self._tools.built_in("shell"):
+            return False
+        self._broken, self._wrong = tool.stat().st_ctime_ns, f"{tool} does not work, so the built-in one runs until it changes. {why}"
+        self._problems.set("shell", self._wrong)
+        return True
 
     def report_lost(self, notify: Notify) -> None:
         """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""

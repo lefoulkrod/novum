@@ -1,6 +1,6 @@
 // ---- drawing. The iframes never move in the page, only on it, because moving one would load it again ----
 
-import { $, el, icon, placeRescue, stage, state } from "./common.js";
+import { $, el, icon, stage, state } from "./common.js";
 import { drag, moveBar, startBar, startEdge, startMove } from "./drag.js";
 import { launch, pulse } from "./command-center.js";
 import { choose, chooseBar } from "./menus.js";
@@ -56,7 +56,6 @@ export function draw() {
   document.body.classList.toggle("full", !!full());
   document.body.classList.toggle("thin", thin());
   $("#collapse").title = $("#collapse").ariaLabel = thin() ? "Show the whole bar" : "Collapse this bar";
-  seatRescue();
   const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--gap"));
   GAP = gap >= 0 ? gap : 8;
   const all = arrange();
@@ -110,12 +109,6 @@ export function draw() {
   order.textContent = rules.join("\n"); before = sizes; lifted = now;
   if (focus) stage.querySelector(`[data-at="${CSS.escape(focus)}"]`)?.focus();
 }
-// The thin bar has only the arrow, and the recovery button comes back with the rest of the bar.
-// It is there too if a style hides the arrow, or if the bar is not really thin because its style did not load
-const bar = $("header"), arrow = $("#collapse");
-export function seatRescue() {
-  placeRescue(!arrow.offsetWidth ? 15 : thin() && bar.offsetHeight < 40 ? null : 43);
-}
 function placeBar(b) { put(b.el, b, 2); b.el.ariaValueNow = Math.round(100 * size(b.a) / (size(b.a) + size(b.b))); }
 function placeView(g) {                               // under the tabs of its group, inside the border
   const r = { x: g.x + g.line.left, y: g.y + g.strip, w: g.w - g.line.both, h: g.h - g.strip - g.line.top };
@@ -136,7 +129,7 @@ export function move() {                              // puts what is drawn at i
 }
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export function morph() {                                    // draw, and let the browser slide what moved to its new place
-  // Meanwhile nothing on the page can be clicked, also not the recovery button. So not when there was nothing before, or when nobody sees it
+  // Meanwhile nothing on the page can be clicked. So not when there was nothing before, or when nobody sees it
   if (!document.startViewTransition || calm.matches || drag || document.hidden || !groups.length || settingUp()) return draw();
   let drawn = false;
   document.startViewTransition(() => { drawn = true; draw(); }).ready.catch(() => {});      // it is skipped when the next one starts

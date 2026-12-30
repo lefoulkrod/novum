@@ -2,7 +2,6 @@ import html
 import os
 import re
 import threading
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,28 +20,31 @@ class App:
 class Apps:
     """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, built_in: Path, own: Path | None, tools: list[Path], data: Callable[[str], Path], watch: Watch) -> None:
-        """built_in has the apps that novum comes with, and own those of the agent. One in own runs instead of a built-in one with its name. In
-        recovery mode there is no own. tools are folders of programs that a view may run too, and the first that has one counts. data(name) is where
-        the app with that name keeps what it saves."""
-        self._built_in, self._own, self._tools, self._data = built_in, own, tools, data
-        self.locked = own is None       # the agent cannot have changed them
+    def __init__(self, built_in: Path, own: Path, fixed: Path, tools: list[Path], watch: Watch) -> None:
+        """built_in has the apps that novum comes with, and own those of the agent. One in own runs instead of a built-in one with its name, but not
+        instead of fixed, which is one app. tools are folders of programs that a view may run too, and the first that has one counts."""
+        self._built_in, self._own, self._fixed, self._tools = built_in, own, fixed, tools
         self._watch = watch
         self._lock = threading.Lock()
         self._seen: tuple[int, list[dict[str, Any]]] = (-1, [])     # the views, and the count of the watch when they were looked at
         for folder in (built_in, own):
-            if folder:
-                watch.add(folder)
+            watch.add(folder)
+
+    def data(self, name: str) -> Path:
+        """Where the app with that name keeps what it saves, also one that is built in."""
+        return self._own / name / "data"
 
     def all(self) -> dict[str, App]:
         found = {}
         for folder in (self._built_in, self._own):
-            for d in sorted(folder.glob("[!.]*")) if folder else []:
+            for d in sorted(folder.glob("[!.]*")):
                 try:
                     if d.is_dir() and (d.name not in found or _is_version(d)):
-                        found[d.name] = App(d.name, d, self._data(d.name), (self._built_in / d.name).is_dir())
+                        found[d.name] = App(d.name, d, self.data(d.name), (self._built_in / d.name).is_dir())
                 except OSError:
                     pass
+        name = self._fixed.name
+        found[name] = App(name, self._fixed, self.data(name), built_in=True)
         return found
 
     def views(self) -> list[dict[str, Any]]:

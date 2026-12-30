@@ -15,9 +15,9 @@ import sys
 import time
 from pathlib import Path
 
-RECOVERY = "NOVUM_RECOVERY" in os.environ       # then nothing of the agent's is used: not its tools, and not its profile
+BUILT_IN = "NOVUM_BUILT_IN" in os.environ       # then nothing of the agent's is used: not its tools, and not its profile
 HOME, OUTPUT = Path("/home/agent"), Path("/tmp/shell")
-TOOLS = ("" if RECOVERY else "/home/agent/tools:") + "/core/built-in/tools:/core/tools"
+TOOLS = ("" if BUILT_IN else "/home/agent/tools:") + "/core/built-in/tools:/core/tools"
 SHOW = 20_000       # characters of output that are shown
 KEEP = 24 * 3600    # seconds that output is kept after something last wrote to it
 
@@ -51,7 +51,7 @@ def ended(proc, job):
     parts = text(codes).split()     # a failure earlier in a pipe is easy to miss
     if parts and parts[-1] == str(proc.returncode) and any(p not in ("0", "141") for p in parts[:-1]):
         status += f", but parts of the pipe ended with {' | '.join(parts)}"
-    for suffix in (".codes", ".sh"):
+    for suffix in (".codes", ".sh", ".begun"):
         job.with_suffix(suffix).unlink(missing_ok=True)
     return status
 
@@ -86,22 +86,31 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     clean()
     job = OUTPUT / str(time.time_ns())
-    script, out, codes = (job.with_suffix(s) for s in (".sh", ".txt", ".codes"))
+    script, out, codes, begun = (job.with_suffix(s) for s in (".sh", ".txt", ".codes", ".begun"))
     # The command goes in a file, so that `pkill -f` and `pgrep -f` do not match the shell that runs them.
-    script.write_text(f"PATH={TOOLS}:$PATH\ntrap 'echo \"${{PIPESTATUS[*]}}\" > {codes}' EXIT\n{command}\n")
-    bash = ["/bin/bash", "--noprofile", "--norc", script] if RECOVERY else ["/bin/bash", "-l", script]
-    with out.open("wb") as f:
-        # In a group of its own, so that ending it also ends what it started
-        proc = subprocess.Popen(bash, cwd=HOME, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                                env={**os.environ, "NOVUM_JOB": str(job)})
+    script.write_text(f": > {begun}\nPATH={TOOLS}:$PATH\ntrap 'echo \"${{PIPESTATUS[*]}}\" > {codes}' EXIT\n{command}\n")
+
+    def start(*how):
+        with out.open("wb") as f:       # in a group of its own, so that ending it also ends what it started
+            return subprocess.Popen(["/bin/bash", *how, script], cwd=HOME, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                                    env={**os.environ, "NOVUM_JOB": str(job)})
+
+    plain, note = ("--noprofile", "--norc"), ""
+    proc = start(*(plain if BUILT_IN else ("-l",)))
     began = time.monotonic()
-    while proc.poll() is None and not asked["hurry"] and (asked["stop"] or time.monotonic() - began < args.wait):
+    while True:
+        if proc.poll() is not None:
+            if begun.exists() or asked["stop"] or note:
+                break
+            proc, note = start(*plain), f". {HOME}/.profile ended the shell before this began, so it ran without that file. Repair it"
         if asked["stop"]:
             end(proc)
+        elif asked["hurry"] or time.monotonic() - began >= args.wait:
+            break
         time.sleep(0.02)
 
     running = proc.returncode is None
-    status = f"still running, pid {proc.pid}, output in {out}" if running else ended(proc, job)
+    status = f"still running, pid {proc.pid}, output in {out}" if running else ended(proc, job) + note
     shown = part(out, SHOW + 1)
     if len(shown) > SHOW:
         shown = f"{shown[:SHOW // 2]}\n[... middle cut, full output in {out} ...]\n{part(out, SHOW // 2, end=True)}"

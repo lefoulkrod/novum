@@ -1,6 +1,6 @@
 // ---- setup: where the models come from ----
 
-import { $, closeMenu, el, icon, post, recovery, secretsAt, stage } from "./common.js";
+import { $, closeMenu, el, icon, post, secretsAt, stage } from "./common.js";
 import { go } from "./command-center.js";
 import { currentLook, ownColors, pickLook, refresh, setScheme } from "./sync.js";
 import { tell } from "./views.js";
@@ -45,8 +45,8 @@ function screen(back, title, ...inside) {             // a new one in the place 
   if (needed) box.dataset.first = 1;
   const head = make("div", "head", {}, back && button(draw("previous"), back, "quiet back", { ariaLabel: "Back" }), make("h1", "", { textContent: title }));
   const main = make("main", "", {}, title && head, ...inside);
-  box.replaceChildren(main, !needed || recovery.on ? button(draw("close"), close, "quiet close", { ariaLabel: "Close", title: "Close" }) : "");
-  leave = back ?? (needed && !recovery.on ? null : close);
+  box.replaceChildren(main, !needed ? button(draw("close"), close, "quiet close", { ariaLabel: "Close", title: "Close" }) : "");
+  leave = back ?? (needed ? null : close);
   return there;
 }
 function wrong(text, title = "") {                    // the first line says it in plain words, and the rest is what the service said
@@ -145,7 +145,7 @@ async function models(p) {
   const there = screen(() => p.ready ? pick() : connect(p), `Pick a model from ${p.name}`,
     make("div", "models", {}, make("label", "find", {}, draw("search"), find), list), said, make("div", "foot", {}, text, change, start));
   const rest = () => {
-    text.textContent = "You can pick another in any chat.";
+    text.textContent = "Novum also repairs itself with this model. You can pick another in any chat.";
     change.replaceChildren(p.key?.saved ? button("Replace key", () => connect(p, true), "quiet") : p.address ? button("Change address", () => connect(p), "quiet") : "");
     start.textContent = "Start";
   };
@@ -217,5 +217,3 @@ async function looks(leave) {
   if (!all) return list.replaceChildren(wrong("Novum is not answering. Try again."));
   list.replaceChildren(...all.map(l => choice("look", l.id, l.id === currentLook.name, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
 }
-
-recovery.also.push(() => box.hidden && ["sliders", "Model providers", openSetup]);       // in the menu of the recovery button

@@ -11,7 +11,7 @@ class Tools:
     of the agent's with the same name runs instead."""
 
     def __init__(self, own: Path | None, *built_in: Path) -> None:
-        """The folders with them. own is that of the agent. In recovery mode there is none."""
+        """The folders with them. own is that of the agent, or None to use only what novum comes with."""
         self._own, self._built_in = own, built_in
 
     def find(self, name: str) -> Path:

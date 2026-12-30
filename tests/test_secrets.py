@@ -13,7 +13,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
-from harness import IMAGE, NAME, PORT, VIEWS, check, compose, inside, until, web
+from harness import IMAGE, NAME, PORT, VIEWS, check, compose, go, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
 
 SIGN_IN, WINDOW = PORT + 10, PORT + 11
@@ -362,16 +362,16 @@ def test_window():
             wrong: list[str] = []
             page.on("console", lambda m: wrong.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text else None)
             page.on("pageerror", lambda e: wrong.append(str(e)))
-            page.goto(f"http://localhost:{WINDOW}/")
+            go(page, f"http://localhost:{WINDOW}/")
             for part in (window_adds, window_refuses, window_replaces, window_for_setup, window_removes, window_without_answer):
                 try:
                     part(page)
                 except Exception as e:      # the next part can still say something
                     check(part.__name__, False, f"{e}\n{page.locator('body').inner_text()}")
                 page.goto("about:blank")
-                page.goto(f"http://localhost:{WINDOW}/")
+                go(page, f"http://localhost:{WINDOW}/")
             check("the window has no errors of its own", not wrong, wrong)
-            page.goto(f"http://localhost:{PORT}/")
+            go(page, f"http://localhost:{PORT}/")
             with context.expect_page() as opened:
                 page.get_by_role("button", name="Secrets", exact=True).click()
             opened.value.wait_for_load_state()
@@ -470,7 +470,7 @@ def window_for_setup(page: Page):
     """Setup opens the window with a link that says what the key is for. The agent can write such a link, and save a secret before it."""
     def opens(more):
         page.goto("about:blank")
-        page.goto(f"http://localhost:{WINDOW}/#light&{more}")
+        go(page, f"http://localhost:{WINDOW}/#light&{more}")
         expect(page.locator("#only b")).to_be_visible()
         return page.locator("#one h1").inner_text(), page.locator("#only b").inner_text(), page.locator("input:visible, textarea:visible").count()
 

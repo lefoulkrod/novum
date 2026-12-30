@@ -30,10 +30,8 @@ def make_folder(folder: Path) -> None:
 
 
 def main() -> None:
-    own_tools = None if "NOVUM_RECOVERY" in os.environ else HOME / "tools"      # nothing in the agent's home is used then
-    tools = Tools(own_tools, CORE / "built-in" / "tools", CORE / "tools")
-    own_providers = own_tools and HOME / "providers"
-    folders = [DATA / "chats", DATA / "plugins", *(f for f in (own_tools, own_providers) if f)]
+    tools, providers = Tools(HOME / "tools", CORE / "built-in" / "tools", CORE / "tools"), Tools(HOME / "providers", CORE / "built-in" / "providers")
+    folders = [DATA / "chats", DATA / "plugins", HOME / "tools", HOME / "providers"]
 
     def make_folders() -> None:
         for folder in folders:
@@ -46,9 +44,9 @@ def main() -> None:
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
     chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
     plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
-    model = Model(HOME / "model.json", chats, Tools(own_providers, CORE / "built-in" / "providers"), programs, problems)
-    shell = Shell(tools, HOME, DATA / "background", programs)
-    briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems)
+    model = Model(HOME / "model.json", chats, providers, programs, problems)
+    shell = Shell(tools, HOME, DATA / "background", programs, problems)
+    briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems, HOME / "apps" / "repair" / "data" / "now.json")
     agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()

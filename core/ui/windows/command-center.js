@@ -1,6 +1,6 @@
 // ---- the command center ----
 
-import { $, closeMenu, el, icon, mac, recoveryItems, secretsAt, state } from "./common.js";
+import { $, closeMenu, el, icon, mac, secretsAt, state } from "./common.js";
 import { drag } from "./drag.js";
 import { groups } from "./draw.js";
 import { arrangements } from "./menus.js";
@@ -42,7 +42,6 @@ function entries() {
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: "Undo the reset", act: unreset, note: "Puts back what Reset moved aside" }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
-    ...recoveryItems().map(([icon, text, act, note]) => ({ head: "Actions", icon, text, act, note })),
   ];
 }
 function find() {                                     // what fits the words that are typed

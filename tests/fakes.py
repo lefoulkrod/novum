@@ -5,6 +5,11 @@ FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 broken = []
+def repair(messages):
+    """What the agent that repairs does: /tmp/repair.json has {part of the first message: [[commands, answer] for each message to it]}. Without that, there is no answer."""
+    said = [m["content"] for m in messages if m["role"] == "user"]
+    turns = next(t for part, t in json.load(open("/tmp/repair.json")).items() if part in said[0])
+    return turns[min(len(said), len(turns)) - 1]
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "talk", "capabilities": ["completion"]}]}')
@@ -20,7 +25,11 @@ class H(BaseHTTPRequestHandler):
             for m in body["messages"]:
                 if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
                 elif m["role"] == "tool": ran += 1
+                elif m["role"] == "user": ran = 0 if "You are novum itself" in body["messages"][0]["content"] else ran
             m = {"role": "assistant", "content": "done"}
+            if "You are novum itself" in body["messages"][0]["content"]:
+                try: todo, m["content"] = repair(body["messages"])
+                except (OSError, StopIteration): self.send_response(503); self.end_headers(); self.wfile.write(b"busy"); return
             if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
             parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "eval_count": 10}]
             if body["messages"][-1]["content"] == "BREAK":
