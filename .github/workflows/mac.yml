@@ -102,4 +102,6 @@ jobs:
           gh release create "$TAG" Novum.dmg --repo "$GITHUB_REPOSITORY" --verify-tag --title "Novum ${TAG#v}, an early version" --notes \
           "Novum for Macs with an Apple chip, with macOS 14 or newer. Open Novum.dmg and drag Novum to Applications. This is an early version, so expect rough edges.
 
+          Your agent has a computer of its own inside the app. From there it can reach the internet, your home network and the programs on your Mac that listen to the network. It cannot see the files on your Mac.
+
           To update, do the same again and replace the old one. What you and your agent made is kept, in Library/Application Support/Novum."

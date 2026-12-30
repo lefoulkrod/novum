@@ -197,19 +197,19 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         }.resume()
     }
 
-    /// Says so when GitHub has a newer version. An update replaces the app, and what the agent made is not in the app
+    /// Says so when GitHub has a newer version, which is a release with a tag such as v0.1.0. An update replaces the app, and what the agent made is not in the app
     private func lookForUpdate() {
         guard let this = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String else { return }
         URLSession.shared.dataTask(with: URL(string: "https://api.github.com/repos/lefoulkrod/novum/releases/latest")!) { data, _, _ in
             guard let data, let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let tag = release["tag_name"] as? String,
-                  tag.dropFirst().compare(this, options: .numeric) == .orderedDescending else { return }
+                  tag.hasPrefix("v"), tag.dropFirst().compare(this, options: .numeric) == .orderedDescending else { return }
             DispatchQueue.main.async {
                 let alert = NSAlert()
                 alert.messageText = "Novum \(tag.dropFirst()) is out"
                 alert.informativeText = "You have \(this). Download the new one, quit Novum and put it in Applications in place of this one. What you and your agent made is kept."
                 alert.addButton(withTitle: "Download")
                 alert.addButton(withTitle: "Later")
-                if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://github.com/lefoulkrod/novum/releases/latest")!) }
+                if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(URL(string: "https://github.com/lefoulkrod/novum/releases/tag/\(tag)")!) }
             }
         }.resume()
     }
