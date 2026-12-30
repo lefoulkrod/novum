@@ -56,7 +56,7 @@
   .wrong { display: grid; gap: var(--space-1); max-height: 9rem; overflow-y: auto; padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
   .wrong b { font-weight: var(--weight-medium); }
 
-  main:has(.looks) { width: min(48rem, 100%); }
+  
   .middle { justify-content: center; }
   .schemes { justify-self: center; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-full); background: var(--color-soft); }
   .looks input, .schemes input { position: absolute; opacity: 0; }
@@ -64,7 +64,7 @@
   .schemes span { display: block; padding: var(--space-1) var(--space-4); border-radius: var(--radius-full); color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--weight-medium); }
   .schemes :checked + span { background: var(--color-surface); color: var(--color-text); box-shadow: var(--shadow-sm); }
   .schemes :focus-visible + span { outline: 2px solid var(--color-accent); }
-  .looks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); min-height: 17.5rem; }
+  .looks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); min-height: 21.5rem; }
   .looks > .waiting, .looks > .wrong { grid-column: 1 / -1; place-self: center; }
   .looks label { display: grid; align-content: start; gap: var(--space-2); text-align: center; border-radius: var(--radius-lg); }
   .looks b { font-weight: var(--weight-medium); }
@@ -87,5 +87,5 @@
   .sample .box i { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--color-accent); }
 }
 @keyframes turn { to { rotate: 360deg; } }
-@media (max-width: 640px) { #setup { padding: 3.5rem var(--space-2) var(--space-2); main { padding: var(--space-5) var(--space-4); } } #setup .providers { grid-template-columns: 1fr; } #setup .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { #setup { padding: 3.5rem var(--space-2) var(--space-2); main { padding: var(--space-5) var(--space-4); } } #setup .providers { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { #setup .spin { animation: none; } }

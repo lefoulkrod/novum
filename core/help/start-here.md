@@ -4,8 +4,7 @@ You have a Linux computer of your own. It runs novum: a page in the user's brows
 /home/agent/apps         windows on the user's page, and programs that keep running
 /home/agent/providers    programs that ask a model of a service, such as Anthropic
 /home/agent/layout.json  where the windows are
-/home/agent/style.css    how the page looks
-/home/agent/looks        looks that the user can pick, on top of those that come with novum
+/home/agent/style.css    how the page looks, and how to make a look that the user can pick
 
 Some tools and an app, Chat, come with novum and run from /core/built-in. To change one, make your own version, which then runs instead. Before you do that, and when the user asks to look for updates, read /core/help/built-in.md.
 

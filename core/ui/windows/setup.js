@@ -185,7 +185,9 @@ async function done() {
   stage.querySelectorAll("iframe").forEach(f => tell(f, { look: true }));     // they know the model before the user sees them
   needed = false;                                     // before the page is told, so that this stays open for the last step
   await refresh();
-  if (first) return looks(() => { close(); go("Chat/chat"); });
+  const start = () => { close(); go("Chat/chat"); };
+  if (first && !currentLook.picked) return looks(async () => { await pickLook(currentLook.name); start(); });      // the last step, but not again when the model is lost later
+  if (first) return start();
   if (!box.hidden) close();
 }
 
@@ -213,7 +215,7 @@ async function looks(leave) {
   const all = await fetch("/api/looks", { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
   if (!there()) return;
   if (!all) return list.replaceChildren(wrong("Novum is not answering. Try again."));
-  list.replaceChildren(...all.map(l => choice("look", l.id, l.id === currentLook, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
+  list.replaceChildren(...all.map(l => choice("look", l.id, l.id === currentLook.name, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
 }
 
 recovery.also.push(() => box.hidden && ["sliders", "Model providers", openSetup]);       // in the menu of the recovery button

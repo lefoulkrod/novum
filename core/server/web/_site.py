@@ -36,7 +36,7 @@ class Site:
         place, version, wrong = self.layout.read()
         style = str(self.layout.style.stat().st_mtime_ns) if self.layout.style.is_file() else None
         name, file, _ = self.looks.picked()
-        look = {"name": name, "version": f"{name} {file.stat().st_mtime_ns}" if file else None}
+        look = {"name": name, "picked": self.looks.file.is_file(), "version": f"{name} {file.stat().st_mtime_ns}" if file else None}
         return {"views": self.apps.views(), "layout": place, "first": self.layout.first(), "version": version, "problem": wrong, "style": style, "look": look,
                 "release": self.release, "recovery": self.recovery.on, "setup": self.providers.missing(), "problems": self.problems.all()}
 

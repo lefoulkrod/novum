@@ -628,11 +628,11 @@ def test_looks():
         return json.loads(web("/api/views")[1])["look"]
     def ids():
         return [look["id"] for look in json.loads(web("/api/looks")[1])]
-    ours = ["slate", "forest", "indigo", "navy", "plum", "teal"]
+    ours = ["slate", "forest", "indigo", "plum"]
     looks = json.loads(web("/api/looks")[1])
     tokens = [set(re.findall(r"(--(?:color|shadow)-[\w-]+):", look["css"])) for look in looks]
     check("novum comes with looks, and each sets every color", ids() == ours and tokens[0] and all(t == tokens[0] for t in tokens), looks)
-    check("it starts with the first one", now() == {"name": "slate", "version": None} and web("/look.css")[0] == 404, now())
+    check("it starts with the first one", now() == {"name": "slate", "picked": False, "version": None} and web("/look.css")[0] == 404, now())
     check("the user can pick one", web("/api/look", {"look": "forest"})[0] == 200 and now()["name"] == "forest" and "Forest" in web("/look.css")[1])
     check("but not one that is not there", web("/api/look", {"look": "../../server/main"})[0] == web("/api/look", {})[0] == 404 and now()["name"] == "forest")
     inside("echo ':root { --color-page: red }' > /home/agent/looks/warm-sand.css; echo '{\"look\": \"warm-sand\"}' > /home/agent/look.json")
@@ -644,9 +644,9 @@ def test_looks():
     check("without its file the first one is on, and that is reported", now()["name"] == "slate" and until(lambda: "warm-sand" in problems().get("/home/agent/look.json", "")), problems())
     inside("echo '[' > /home/agent/look.json")
     check("one that cannot be read is reported too", now()["name"] == "slate" and until(lambda: "cannot be read" in problems().get("/home/agent/look.json", "")), problems())
-    web("/api/look", {"look": "navy"})
-    check("picking one repairs it", now()["name"] == "navy" and until(lambda: "/home/agent/look.json" not in problems()), problems())
-    check("a reset turns it off, and can be undone", web("/api/layout/reset", {})[0] == 200 and now()["name"] == "slate" and web("/api/layout/undo", {})[0] == 200 and now()["name"] == "navy")
+    web("/api/look", {"look": "plum"})
+    check("picking one repairs it", now()["name"] == "plum" and until(lambda: "/home/agent/look.json" not in problems()), problems())
+    check("a reset turns it off, and can be undone", web("/api/layout/reset", {})[0] == 200 and now()["name"] == "slate" and web("/api/layout/undo", {})[0] == 200 and now()["name"] == "plum")
     web("/api/look", {"look": "slate"})
 
 

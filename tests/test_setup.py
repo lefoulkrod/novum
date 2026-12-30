@@ -84,7 +84,7 @@ def first_model(page: Page):
     page.locator(".list button", has_text="gpt-9").click()
     page.get_by_role("button", name="Start").click()
     at(page, "Pick a look")
-    expect(page.locator(".looks b")).to_have_text(["Slate", "Forest", "Indigo", "Navy", "Plum", "Teal"])
+    expect(page.locator(".looks b")).to_have_text(["Slate", "Forest", "Indigo", "Plum"])
     color = "getComputedStyle(document.body).getPropertyValue('--color-accent')"
     first = page.evaluate(color)
     page.locator(".looks label", has_text="Forest").click()
