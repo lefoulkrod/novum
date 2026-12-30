@@ -1,0 +1,44 @@
+#!/bin/sh
+# Builds the Mac app, into mac/out. .github/workflows/mac.yml runs both parts, and publishes what comes out for a tag such as v0.1.0.
+#
+#   mac/build linux         the small Linux and the images of novum in it. Needs Docker on a computer with an ARM processor
+#   mac/build app VERSION   the app and Novum.dmg, on a Mac with Xcode. Needs what the first part made
+#
+# Without $SIGN_AS, the name of a Developer ID certificate, the app opens only on the Mac that built it.
+# With $APPLE_API_KEY_PATH, $APPLE_API_KEY and $APPLE_API_ISSUER, Apple checks the app, so that it opens on every Mac without a warning.
+set -e
+cd "$(dirname "$0")/.."
+out=mac/out
+case $1 in
+  linux)
+    mkdir -p $out/images
+    docker build -t novum . && docker build -t novum-secrets secrets
+    docker save -o $out/images/images.tar novum novum-secrets
+    docker image inspect -f '{{.Id}}' novum novum-secrets > $out/images/version
+    docker build -f mac/linux/Dockerfile --build-context images=$out/images --output type=local,dest=$out/linux .
+    rm -r $out/images ;;
+  app)
+    app=$out/disk/Novum.app; parts=$app/Contents
+    rm -rf $out/disk $out/Novum.dmg; mkdir -p $parts/MacOS $parts/Resources $out/icon.iconset
+    for n in 16 32 128 256 512; do
+      sips -z $n $n mac/app/icon.png --out $out/icon.iconset/icon_${n}x$n.png
+      sips -z $((n*2)) $((n*2)) mac/app/icon.png --out $out/icon.iconset/icon_${n}x$n@2x.png
+    done > /dev/null
+    iconutil -c icns $out/icon.iconset -o $parts/Resources/icon.icns; rm -r $out/icon.iconset
+    swiftc -O -target arm64-apple-macos14.0 mac/app/main.swift -o $parts/MacOS/Novum
+    cp mac/app/Info.plist $parts/; cp -R $out/linux $parts/Resources/linux
+    for key in CFBundleShortVersionString CFBundleVersion; do plutil -replace $key -string "$2" $parts/Info.plist; done
+    if [ -n "$SIGN_AS" ]; then stamp=--timestamp; else stamp=--timestamp=none; fi
+    codesign -s "${SIGN_AS:--}" --options runtime $stamp --entitlements mac/app/rights.plist $app
+    codesign --verify --strict $app
+    ln -s /Applications $out/disk/Applications
+    hdiutil create -quiet -volname Novum -srcfolder $out/disk -format ULMO $out/Novum.dmg
+    if [ -n "$SIGN_AS" ]; then codesign -s "$SIGN_AS" --timestamp $out/Novum.dmg; fi
+    if [ -n "$APPLE_API_KEY_PATH" ]; then
+      xcrun notarytool submit $out/Novum.dmg --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" --wait --timeout 60m
+      xcrun stapler staple $out/Novum.dmg
+      spctl --assess --type open --context context:primary-signature -v $out/Novum.dmg
+    fi
+    ls -l $out/Novum.dmg ;;
+  *) sed -n '2,/^set -e/{/^set -e/d;s/^# \{0,1\}//;p;}' "$0" ;;
+esac

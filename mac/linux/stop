@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stops everything and turns this Linux off
+docker ps -q | xargs -r docker stop -t 5 > /dev/null 2>&1
+pkill dockerd; n=0; while pidof dockerd > /dev/null && [ $n -lt 50 ]; do sleep 0.1; n=$((n+1)); done
+sync; umount /data; echo "novum: off"; poweroff -f
