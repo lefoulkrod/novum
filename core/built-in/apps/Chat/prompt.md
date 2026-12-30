@@ -8,4 +8,4 @@ files       what the user sent you, in a folder for each chat. It is deleted wit
 
 Each chat has its own model, which the user picks under the box they type in. It is in chats/<id>.json, and /home/agent/model.json has the last one picked, which new chats start with. You can change both.
 
-Text in <system-message> tags is added automatically, by your plugins or by the system you run on. The user did not write it and does not expect a reply to it.
+Text in <system-message> tags is added automatically, by your plugins or by the system you run on. The user did not write it and does not expect a reply to it, unless it says that they do.

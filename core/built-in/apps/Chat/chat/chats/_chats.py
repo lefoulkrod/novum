@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import threading
+import time
 from io import BufferedIOBase
 from pathlib import Path
 from typing import Any
@@ -20,14 +21,21 @@ class Chats:
     the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
     programs or novum add. "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
     are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
-    {"provider": "...", "model": "..."} for what answers in it, and "title" if the user gave it a name. A side chat is <id>_side_<letters>.jsonl. It
-    starts as a copy of the other chat, then a system message with "side": "<id of the other chat>". What is known about the other chat counts for it too."""
+    {"provider": "...", "model": "..."} for what answers in it, and "title" if the user gave it a name. "time" is when a message was added, in milliseconds.
+
+    A side chat is <id>_side_<letters>.jsonl. It goes on from another chat and holds only what is its own. Its first line is not a message. It is
+    {"from": "<id of the other chat>", "until": <time>}, and what the other chat holds up to that time comes before the rest. "words" there are what the user
+    asks about, and "about" is the time of a message in the turn where they are. Without that first line, a side chat is one like any other. A system message
+    with "side": "<id of the other chat>" is where the user begins. What is known about the other chat counts for it too.
+
+    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known", "note"}. note is what the model gets of it."""
 
     def __init__(self, folder: Path, sent: Path, log: Path, problems: Problems) -> None:
         """sent is the folder for the files that the user sends, and log the file for what each step cost."""
         self._folder, self._sent, self._log, self._problems = folder, sent, log, problems
         self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
         self._writing = threading.Lock()
+        self._last = 0                          # the time of the last message that was added
         self._used: dict[str, int] = {row["chat"]: int(row["tokens_in"] + row["tokens_out"]) for row in self._steps()}
 
     def _steps(self) -> list[dict[str, Any]]:
@@ -46,6 +54,17 @@ class Chats:
         return self._folder / f"{cid}.waiting"
 
     def read(self, cid: str) -> list[dict[str, Any]]:
+        """All that the agent knows in a chat. In a side chat, that begins with the other one."""
+        own, start = self.own(cid), self.start(cid)
+        return [*_until(self.read(start["from"]), start["until"]), *own] if start else own
+
+    def start(self, cid: str) -> dict[str, Any]:
+        """Where a side chat goes on from. Any other has nothing here."""
+        first = next(iter(read_lines(self.file(cid), "from")), {})
+        return first if isinstance(first.get("from"), str) and isinstance(first.get("until"), int | float) else {}
+
+    def own(self, cid: str) -> list[dict[str, Any]]:
+        """The messages in the file of a chat."""
         key = f"chats/{cid}"
         try:
             messages = read_lines(self.file(cid), "role")
@@ -61,11 +80,31 @@ class Chats:
         return messages
 
     def append(self, cid: str, message: dict[str, Any]) -> None:
-        append_line(self.file(cid), message)
+        with self._writing:
+            self._last = max(self._last + 1, time.time_ns() // 1_000_000)      # no two have the same
+            append_line(self.file(cid), {**message, "time": self._last})
 
-    def copy(self, source: str, cid: str) -> None:
-        """Start a chat with all that another one holds."""
-        shutil.copyfile(self.file(source), self.file(cid))
+    def go_on(self, source: str, history: list[dict[str, Any]], cid: str, words: str, about: float | None) -> None:
+        """Start a side chat that goes on from another one, after history. words are what the user asks about, and about is the time of a message near them."""
+        until = max((m["time"] for m in history if _timed(m)), default=0)
+        append_line(self.file(cid), {"from": source, "until": until, **({"words": words} if words else {}), **({"about": about} if about else {})})
+
+    def talk(self, cid: str) -> list[dict[str, Any]]:
+        """What the user asked in a side chat, each with its answer: {"asked", "files", "answer", "commands"}. An answer is empty until it is there."""
+        own, talk = self.own(cid), list[dict[str, Any]]()
+        for m in own[max((n for n, m in enumerate(own) if "side" in m), default=-1) + 1:]:
+            text = str(m.get("content") or "").strip()
+            if m["role"] == "user" and (not talk or talk[-1]["answer"]):
+                talk.append({"asked": text, "files": [*(m.get("files") or [])], "answer": "", "commands": []})
+            elif m["role"] == "user":       # it was sent while the agent was busy with the one before
+                talk[-1]["asked"] += f"\n\n{text}"
+                talk[-1]["files"] += m.get("files") or []
+            elif m["role"] == "assistant" and talk:
+                calls = [c["function"].get("arguments") for c in m.get("tool_calls") or []]
+                talk[-1]["commands"] += [c for c in calls if isinstance(c, dict)]
+                if not calls:
+                    talk[-1]["answer"] = f"{talk[-1]['answer']}\n\n{text}".strip()
+        return talk
 
     def waiting(self, cid: str) -> list[dict[str, Any]]:
         """Messages the agent has not read yet."""
@@ -150,7 +189,7 @@ class Chats:
         """The name the user gave it, or how it begins."""
         if name := self.about(cid).get("title"):
             return str(name)
-        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self.read(cid) + self.waiting(cid) if m["role"] == "user")
+        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self.own(cid) + self.waiting(cid) if m["role"] == "user")
         return next(first, cid)[:60]
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:
@@ -169,6 +208,15 @@ class Chats:
                 for k in ("tokens_in", "tokens_out", "seconds"):
                     total[k] = round(total[k] + row[k], 1)
         return total
+
+
+def _timed(message: dict[str, Any]) -> bool:
+    return isinstance(message.get("time"), int | float)
+
+
+def _until(messages: list[dict[str, Any]], time: float) -> list[dict[str, Any]]:
+    """Those before the first one that was added later. This also works when the agent made the chat shorter, or wrote some of it itself."""
+    return messages[:next((n for n, m in enumerate(messages) if _timed(m) and m["time"] > time), len(messages))]
 
 
 def _mistake(message: dict[str, Any]) -> str | None:

@@ -10,13 +10,12 @@ from chat.problems import Problems
 
 from ._briefing import Briefing
 from ._shell import Shell
+from ._side import from_side, side_note
 from ._step import Step
 from ._turn import STOPPED, Turn
 
 HOLD = 10           # seconds that somebody waits for news, before being told that there is none
 PAUSE = 0.05        # seconds. What is written together is told together
-SIDE = ("This is a side chat. It began as a copy of {file}. The user asks one thing here, in the next message. "
-        "Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here.")
 
 
 def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -52,22 +51,23 @@ class Agent:
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
 
-    def say(self, cid: str, text: str, side_of: str | None = None, files: Sequence[str] = (), images: Sequence[str] = ()) -> None:
-        """A message from the user. With side_of, a chat that does not exist yet starts as a copy of that one. files is what the user sent with it,
-        and images those pictures that the model is shown."""
-        if side_of:
-            self._branch(side_of, cid)
-        self._start(cid, {"role": "user", "content": text, **({"files": [*files]} if files else {}), **({"images": [*images]} if images else {})})
+    def say(self, cid: str, text: str, files: Sequence[str] = (), images: Sequence[str] = (), side: str | None = None) -> None:
+        """A message from the user. files is what they sent with it, and images those pictures that the model is shown. With side, one of the side chats
+        of this one, they tell this chat what came out of that."""
+        self._start(cid, {"role": "user", "content": text, **({"files": [*files]} if files else {}), **({"images": [*images]} if images else {}),
+                          **({"from_side": from_side(self._chats, cid, side, text)} if side else {})})
 
-    def _branch(self, source: str, cid: str) -> None:
+    def branch(self, source: str, cid: str, words: str = "", about: float | None = None) -> None:
+        """Start a side chat that goes on from another chat, if there is none yet. words are what the user asks about, and about is the time of a message near them."""
         with self._lock:
-            if self._chats.read(cid) or not self._chats.read(source):
+            history = self._chats.read(source)
+            if self._chats.read(cid) or not history:
                 return
-            self._chats.copy(source, cid)
-            for call in _cut_off(self._chats.read(cid))[1]:     # the other chat is in the middle of a step
+            self._chats.go_on(source, history, cid, words, about)
+            for call in _cut_off(history)[1]:     # the other chat is in the middle of a step
                 self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
                                          "content": "[this command runs in the other chat, its result is not known here]"})
-            self._chats.append(cid, {"role": "system", "content": SIDE.format(file=self._chats.file(source)), "side": source})
+            self._chats.append(cid, {"role": "system", "content": side_note(self._chats, cid), "side": source})
 
     def again(self, cid: str) -> None:
         """Go on with a chat that failed, from where it was."""

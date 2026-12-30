@@ -33,8 +33,11 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>                              {"messages", "waiting", "running", "error", "stats", "problems"}
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
                                                   what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text"}, or null
+    GET  /chats/<id>/sides                        its side chats, the oldest first: [{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]. words are
+                                                  what the user asked about, about is the "time" of a message near them, and at is how many messages this chat had then
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
-    POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it starts as a copy of that one
+    POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it is a side chat that goes on from that one,
+                                                  about {"words", "time"}, which can both be left out. With "side", it tells this chat what came out of that side chat of it.
                                                   With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
     POST /chats/<id>/files/<name>                 a file that the user sends, as it is and not in JSON. Gives its {"path"}, for the message that comes after it
     POST /chats/<id>/stop {}
@@ -67,6 +70,8 @@ class _Api(BaseHTTPRequestHandler):
             after = re.search(r"\bafter=(\d+)", self.path.partition("?")[2])
             with contextlib.suppress(OSError):      # the view was closed meanwhile
                 self.send(agent.news(draft[1], int(after[1]) if after else 0))
+        elif sides := re.fullmatch(r"/chats/([\w-]+)/sides", path):
+            self.send([side for cid in sorted(chats.sides(sides[1])) for side in self._side(cid)])
         elif picture := re.fullmatch(r"/chats/([\w-]+)/pictures/(\d+)/(\d+)", path):
             self._send_picture(picture[1], int(picture[2]), int(picture[3]))
         elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
@@ -84,6 +89,16 @@ class _Api(BaseHTTPRequestHandler):
             return self.server.chats.title(cid)
         except (DamagedError, OSError):
             return f"{cid} (damaged)"
+
+    def _side(self, cid: str) -> list[dict[str, Any]]:
+        chats = self.server.chats
+        try:
+            start, talk, all_ = chats.start(cid), chats.talk(cid), chats.read(cid)
+        except (DamagedError, OSError):
+            return []
+        return [{"id": cid, "running": self.server.agent.running(cid), "words": str(start.get("words") or ""), "about": start.get("about"),
+                 "at": max((n for n, m in enumerate(all_) if "side" in m), default=0),
+                 "talk": [{"asked": t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]), "answer": t["answer"]} for t in talk]}]
 
     def _send_chat(self, cid: str) -> None:
         chats, agent = self.server.chats, self.server.agent
@@ -109,7 +124,7 @@ class _Api(BaseHTTPRequestHandler):
             return self.send({"error": "bad request"}, code=400)
         try:
             act = self._asked(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
-        except (ValueError, LookupError, TypeError):
+        except (ValueError, LookupError, TypeError, AttributeError):
             return self.send({"error": "bad request"}, code=400)
         try:
             act()
@@ -150,11 +165,19 @@ class _Api(BaseHTTPRequestHandler):
             case "title":
                 title = " ".join(str(body["title"]).split())
                 return lambda: chats.note(cid, title=title)
-        text, source = str(body["text"]), body.get("from")       # the chat that a side chat starts as a copy of
-        files, images = body.get("files") or [], body.get("images") or []
+        text, files, images = str(body["text"]), body.get("files") or [], body.get("images") or []
         if not all(isinstance(f, str) and chats.has_file(cid, f) for f in [*files, *images]):
             raise LookupError("no such file")
-        return lambda: agent.say(cid, text, source if isinstance(source, str) and re.fullmatch(r"[\w-]+", source) else None, files, images)
+        source, about, side = body.get("from"), body.get("about") or {}, body.get("side")
+        if side and side not in chats.sides(cid):
+            raise LookupError("no such side chat")
+        words, near = str(about.get("words") or ""), about.get("time")
+
+        def say() -> None:
+            if isinstance(source, str) and re.fullmatch(r"[\w-]+", source):
+                agent.branch(source, cid, words, near if isinstance(near, int | float) else None)
+            agent.say(cid, text, files, images, side)
+        return say
 
     def address_string(self) -> str:
         return "novum"      # a socket file has no address
