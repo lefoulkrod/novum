@@ -1,4 +1,13 @@
-// What all files here use. This one uses none of them, so it is always the first to run.
+// What all files here use. A file uses only those further down in this list, and none uses one that uses it back:
+//   main             where the page starts
+//   input, draw      what the user and the views do, and what is on the page
+//   command-center, menus, repair, setup
+//   sync             the layout, the look and what is new, from and to novum
+//   drag, place      moving things, and where they are on the page
+//   views, spaces    the iframes, and the layouts that the user switches between
+//   tree             the layout that is on the page
+//   common
+// The other way, a file says what happened with an event of the window, and whoever has to do something listens: "redraw" and "save" below, and "news" and "answers" in sync.js.
 
 export const $ = s => document.querySelector(s), menu = $("#menu"), stage = $("#stage");
 export const el = (tag, cls, props) => Object.assign(document.createElement(tag), { className: cls || "" }, props);
@@ -7,13 +16,19 @@ export const post = (path, body) => fetch(path, { method: "POST", headers: { "Co
 export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
 // Where the Secrets window is, with the look that this page has now. more is what to open it for. See setup.js
 export const secretsAt = (more = {}) => `${location.protocol}//${location.hostname}:${+location.port + 11}/#${getComputedStyle(document.documentElement).colorScheme}&${new URLSearchParams(more)}`;
-// What more than one file changes. Everything else is changed only by the file that declares it, and the others can only read it.
 export const state = {
   page: null,           // the whole layout file, with every space. See tree.js
   layout: null,         // the space that is on the page: a tree
+  first: null,          // the space that novum starts with
+  views: [],            // what /api/views said last
   front: null,          // the view that a phone shows
   current: null,        // the view that the user is in. The keys are for this one
+  found: null,          // the view that the command center went to, for a moment
+  small: false,         // if this is a phone
+  gap: 8,               // --gap in the style
 };
+export const redraw = smooth => { dispatchEvent(new CustomEvent("redraw", { detail: smooth })); };      // smooth: what moved slides to its new place
+export const save = smooth => { redraw(smooth); dispatchEvent(new Event("save")); };      // after each change of the layout
 
 let opener = null;      // the button that the open menu belongs to
 export function popup(x, y, items, from) {                   // a menu at a place on the page. An item is [icon, text, what it does, more, its key], or null for a line

@@ -4,6 +4,8 @@ import { $, stage, state } from "./common.js";
 import { draw } from "./draw.js";
 import { follow, reset } from "./sync.js";
 import { collapse, thin } from "./tree.js";
+import "./input.js";
+import "./repair.js";
 
 new ResizeObserver(() => state.layout && draw()).observe(stage);
 $("header").onclick = e => { if (e.target.closest("#collapse") || thin() && !e.target.closest("button")) collapse(); };      // the strip opens wherever it is clicked

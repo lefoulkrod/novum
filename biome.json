@@ -10,7 +10,7 @@
       "complexity": { "noImportantStyles": "off", "noUselessEscapeInRegex": "off" },
       "correctness": { "noUndeclaredVariables": "error", "noUnusedImports": "error", "noUnusedVariables": "error", "useParseIntRadix": "off" },
       "style": { "noDescendingSpecificity": "off", "useTemplate": "off" },
-      "suspicious": { "noAssignInExpressions": "off", "useIterableCallbackReturn": "off" }
+      "suspicious": { "noImportCycles": "error", "noAssignInExpressions": "off", "useIterableCallbackReturn": "off" }
     }
   },
   "overrides": [

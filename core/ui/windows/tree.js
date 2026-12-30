@@ -9,19 +9,19 @@
 // A file with a mistake in it changes nothing. The look that the user picked and /home/agent/style.css are added to this page, if there are any.
 // The tokens that it sets in a :root rule are also sent to the views, so that one file restyles everything.
 
-import { stage, state } from "./common.js";
-import { GAP, arrange, morph, small } from "./draw.js";
-import { first, save, views } from "./sync.js";
+import { redraw, save, stage, state } from "./common.js";
 
 export const LEAST = 90;       // pixels: the least that a view is wide or high
 
-export const label = name => views.find(v => v.name === name)?.title ?? name;
-export const ready = name => views.find(v => v.name === name && !v.problem);
+export const label = name => state.views.find(v => v.name === name)?.title ?? name;
+export const ready = name => state.views.find(v => v.name === name && !v.problem);
 export const kids = n => n.row || n.column;
 export const shown = n => n.tabs ? n.tabs.filter(ready) : kids(n).filter(k => shown(k).length);
 export const openTab = n => { const s = shown(n); return s.includes(n.open) ? n.open : s[0]; };
 export const leaves = n => !n ? [] : n.tabs ? [n] : kids(n).flatMap(leaves);
 export const everywhere = (space = state.layout) => [...leaves(space.docked), ...space.windows];
+export const has = (space, name) => everywhere(space).some(n => n.tabs.includes(name));
+export const others = () => state.page.spaces.filter(s => s !== state.layout);
 export const homeOf = name => everywhere().find(n => n.tabs.includes(name));
 export const parentOf = (n, at = state.layout.docked) => !at || at.tabs ? null : kids(at).includes(n) ? at : kids(at).map(k => parentOf(n, k)).find(Boolean) || null;
 export const size = n => n.size ?? 1;
@@ -70,9 +70,9 @@ export function drop(to, names, open) {
   tidy();
 }
 export function arrive(name) {                               // where a view goes that has no place yet
-  if (leaves(first.docked)[0]?.tabs.includes(name)) return dock({ tabs: [name] }, "left");
+  if (leaves(state.first.docked)[0]?.tabs.includes(name)) return dock({ tabs: [name] }, "left");
   const last = state.layout.docked?.row?.at(-1);
-  if (last?.tabs && !last.tabs.some(t => leaves(first.docked).some(n => n.tabs.includes(t)))) { last.tabs.push(name); last.open = name; return; }
+  if (last?.tabs && !last.tabs.some(t => leaves(state.first.docked).some(n => n.tabs.includes(t)))) { last.tabs.push(name); last.open = name; return; }
   const group = { tabs: [name] };
   dock(group, "right");
   const list = state.layout.docked.row;
@@ -98,6 +98,20 @@ function back(name) {                                 // puts a closed view wher
   } else return false;
   return true;
 }
+export function pick(n, name) {
+  state.current = name;
+  if (state.small) { state.front = name; redraw(); return; }
+  if (openTab(n) === name && !raise(n)) return;
+  n.open = name; raise(n);
+  if (full()) state.layout.fill = name;
+  save();
+}
+export function close(...names) {
+  const { fill } = state.layout, home = names.includes(fill) && homeOf(fill);
+  for (const name of names) { if (homeOf(name)) remember(name); take([name]); tidy(); }
+  if (names.includes(fill)) { const next = home && openTab(home); if (next) state.layout.fill = next; else delete state.layout.fill; }      // the next tab is the whole page then
+  state.page.closed.push(...names.filter(name => !others().some(s => has(s, name)))); save(true);
+}
 export function show(name) {
   if (!ready(name)) return;
   const old = JSON.stringify(state.layout);
@@ -107,7 +121,7 @@ export function show(name) {
   n.open = name;
   raise(n);
   if (full()) state.layout.fill = name;
-  if (old !== JSON.stringify(state.layout)) save(true); else morph();
+  if (old !== JSON.stringify(state.layout)) save(true); else redraw(true);
 }
 export function join(name, mate) {                    // shows a view as a tab beside another one, from wherever it is
   const home = homeOf(mate);
@@ -126,7 +140,7 @@ export function minimize(n) {                         // a window becomes a butt
   n.minimized = true;
   save(true);
 }
-export const full = () => !small && state.layout?.fill && ready(state.layout.fill) ? state.layout.fill : null;      // the view that is the whole page. On a phone every view is, so there it is only the first one
+export const full = () => !state.small && state.layout?.fill && ready(state.layout.fill) ? state.layout.fill : null;      // the view that is the whole page. On a phone every view is, so there it is only the first one
 export function fill(name) {                          // the page with a view, or show all windows again if none is given
   if (name) state.layout.fill = name; else delete state.layout.fill;
   save(true);
@@ -136,17 +150,49 @@ export function collapse() {                          // the bar on top becomes 
   if (thin()) delete state.page.header; else state.page.header = "thin";
   save();
 }
+export function arrange() {                                  // the tree as rectangles on the stage
+  const W = stage.clientWidth, H = stage.clientHeight, groups = [], bars = [];
+  const place = (n, x, y, w, h) => {
+    if (n.tabs) { groups.push({ n, x, y, w, h, z: 1 }); return; }
+    const list = shown(n), row = !!n.row, all = list.reduce((a, k) => a + size(k), 0), room = (row ? w : h) - state.gap * (list.length - 1);
+    let at = row ? x : y;
+    list.forEach((k, i) => {
+      const part = room * size(k) / all;
+      if (row) place(k, at, y, part, h); else place(k, x, at, w, part);
+      at += part;
+      if (i < list.length - 1) bars.push({ row, a: k, b: list[i + 1], each: all / room, x: row ? at : x, y: row ? y : at, w: row ? state.gap : w, h: row ? h : state.gap });
+      at += state.gap;
+    });
+  };
+  if (full()) {         // one view is the whole page, with the tabs that are beside it
+    const home = homeOf(full()) ?? { tabs: [full()] };
+    home.open = full();
+    groups.push({ n: home, x: 0, y: 0, w: W, h: H, z: 1 });
+  } else if (state.small) {   // a phone: everything is a tab
+    const names = everywhere().flatMap(shown);
+    if (names.length) groups.push({ n: { tabs: names, open: [state.front, state.layout.fill].find(t => names.includes(t)) ?? names.find(t => leaves(state.first.docked).at(-1)?.tabs.includes(t)) ?? names[0] }, x: 0, y: 0, w: W, h: H, z: 1 });
+  } else {
+    if (state.layout.docked && shown(state.layout.docked).length) place(state.layout.docked, 0, 0, W, H);
+    const last = state.layout.windows.findLast(n => shown(n).length && !n.minimized);
+    state.layout.windows.forEach((n, i) => {
+      if (!shown(n).length || n.minimized) return;
+      const w = Math.min(W, Math.max(160, (n.width ?? 45) / 100 * W)), h = Math.min(H, Math.max(LEAST, (n.height ?? 55) / 100 * H));
+      groups.push({ n, w, h, x: Math.max(0, Math.min(W - w, (n.left ?? 25) / 100 * W)), y: Math.max(0, Math.min(H - h, (n.top ?? 20) / 100 * H)), z: 10 + 3 * i, window: true, front: n === last });
+    });
+  }
+  return { groups, bars };
+}
 export function part(where) {                                // a half or a quarter of the stage as a place for a window: "left", "top right"
-  const W = stage.clientWidth, H = stage.clientHeight, w = (W - GAP) / 2, h = (H - GAP) / 2;
-  return { x: where.includes("right") ? w + GAP : 0, y: where.includes("bottom") ? h + GAP : 0, w, h: /top|bottom/.test(where) ? h : H };
+  const W = stage.clientWidth, H = stage.clientHeight, w = (W - state.gap) / 2, h = (H - state.gap) / 2;
+  return { x: where.includes("right") ? w + state.gap : 0, y: where.includes("bottom") ? h + state.gap : 0, w, h: /top|bottom/.test(where) ? h : H };
 }
 export function tile() {                                     // the windows side by side in rows, with the gap between them. They stay windows
   delete state.layout.fill;
   const W = stage.clientWidth, H = stage.clientHeight, list = arrange().groups.filter(g => g.window).sort((a, b) => a.y - b.y);
-  const across = Math.ceil(Math.sqrt(list.length)), down = Math.ceil(list.length / across), h = (H - GAP * (down - 1)) / down;
+  const across = Math.ceil(Math.sqrt(list.length)), down = Math.ceil(list.length / across), h = (H - state.gap * (down - 1)) / down;
   for (let r = 0; r < down; r++) {
-    const row = list.slice(r * across, (r + 1) * across).sort((a, b) => a.x - b.x), w = (W - GAP * (row.length - 1)) / row.length;
-    row.forEach((g, i) => setPlace(g.n, { x: i * (w + GAP), y: r * (h + GAP), w, h }));
+    const row = list.slice(r * across, (r + 1) * across).sort((a, b) => a.x - b.x), w = (W - state.gap * (row.length - 1)) / row.length;
+    row.forEach((g, i) => setPlace(g.n, { x: i * (w + state.gap), y: r * (h + state.gap), w, h }));
   }
   save(true);
 }
@@ -159,42 +205,6 @@ export function grid() {                                     // every open view 
   state.layout.docked = { column: rows };
   for (const n of rest) dock(n, "right");
   tidy(); delete state.layout.fill; save(true);
-}
-
-// ---- spaces ----
-export const has = (space, name) => everywhere(space).some(n => n.tabs.includes(name));
-export const others = () => state.page.spaces.filter(s => s !== state.layout);
-export const wanted = new Set();                      // views that asked for the user from a space that is not on the page. See views.js
-export const wants = space => [...wanted].find(name => state.page.spaces.find(s => has(s, name)) === space);       // only the first space that has it says so
-export let left = null;       // the name of the space that the user was in before this one
-export function enter(space) {                        // each space is as the user left it
-  if (!space || space === state.layout) return;
-  left = state.layout.name; state.layout = space;
-  const name = wants(space);
-  if (name) { const n = homeOf(name); delete n.minimized; n.open = state.current = name; }
-  save(true);
-}
-const free = (name, but) => { let n = 1, now = name; while (state.page.spaces.some(s => s !== but && s.name === now)) now = `${name} ${++n}`; return now; };
-export function add(name) {                           // what is in it is up to the user
-  const space = { name: free(name), docked: null, windows: [] };
-  state.page.spaces.push(space); enter(space);
-}
-export function pin(space) {                          // in the bar on top, or not. The pinned ones come first, so that the first in the bar has the key 1
-  space.pinned = !space.pinned; state.page.spaces.sort((a, b) => !!b.pinned - !!a.pinned); save();
-}
-export function rename(space, name) {
-  space.name = free(name, space); save();
-}
-export function remove(space) {                       // its views are only closed. Gives what puts it back
-  const all = state.page.spaces, i = all.indexOf(space), here = space === state.layout;
-  all.splice(i, 1);
-  state.page.closed.push(...everywhere(space).flatMap(n => n.tabs).filter(name => !all.some(s => has(s, name))));
-  if (here) enter(all[Math.max(0, i - 1)]); else save();
-  return () => {
-    const back = everywhere(space).flatMap(n => n.tabs);
-    state.page.closed = state.page.closed.filter(name => !back.includes(name));
-    space.name = free(space.name); state.page.spaces.splice(i, 0, space); if (here) enter(space); else save();
-  };
 }
 
 const percent = (v, all) => Math.round(v / all * 1000) / 10;

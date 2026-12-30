@@ -1,9 +1,8 @@
 // ---- dragging ----
 
-import { $, el, stage, state } from "./common.js";
-import { GAP, arrange, draw, groups, move, pick, put } from "./draw.js";
-import { save } from "./sync.js";
-import { LEAST, drop, fill, full, label, leaves, oldPlace, openTab, part, raise, setPlace, shown, size, take, tidy } from "./tree.js";
+import { $, el, redraw, save, stage, state } from "./common.js";
+import { drawn, move, put } from "./place.js";
+import { LEAST, arrange, drop, fill, full, label, leaves, oldPlace, openTab, part, pick, raise, setPlace, shown, size, take, tidy } from "./tree.js";
 
 export let drag = null;        // what is being moved
 const hint = $("#hint");
@@ -43,7 +42,7 @@ export function startBar(e, b) {                             // the line between
   const a = size(b.a), z = size(b.b);
   if (again(e, b.a, b.b)) { b.a.size = b.b.size = (a + z) / 2; save(true); return; }
   start(e, (dx, dy) => { b.el.classList.add("on"); setBar(b, a, z, b.row ? dx : dy); },
-    good => { if (good) save(); else { b.a.size = a; b.b.size = z; draw(); } });
+    good => { if (good) save(); else { b.a.size = a; b.b.size = z; redraw(); } });
 }
 function setBar(b, a, z, by) {                               // moves the line by some pixels, from where the parts had the sizes a and z
   const least = Math.min(LEAST * b.each, (a + z) / 2);
@@ -61,7 +60,7 @@ export function moveBar(e, b) {                              // the same with th
 }
 export function startEdge(e, g, side) {                      // the edges and corners of a window
   const was = oldPlace(g.n), W = stage.clientWidth, H = stage.clientHeight, from = { x: g.x, y: g.y, w: g.w, h: g.h };
-  if (raise(g.n)) draw();
+  if (raise(g.n)) redraw();
   start(e, (dx, dy) => {
     let { x, y, w, h } = from;
     if (side.includes("left")) { const right = x + w; x = Math.max(0, Math.min(right - 160, x + dx)); w = right - x; }
@@ -75,9 +74,9 @@ export function startEdge(e, g, side) {                      // the edges and co
 function magnet(r, n, e) {                            // lines a window up with the page and the other windows when it comes close. Alt turns that off
   if (e.altKey) return r;
   const W = stage.clientWidth, H = stage.clientHeight, xs = [0, W - r.w], ys = [0, H - r.h];
-  for (const g of groups) if (g.window && g.n !== n) {
-    xs.push(g.x, g.x + g.w - r.w, g.x + g.w + GAP, g.x - GAP - r.w);
-    ys.push(g.y, g.y + g.h - r.h, g.y + g.h + GAP, g.y - GAP - r.h);
+  for (const g of drawn.groups) if (g.window && g.n !== n) {
+    xs.push(g.x, g.x + g.w - r.w, g.x + g.w + state.gap, g.x - state.gap - r.w);
+    ys.push(g.y, g.y + g.h - r.h, g.y + g.h + state.gap, g.y - state.gap - r.h);
   }
   const near = (v, most, list) => Math.max(0, Math.min(most, list.find(l => Math.abs(l - v) < NEAR) ?? v));
   return { ...r, x: near(r.x, W - r.w, xs), y: near(r.y, H - r.h, ys) };
@@ -86,7 +85,7 @@ export function startMove(e, g) {                            // a tab, or a whol
   if (e.button || e.target.closest(".small")) return;
   const name = e.target.closest(".tab")?.dataset.name, all = shown(g.n);
   if (again(e, g.n)) { fill(full() ? null : name || openTab(g.n)); return; }      // a double click fills the page, or shows all windows again
-  if (state.current !== (state.current = name || openTab(g.n))) draw();
+  if (state.current !== (state.current = name || openTab(g.n))) redraw();
   if (name) pick(g.n, name); else if (raise(g.n)) save();
   if (full()) return;                                 // there is nowhere to move it
   const names = name ? [name] : all, open = name || openTab(g.n), was = oldPlace(g.n);
@@ -108,7 +107,7 @@ export function startMove(e, g) {                            // a tab, or a whol
     }
     point(to || !moved ? at : null, to?.line, to?.says ? `${says}, ${to.says}` : says, !!to);
   }, good => {
-    if (!good || !at) { if (g.window) Object.assign(g.n, was); draw(); return; }
+    if (!good || !at) { if (g.window) Object.assign(g.n, was); redraw(); return; }
     // Nothing slides after a drop: the outline already showed where it lands
     if (to?.snap) { setPlace(g.n, at); save(); } else if (to) { drop(to, names, open); save(); } else if (moved) save(); else float(names, at, open, true);
   });
@@ -116,7 +115,7 @@ export function startMove(e, g) {                            // a tab, or a whol
 export function float(names, r, open, dropped) {             // as a window, at a place on the stage
   const W = stage.clientWidth, H = stage.clientHeight, w = Math.min(r.w, W * .5), h = Math.min(r.h, H * .6);
   let { x, y } = r;
-  while (groups.some(g => g.window && Math.abs(g.x - x) < 4 && Math.abs(g.y - y) < 4)) { x += 24; y += 24; }       // not right on another window
+  while (drawn.groups.some(g => g.window && Math.abs(g.x - x) < 4 && Math.abs(g.y - y) < 4)) { x += 24; y += 24; }       // not right on another window
   take(names); tidy();
   state.layout.windows.push(setPlace({ tabs: names, open }, { w, h, x: Math.max(0, Math.min(W - w, x)), y: Math.max(0, Math.min(H - h, y)) }));
   save(!dropped);
@@ -127,7 +126,7 @@ export function float(names, r, open, dropped) {             // as a window, at 
 function target(x, y, from, names) {
   const W = stage.clientWidth, H = stage.clientHeight, whole = names.length === shown(from).length;
   const stays = n => shown(n).find(t => !names.includes(t));      // a view that is still there after the drop. It names its group
-  const g = groups.filter(g => !(whole && g.n === from && g.window)).sort((a, b) => b.z - a.z).find(g => x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h);
+  const g = drawn.groups.filter(g => !(whole && g.n === from && g.window)).sort((a, b) => b.z - a.z).find(g => x >= g.x && x <= g.x + g.w && y >= g.y && y <= g.y + g.h);
   const other = g && !(whole && g.n === from), spots = [];
   if (state.layout.windows.includes(from) || leaves(state.layout.docked).some(stays)) {
     spots.push({ side: "left", x: 22, y: H / 2, reach: 22 }, { side: "right", x: W - 22, y: H / 2, reach: 22 }, { side: "top", x: W / 2, y: 22, reach: 22 }, { side: "bottom", x: W / 2, y: H - 22, reach: 22 });

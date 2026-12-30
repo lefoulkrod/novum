@@ -1,9 +1,8 @@
 // ---- setup: where the models come from ----
 
 import { $, closeMenu, el, icon, post, secretsAt, stage } from "./common.js";
-import { go } from "./command-center.js";
 import { currentLook, ownColors, pickLook, refresh, setScheme } from "./sync.js";
-import { tell } from "./views.js";
+import { go, tell } from "./views.js";
 
 // It covers the page while there is no model to start with, so it is the first thing in a new novum. After that the user opens it to add a provider or change one.
 // Each provider is a program that says itself what it needs. A key never comes here: the user types it in the Secrets window, and this only asks if it is there.
@@ -15,12 +14,12 @@ let secrets = null;     // the Secrets window that was opened from here
 let leave = null;       // what Escape does
 
 export const settingUp = () => !box.hidden;
-export function setup(missing) {                      // from sync.js, each time that the page is told what is new
-  const before = needed;
+addEventListener("news", e => {
+  const before = needed, missing = e.detail.setup;
   needed = missing;
   if (missing && !before && box.hidden) pick();
   else if (before && !missing && !box.hidden && box.dataset.first) close();        // it was done in another tab
-}
+});
 export function openSetup() { if (box.hidden) pick(); }
 addEventListener("keydown", e => { if (e.key === "Escape" && !box.hidden && $("#menu").hidden) { e.preventDefault(); leave?.(); } });
 function close() {
