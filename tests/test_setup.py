@@ -137,6 +137,7 @@ def a_part_fails(page: Page):
 
 def another_one(page: Page):
     go(page, f"http://localhost:{PORT}/")
+    expect(page.locator("#stage iframe").first).to_be_visible()       # before that, the button does nothing
     page.locator("#find").click()
     page.locator("#ask").fill("provider")
     page.keyboard.press("Enter")
