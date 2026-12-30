@@ -27,7 +27,7 @@ function understand(l) {                              // take what makes sense, 
   return { ...l, docked: part(l.docked), windows: list(l.windows).filter(w => Array.isArray(w?.tabs)).map(w => numbers({ ...w, tabs: names(w.tabs) }, ["left", "top", "width", "height"])), closed: names(l.closed) };
 }
 let style = "[null,null]", sheets = [];      // which versions of the look and of style.css are on, and their elements
-export let look = null;        // the name of the look that is picked
+export let currentLook = null;        // the name of the look that is picked
 export let tokens = "";        // what they set. The views get those too
 function restyle(picked, own) {                        // own is style.css, which comes last, so that what the agent sets there wins
   const now = JSON.stringify([picked, own]);
@@ -105,7 +105,7 @@ export async function refresh(signal) {               // with a signal, it waits
     if (drag || saves || began !== version) return;
     release ??= now.release;
     if (now.release !== release) return location.reload();      // novum was updated, and this page is of the version before
-    look = now.look.name;
+    currentLook = now.look.name;
     restyle(now.look.version, now.style ?? null);
     first = now.first;
     mode(now.recovery);

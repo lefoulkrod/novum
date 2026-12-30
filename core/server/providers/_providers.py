@@ -74,7 +74,7 @@ class Providers:
     def _run(self, name: str, *args: str, given: str = "", wait: float = QUICK) -> tuple[bool, str]:
         """If it worked, and what it printed. If not, why, in words for the user first."""
         program = self._find(name)
-        if not program or args[0][:1] == "-" and args[0] not in ("--setup", "--list", "--connect"):
+        if not program or (args[0][:1] == "-" and args[0] not in ("--setup", "--list", "--connect")):
             return False, f"There is no {name}."
         began = time.monotonic()
         try:

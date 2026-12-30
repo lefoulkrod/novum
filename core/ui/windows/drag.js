@@ -94,7 +94,7 @@ export function startMove(e, g) {                            // a tab, or a whol
   const says = names.length > 1 ? `${label(open)} and ${names.length - 1} more` : label(open);
   const r = stage.getBoundingClientRect(), px = e.clientX - r.left - g.x, py = e.clientY - r.top - g.y;
   let to = null, at = null, key = null;
-  start(e, (dx, dy, x, y, ev) => {
+  start(e, (_dx, _dy, x, y, ev) => {
     const W = stage.clientWidth, H = stage.clientHeight;
     to = target(x, y, g.n, names);
     if (to) {

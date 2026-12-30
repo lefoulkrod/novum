@@ -2,7 +2,7 @@
 
 import { $, closeMenu, el, icon, post, recovery, secretsAt, stage } from "./common.js";
 import { go } from "./command-center.js";
-import { look, ownColors, pickLook, refresh, setScheme } from "./sync.js";
+import { currentLook, ownColors, pickLook, refresh, setScheme } from "./sync.js";
 import { tell } from "./views.js";
 
 // It covers the page while there is no model to start with, so it is the first thing in a new novum. After that the user opens it to add a provider or change one.
@@ -213,7 +213,7 @@ async function looks(leave) {
   const all = await fetch("/api/looks", { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => null);
   if (!there()) return;
   if (!all) return list.replaceChildren(wrong("Novum is not answering. Try again."));
-  list.replaceChildren(...all.map(l => choice("look", l.id, l.id === look, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
+  list.replaceChildren(...all.map(l => choice("look", l.id, l.id === currentLook, () => pickLook(l.id), sample(l.css), make("b", "", { textContent: l.name }))));
 }
 
 recovery.also.push(() => box.hidden && ["sliders", "Model providers", openSetup]);       // in the menu of the recovery button
