@@ -10,7 +10,7 @@ class Tools:
     """Programs in a folder, such as the tools, which the model is told of and runs in the shell, or the providers. Novum comes with some, and one
     of the agent's with the same name runs instead."""
 
-    def __init__(self, own: Path | None, built_in: Path) -> None:
+    def __init__(self, own: Path | None, *built_in: Path) -> None:
         """The folders with them. own is that of the agent. In recovery mode there is none."""
         self._own, self._built_in = own, built_in
 
@@ -21,18 +21,21 @@ class Tools:
 
     def built_in(self, name: str) -> Path:
         """Where it is if novum comes with it."""
-        return self._built_in / name
+        return next((f / name for f in self._built_in if (f / name).is_file()), self._built_in[0] / name)
 
     def names(self) -> list[str]:
         """Those that can run."""
         return sorted(name for name in self._all() if _runs(self.find(name)))
 
     def _all(self) -> dict[str, Path]:
-        return {f.name: f for folder in (self._built_in, self._own) if folder for f in folder.glob("[!.]*")}
+        return {f.name: f for folder in (*self._built_in, self._own) if folder for f in folder.glob("[!.]*")}
 
-    def describe(self) -> str:
+    def describe(self, without: str) -> str:
+        """What each does, but for the one that the model does not run itself."""
         lines = []
         for name, file in sorted(self._all().items()):
+            if name == without:
+                continue
             try:
                 runs = _runs(self.find(name))
                 if runs or file.is_file():
