@@ -17,6 +17,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"novum/secrets/internal/files"
 )
@@ -254,7 +255,7 @@ var (
 	names   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	hosts   = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$`)
 	headers = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
-	visible = regexp.MustCompile(`^[\x21-\x7e]+$`)
+	control = regexp.MustCompile(`[\x00-\x08\x0a-\x1f\x7f]`)
 )
 
 // find gives the place of a connection in the list, or -1.
@@ -270,13 +271,23 @@ func errNone(name string) error {
 	return Mistake("there is no secret called " + name)
 }
 
-// complete is tidy for a connection that has its key.
+// complete is tidy for a connection that has its key. The key can be any text that can be sent in a header. Spaces and line breaks around it come from
+// copying it, so they are left out.
 func complete(c Connection) (Connection, error) {
 	c, err := tidy(c)
-	if err == nil && !visible.MatchString(c.Key) {
-		err = Mistake("the secret is empty, or has a space or another character in it that it cannot have")
+	if err != nil {
+		return c, err
 	}
-	return c, err
+	c.Key = strings.TrimSpace(c.Key)
+	switch {
+	case c.Key == "":
+		return c, Mistake("the secret is empty")
+	case control.MatchString(c.Key):
+		return c, Mistake("the secret has a line break or another control character in it, and that cannot be sent")
+	case !utf8.ValidString(c.Key):
+		return c, Mistake("the secret is not text in UTF-8")
+	}
+	return c, nil
 }
 
 // tidy gives a new connection in the form that it is saved in, or says what is wrong with it.

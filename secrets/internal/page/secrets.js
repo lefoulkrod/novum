@@ -71,14 +71,20 @@ const lines = () => { $("#hosts").rows = $("#hosts").value.split("\n").length; }
 $("#hosts").oninput = lines;
 // People paste a whole address, so only the host of it is taken
 const typed = () => [...new Set($("#hosts").value.split(/[\s,]+/).map(h => h.replace(/^https:\/\//i, "").replace(/\/.*$/, "").toLowerCase()).filter(Boolean))];
+// The browser would take the line breaks out and save something else, without a word
+$("#secret").onpaste = $("#secret").ondrop = e => {
+  if (!/[\r\n]/.test((e.clipboardData ?? e.dataTransfer).getData("text").trim())) return;
+  e.preventDefault();
+  said("The secret has a line break in it, and that cannot be sent.", true);
+};
 $("#add").onclick = $("#none button").onclick = () => form(null);
 const back = () => { show(false); said(""); ($("#add").hidden ? $("#none button") : $("#add")).focus(); };
 $("#back").onclick = back;
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("#one").hidden) back(); });
 $("form").onsubmit = async e => {
   e.preventDefault();
-  const hosts = typed(), name = old?.name ?? $("#name").value.trim().toLowerCase().replace(/\s+/g, "-"), secret = $("#secret").value.trim(), header = $("#header").value.trim() || USUAL;
-  const missing = !name ? ["#name", "Give it a name."] : !secret ? ["#secret", "Enter the secret."] : !hosts.length ? ["#hosts", "Enter an address, such as api.github.com."] : null;
+  const hosts = typed(), name = old?.name ?? $("#name").value.trim().toLowerCase().replace(/\s+/g, "-"), secret = $("#secret").value, header = $("#header").value.trim() || USUAL;
+  const missing = !name ? ["#name", "Give it a name."] : !secret.trim() ? ["#secret", "Enter the secret."] : !hosts.length ? ["#hosts", "Enter an address, such as api.github.com."] : null;
   if (missing) { said(missing[1], true); $(missing[0]).focus(); return; }
   const save = $("form > .primary");
   save.disabled = true;
