@@ -12,7 +12,7 @@ CHAT = "apps/Chat"
 MINE = "apps/repair"
 LAYOUT, TOOLS, SECRETS = "layout", "tools", "secrets"
 WAIT = 5            # seconds for an app to answer
-EVERY, HANGS = 10, 3        # Chat is asked again and again after so many seconds, and hangs if it does not answer so many times
+HANGS = 3           # how many times in a row Chat does not answer when it hangs
 
 
 @dataclass
@@ -33,9 +33,10 @@ class Broken:
 
 
 class Look:
-    def __init__(self, file: Path, apps: str) -> None:
-        """file is the list of what is wrong that novum keeps, and apps the address that the APIs of all apps are under."""
-        self._file, self._apps = file, apps
+    def __init__(self, file: Path, apps: str, every: float) -> None:
+        """file is the list of what is wrong that novum keeps, and apps the address that the APIs of all apps are under. Chat is asked every so many
+        seconds if it hangs."""
+        self._file, self._apps, self._every = file, apps, every
         self._silent = 0        # how often Chat did not answer in a row
 
     def now(self) -> dict[str, Broken]:
@@ -57,7 +58,7 @@ class Look:
     def watch_chat(self) -> None:
         """For ever. Novum sees when Chat ends, but not when it hangs."""
         while True:
-            time.sleep(EVERY)
+            time.sleep(self._every)
             try:
                 self._get(f"{CHAT}/api/chats")
                 self._silent = 0

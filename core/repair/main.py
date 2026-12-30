@@ -46,7 +46,7 @@ def main() -> None:
     model = Model(DATA / "model.json", chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), briefing, plugins, problems, prepare)
-    look = Look(RUN / "problems.json", APPS)
+    look = Look(RUN / "problems.json", APPS, QUIET / 18)
     work = Work(DATA / "now.json", look, agent, chats, model, Before(HOME, DATA / "before"), background, prepare, QUIET)
     for loop in (work.forever, look.watch_chat):
         threading.Thread(target=loop, daemon=True).start()

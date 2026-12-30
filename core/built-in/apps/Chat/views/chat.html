@@ -72,7 +72,10 @@
   .row i::after { content: ""; position: absolute; left: 50%; top: 2.125rem; bottom: -0.625rem; border-left: 1px solid var(--color-line-strong); }
   .row:last-child i::after { display: none; }
   .row > button:not(.beside) { flex: 1; min-width: 0; min-height: 3.375rem; flex-direction: column; align-items: stretch; gap: 1px; padding: var(--space-2) var(--space-3); border-color: transparent; background: none; text-align: left; font-weight: var(--weight-normal); }
-  .row :is(b, button > span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .name { display: flex; align-items: center; gap: var(--space-2); }
+  .row .name small { flex: none; display: flex; align-items: center; gap: 2px; font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+  .row .name .icon { width: 0.8125rem; height: 0.8125rem; }
+  .row :is(b, button > span) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row b { font-weight: var(--weight-medium); line-height: 1.35; }
   .row button > span { font-size: var(--text-sm); line-height: 1.45; color: var(--color-muted); }
   .row:is(:hover, .lit) > button:not(.beside) { background: var(--color-soft); }
@@ -81,7 +84,7 @@
   .row.on b { font-weight: var(--weight-bold); }
   .row > .beside { position: absolute; right: var(--space-3); top: 0.8125rem; background: var(--color-raised); opacity: 0; }
   .row:hover > .beside, .row > .beside:focus-visible { opacity: 1; }
-  .row:is(:hover, :has(> .beside:focus-visible)):has(> .beside) :is(b, button > span) { margin-right: 7rem; }
+  .row:is(:hover, :has(> .beside:focus-visible)):has(> .beside) :is(.name, button > span) { margin-right: 7rem; }
   mark { border-radius: 2px; background: var(--color-accent-soft); color: inherit; font-weight: var(--weight-bold); }
   .hit { border-radius: var(--radius-sm); animation: hit 2.4s var(--ease); }       /* what was looked for, in the turn it was found in */
   @keyframes hit { 0%, 60% { background: var(--color-accent-soft); box-shadow: 0 0 0 4px var(--color-accent-soft); } }
@@ -104,8 +107,19 @@
   .menu .text { flex: 1; min-width: 0; display: grid; }
   .menu .text > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .quote { max-height: 6lh; overflow-y: auto; margin: var(--space-1) 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md);
-    background: var(--color-accent-soft); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* Words that a side question is about. They open it */
+  .words { text-decoration: underline dotted var(--color-accent) 2px; text-underline-offset: 0.22em; border-radius: 2px; cursor: pointer; }
+  .words:is(:hover, .on) { background: var(--color-accent-soft); }
+  .told { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--color-muted); }       /* what the agent was told of a side question, with this message */
+  .told summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; list-style: none; cursor: pointer; }
+  .told summary::-webkit-details-marker { display: none; }
+  .told summary:hover { color: var(--color-text); }
+  .told .icon { width: 0.875rem; height: 0.875rem; }
+  .told .arrow { transition: rotate var(--motion-fast); }
+  .told[open] .arrow { rotate: 90deg; }
+  .told pre { max-height: 40vh; margin: var(--space-2) 0; padding: var(--space-3); overflow-y: auto; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft);
+    font-family: var(--font-sans); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .told button { min-height: 1.75rem; font-size: var(--text-xs); }
   .error { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--color-danger-soft); color: var(--color-danger); white-space: pre-wrap; overflow-wrap: anywhere; }
   .error .retry { float: right; margin: calc(0px - var(--space-1)) calc(0px - var(--space-2)) 0 var(--space-3); min-height: 2rem; color: var(--color-text); }
   .error summary { width: fit-content; margin-top: var(--space-1); font-size: var(--text-xs); cursor: pointer; }
@@ -255,8 +269,13 @@
   #side .head .icon:first-child { color: var(--color-accent); }
   #side .head button { min-height: 1.75rem; padding: 0 var(--space-1); color: var(--color-muted); }
   #side .head .where { font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
+  #about { flex: none; display: block; min-height: 0; max-height: calc(5lh + 2px); overflow-y: auto; margin: var(--space-3) var(--space-4) 0; padding: 0 0 0 var(--space-3); border: 0; border-left: 3px solid var(--color-line-strong); border-radius: 0;
+    background: none; color: var(--color-muted); font-size: var(--text-sm); font-weight: var(--weight-normal); font-style: italic; line-height: 1.5; text-align: left; white-space: pre-line; overflow-wrap: anywhere; }
+  #about:hover { border-left-color: var(--color-accent); color: var(--color-text); }
   #side .field { background: var(--color-surface); }
   #side .stats:empty { display: none; }
+  #side .after { gap: 0; margin: calc(0px - var(--space-2)) -1.25rem 0 calc(0px - var(--space-1)); }
+  #side .after button { padding: 0 var(--space-1); }
   #side form { padding: 0 var(--space-3) var(--space-3); }
 
   /* An older turn, open beside the chat */
@@ -316,6 +335,7 @@
     <button type="button" class="quiet" id="another" title="Ask another side question" aria-label="Ask another side question"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
     <button type="button" class="quiet" id="close" title="Close the side question" aria-label="Close the side question"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
+  <button type="button" id="about" title="Go to these words" hidden></button>
 </aside>
 <aside class="pane" id="beside" aria-label="An older turn, beside the chat">
   <div class="stage">
@@ -346,7 +366,9 @@ const copy = (what, text, words) => {       // a button that copies what text() 
 };
 const first = text => String(text ?? "").trim().split("\n")[0];
 const fileName = path => path.split("/").pop();
-const asks = m => first(m.content) || (m.files ?? []).map(fileName).join(", ");       // a message of the user in one line. It can have only files
+const asks = m => first(m.content) || (m.files ?? []).map(fileName).join(", ") || (m.from_side ? fromSide(m.from_side.asked) : "");       // a message of the user in one line. It can have only files, or only what came out of a side question
+const fromSide = asked => `From the side: ${first(asked)}`;
+const tight = text => text.replace(/\s+/g, "");
 const fileBox = (name, src) => {       // a picture or a file, small
   const box = el("div", "file" + (src ? " picture" : ""));
   box.title = name;
@@ -471,8 +493,9 @@ function turnsOf(chat, from) {
   [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking }] : [])].forEach((m, i) => {
     if (i < from) return;
     const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
-    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], steps: [], over: false });
-    if (m.role === "user") { t.asks.push(String(m.content ?? "")); t.name ??= asks(m); t.pictures.push(...pictures); t.files.push(...chats.files(m)); t.over = false; return; }
+    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
+    if (m.time) t.times.push(m.time);
+    if (m.role === "user") { t.asks.push(String(m.content ?? "")); t.name ??= asks(m); t.pictures.push(...pictures); t.files.push(...chats.files(m)); if (m.from_side) t.told.push(m.from_side); t.over = false; return; }
     if (m.role === "tool") {
       let s = calls.shift();
       if (!s) t.steps.push(s = { kind: "output", title: "", parts: [], pictures: [], key: i });
@@ -509,19 +532,24 @@ const said = t => t.answer.map(s => s.text).join("\n\n");
 const picture = p => Object.assign(el("img"), { src: p.src, alt: "Picture shown to the agent: " + p.path, title: p.path });
 const copyAnswer = t => copy("Copy the answer", () => said(t), true);
 function asked(t) {         // what a turn is about, for the top
-  const lines = t.asks.join("\n\n").split("\n"), end = lines.findIndex(l => !l.startsWith(">")), quoted = lines.slice(0, Math.max(end, 0));     // a side question starts with what it is about
-  const out = t.asks.length ? [] : [el("div", "label", "novum told the agent")];
-  if (quoted.length) out.push(el("div", "quote", quoted.map(l => l.replace(/^> ?/, "")).join("\n")));
-  const text = el("div", "text", lines.slice(quoted.length).join("\n").trim() || titleOf(t));
+  const text = el("div", "text", t.asks.join("\n\n").trim() || titleOf(t));
   text.classList.toggle("long", text.textContent.length > 130);
   text.onclick = () => getSelection().isCollapsed && text.classList.toggle("all");
-  return [...out, text];
+  return [...(t.asks.length ? [] : [el("div", "label", "novum told the agent")]), text, ...t.told.map(told)];
+}
+function told(side) {       // what the agent was told of a side question, in one line that opens
+  const d = el("details", "told"), sum = el("summary");
+  sum.innerHTML = icon("ask"); sum.append(side.questions === 1 ? "1 question from the side" : `${side.questions} questions from the side`);
+  sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
+  d.append(sum, el("pre", "", side.note), press("", "", "Open the side question", () => showSide(side.id)));
+  return d;
 }
 const sent = t => [...t.pictures.map(p => { const img = picture(p); img.onclick = () => img.classList.toggle("all"); return img; }), ...t.files.map(f => fileBox(fileName(f)))];
 const answerOf = t => t.answer.flatMap(s => [markdown(s.text), ...s.pictures.map(picture)]);
 
 // The way to the other turns of a chat: the marks beside the text, and the timeline with search. go(turn, words) shows one, and beside(turn) opens one beside the chat.
-function way(stage, go, beside) {
+// asides(turn, turns) gives its side questions, which are counted and searched too.
+function way(stage, go, beside, asides = () => []) {
   const rail = el("nav", "rail"), marks = el("div", "marks"), peek = el("div", "peek"), line = el("div", "line"), find = el("input"), rows = el("div", "rows");
   const button = press("quiet", icon("line"), "", () => show(!shown)), under = [...stage.children];
   let all = [], i = 0, shown = false, leaving, drawn;
@@ -552,8 +580,9 @@ function way(stage, go, beside) {
 
   const state = t => t.running ? "Working" : t.stopped ? "Stopped" : "No answer";
   const flat = t => t.flat ??= said(t).replace(/^ *(```|~~~).*$/gm, "").replace(/^\|[-:| ]+\|$/gm, "").replace(/\|/g, " ").replace(/^\s*#+ (.*)$/gm, "$1.").replace(/^\s*[-*>] /gm, "").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();      // an answer without its signs, in one line
-  function excerpt(t, words) {       // the start of an answer, or where the words are in it or in what was asked
-    const asks = t.asks.join(" ").replace(/\s+/g, " "), text = [flat(t), asks].find(x => words && x.toLowerCase().includes(words)) ?? (flat(t) || state(t)), out = el("span");
+  const aside = n => asides(n, all).map(sideText).join(" ");
+  function excerpt(t, words, n_) {       // the start of an answer, or where the words are in it, in what was asked or in a side question
+    const asks = t.asks.join(" ").replace(/\s+/g, " "), text = [flat(t), asks, ...(words ? [aside(n_)] : [])].find(x => words && x.toLowerCase().includes(words)) ?? (flat(t) || state(t)), out = el("span");
     const n = words && !titleOf(t).toLowerCase().includes(words) || text !== asks ? text.toLowerCase().indexOf(words || "\n") : -1, from = n > 40 ? text.indexOf(" ", n - 34) + 1 : 0;
     if (n < 0) out.append((text === asks ? flat(t) || state(t) : text).slice(0, 220));
     else out.append((from ? "… " : "") + text.slice(from, n), el("mark", "", text.slice(n, n + words.length)), text.slice(n + words.length, n + 180));
@@ -562,9 +591,11 @@ function way(stage, go, beside) {
   function list() {
     const words = find.value.trim().toLowerCase().replace(/\s+/g, " "), place = rows.scrollTop;
     rows.replaceChildren(...all.flatMap((t, n) => {
-      if (words && ![titleOf(t), t.asks.join(" ").replace(/\s+/g, " "), flat(t)].some(x => x.toLowerCase().includes(words))) return [];
-      const row = el("div", "row" + (n === i ? " on" : ""));
-      row.append(el("i", "", n + 1), press("", "", [el("b", "", titleOf(t)), excerpt(t, words)], () => go(n, words)),
+      if (words && ![titleOf(t), t.asks.join(" ").replace(/\s+/g, " "), flat(t), aside(n)].some(x => x.toLowerCase().includes(words))) return [];
+      const row = el("div", "row" + (n === i ? " on" : "")), name = el("div", "name"), count = asides(n, all).length, small = el("small");
+      name.append(el("b", "", titleOf(t)));
+      if (count) { small.innerHTML = icon("ask"); small.append(count); small.title = count === 1 ? "1 side question" : `${count} side questions`; name.append(small); }
+      row.append(el("i", "", n + 1), press("", "", [name, excerpt(t, words, n)], () => go(n, words)),
         ...(beside && n !== i && t.answer.length ? [press("beside", icon("beside"), "Open beside", () => { show(false); beside(n); })] : []));
       row.dataset.n = n; row.onpointerenter = () => light(n); row.onpointerleave = () => light(null);
       return [row];
@@ -591,7 +622,7 @@ function way(stage, go, beside) {
     draw(now, n) {
       if (n !== i || now.length < all.length) hide();
       all = now; i = n;
-      const many = all.length > 1 ? all.length : 0, key = JSON.stringify([i, all.map(t => [titleOf(t), t.running ? "" : said(t).length])]);      // not each word while it writes, because the user may be about to click a row
+      const many = all.length > 1 ? all.length : 0, key = JSON.stringify([i, all.map(t => [titleOf(t), t.running ? "" : said(t).length]), all.map((_, n) => asides(n, all).length)]);      // not each word while it writes, because the user may be about to click a row
       rail.hidden = !many;
       if (!many) show(false);
       while (marks.childElementCount > many) marks.lastChild.remove();
@@ -610,16 +641,16 @@ function way(stage, go, beside) {
   };
 }
 
-// One chat on the screen. The main chat is one, and the side question is another. more = { empty, bar, after, send, beside, drawn }
+// One chat on the screen. The main chat is one, and the side question is another. more = { empty, bar, after, send, beside, asides, missed, drawn }
 function pane(root, more) {
   root.append($("#pane").content.cloneNode(true));
   const scroll = $(".scroll", root), box = $("textarea", root), drawn = {}, opened = new Set();
   const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "chips", "stop", "stats"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
   const part = name => parts[name];
-  const field = $(".field", root), chosen = $(".files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
-  let files = [], sending = false;        // what is sent with the next message, as {file, box}
+  const field = $(".field", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
+  let files = [], sending = false, aside = null;        // what is sent with the next message: files as {file, box}, and a side question as {id, asked, box}
   let chat = NONE, all = [], at = null, count = 0, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
-  const places = new Map(), turns = way($(".stage", root), go, more.beside);       // places: where the user was in each turn
+  const places = new Map(), turns = way($(".stage", root), go, more.beside, more.asides);       // places: where the user was in each turn
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
 
   const put = (name, what, make) => {       // only what changed is drawn again, so the user's selection and place stay
@@ -633,7 +664,10 @@ function pane(root, more) {
     at = n === null || n >= latest() ? null : Math.max(0, n);
     turns.show(false); draw(); box.focus({ preventScroll: true });
     const hit = words && [...part("answer").querySelectorAll(":is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
-    if (!hit) return;
+    if (!hit) { if (words && all[n]) more.missed?.(n, words); return; }
+    show(hit);
+  }
+  function show(hit) {
     scroll.scrollTop += hit.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight / 3;
     hit.classList.add("hit"); hit.onanimationend = () => hit.classList.remove("hit");
   }
@@ -711,7 +745,7 @@ function pane(root, more) {
     if (on !== undefined && on !== i) places.set(on, scroll.scrollTop);
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [!t, more.barKey()], () => t ? more.bar() : []);
-    put("asked", [i, t?.asks, t && titleOf(t)], () => t ? asked(t) : []);
+    put("asked", [i, t?.asks, t?.told, t && titleOf(t)], () => t ? asked(t) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped, t?.answer.length], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
@@ -721,7 +755,7 @@ function pane(root, more) {
     if (on !== i) scroll.scrollTop = places.get(i) ?? 0;       // each turn is where the user left it
     else if (top !== t?.answer[0]?.key && t?.answer.length) scroll.scrollTop = 0;       // a new answer is read from its start
     on = i; top = t?.answer[0]?.key;
-    more.drawn?.(all);
+    more.drawn?.(all, i, part("answer"), drawn.answer);
     put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", asks(m)))] : []; });
     part("stop").hidden = !chat.running;
     const s = chat.stats;
@@ -731,18 +765,28 @@ function pane(root, more) {
   if (more.keep) { box.value = sessionStorage[more.keep] ?? ""; fit(); }      // what was not sent yet when the page or this view loaded again
   box.oninput = fit;
   box.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form", root).requestSubmit(); } };
-  $("form", root).onsubmit = async e => {
+  $("form", root).onsubmit = e => {
     e.preventDefault();
-    const text = box.value.trim(), sent = files;
-    if (sending || !text && !sent.length) return;
-    const back = at, name = first(text) || sent.map(f => f.file.name).join(", ");
-    box.value = ""; fit(); at = null; turns.show(false);
-    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), steps: [], answer: [], running: true } };      // a clean screen at once
+    const text = box.value.trim();
+    if (sending || !text && !files.length && !aside) return;
+    box.value = ""; fit(); send(text, files, aside);
+  };
+  async function send(text, sent, side) {
+    const back = at, name = first(text) || sent.map(f => f.file.name).join(", ") || fromSide(side.asked);
+    at = null; turns.show(false);
+    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], answer: [], running: true } };      // a clean screen at once
     draw();
     sending = sent.length > 0; field.classList.toggle("sending", sending);
-    try { await more.send(text, sent.map(f => f.file)); for (const f of sent) drop(f); } catch { asking = null; at = back; draw(); box.value = box.value || text; fit(); part("stats").textContent = "That was not sent. Try again."; }
+    try { await more.send(text, sent.map(f => f.file), side?.id); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); } part("stats").textContent = "That was not sent. Try again."; }
     sending = false; field.classList.remove("sending");
-  };
+  }
+  function bring(side) {       // what came out of a side question goes with the next message
+    aside?.box.remove(); aside = side;
+    if (!side) return;
+    const x = press("", icon("x"), "", () => { bring(null); box.focus(); });
+    side.box = fileBox(fromSide(side.asked)); $("use", side.box).setAttribute("href", "#i-ask");
+    x.title = x.ariaLabel = "Leave out the side question"; side.box.append(x); chosen.prepend(side.box);
+  }
   function drop(f) {
     files = files.filter(x => x !== f); f.box.remove();
     if (f.src) URL.revokeObjectURL(f.src);
@@ -773,10 +817,13 @@ function pane(root, more) {
   }
   root.addEventListener("keydown", keys);
   return {
-    box, fit, draw, go, keys,
-    show(now) { if (now.id !== chat.id) { at = asking = null; count = 0; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
-    answer: () => all.length ? said(all[at ?? latest()]) : "",
+    box, fit, draw, go, keys, bring,
+    tell: side => send("", [], side),
+    find: show,         // moves to something in the turn, and shows where it is
+    show(now) { if (now.id !== chat.id) { bring(null); at = asking = null; count = 0; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
     on: () => at ?? latest(),
+    time: () => all[at ?? latest()]?.times.at(-1),       // of the last message in the turn on the screen
+    turns: () => all,
   };
 }
 
@@ -884,35 +931,70 @@ function drawBeside(all) {
   put("asked", ...asked(t)); put("bar", close); put("sent", ...sent(t)); put("answer", ...answerOf(t), after);
 }
 
-// The side questions of the open chat. Each is a chat of its own that began as a copy of this one, so the agent knows what "this" is.
-let open, every = [], sides = [], sideId = null, quote = "";       // sideId: the side question in the panel, or null for one not asked yet. quote: what it is about
+// The side questions of the open chat. Each is a chat of its own that goes on from this one, so the agent knows what "this" is.
+let open, every = [], sides = [], sideId = null, topic = {};       // sideId: the side question in the panel, or null for one not asked yet. topic: what that will be about, as {words, time}
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
   placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
-  send: (text, files) => chats.send(text, open, files),
+  send: (text, files, side) => chats.send(text, open, files, side),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {
     const b = press(sides.length ? "quiet" : "quiet idle", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), sides.length ? String(sides.length) : "", () => showSide(sides.at(-1)?.id ?? null));
     b.title = b.ariaLabel = sides.length ? "Side questions" : "Ask a side question";
     return [b];
   },
-  beside: openBeside, drawn: drawBeside,
+  beside: openBeside, asides: (n, all) => sides.filter(s => placeOf(s, all) === n),
+  missed: (n, words) => {        // it was not in the turn, so it can be in one of its side questions
+    const t = main.turns()[n], s = sides.find(s => placeOf(s, main.turns()) === n && sideText(s).toLowerCase().includes(words));
+    if (s && ![titleOf(t), ...t.asks, said(t)].some(x => x.toLowerCase().replace(/\s+/g, " ").includes(words))) showSide(s.id);
+  },
+  drawn: (all, i, root, text) => { drawBeside(all); underline(all, i, root, text); },
 });
+const sideText = s => s.talk.flatMap(t => [t.asked, t.answer]).join(" ").replace(/[*`]/g, "").replace(/\s+/g, " ");
+function placeOf(s, all) {       // the turn that a side question is about
+  const near = s.about ? all.findIndex(t => t.times.includes(s.about)) : -1, words = tight(s.words);
+  return near >= 0 ? near : all.findLastIndex(t => t.start < s.at && (!words || tight(said(t)).includes(words)));
+}
+let underlined;
+function underline(all, i, root, text) {       // the words that side questions are about have a dotted line, and open them
+  const here = [...sides, ...(document.body.classList.contains("aside") && !sideId && topic.words ? [{ id: "", words: topic.words, about: topic.time, at: Infinity }] : [])].filter(s => s.words && placeOf(s, all) === i);
+  const key = JSON.stringify([i, here.map(s => [s.id, s.words]), text]), now = document.body.classList.contains("aside") ? sideId ?? "" : null;
+  if (underlined !== key) {
+    underlined = key;
+    for (const u of root.querySelectorAll(".words")) { const p = u.parentNode; u.replaceWith(...u.childNodes); p.normalize(); }
+    for (const s of here) mark(root, s);
+  }
+  for (const u of root.querySelectorAll(".words")) u.classList.toggle("on", u.dataset.side === now);
+}
+function mark(root, side) {        // also when the words go through bold text, or from one line to the next
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, n => n.parentElement.closest("button, .after, .error") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT), places = [];
+  let text = "";
+  while (walk.nextNode()) [...walk.currentNode.data].reduce((at, c) => { if (c.trim()) for (const x of c.split("")) { places.push([walk.currentNode, at++]); text += x; } else at += c.length; return at; }, 0);
+  const words = tight(side.words), from = text.indexOf(words), parts = new Map();
+  if (from < 0) return;
+  for (const [node, at] of places.slice(from, from + words.length)) parts.set(node, [parts.get(node)?.[0] ?? at, at + 1]);
+  let n = 0;
+  for (const [node, [start, end]] of parts) {
+    const part = start ? node.splitText(start) : node, u = el("span", "words");
+    if (end - start < part.length) part.splitText(end - start);
+    u.dataset.side = side.id; u.title = "Open the side question";
+    u.onclick = e => { if (side.id && getSelection().isCollapsed && !e.target.closest("a")) { e.stopPropagation(); showSide(side.id); } };
+    if (!n++ && side.id) { u.tabIndex = 0; u.role = "button"; u.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); showSide(side.id); } }; }
+    part.replaceWith(u); u.append(part);
+  }
+}
 const side = pane($("#side"), {
   placeholder: "Ask a side question", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.side) + 1, barKey: () => 0, bar: () => [],
-  emptyKey: () => [sideId, quote],
-  empty: () => sideId || !quote ? [] : [el("div", "quote", quote)],
-  after: () => [press("quiet", icon("back"), "Tell the main chat", tell)],
+  emptyKey: () => 0, empty: () => [],
+  after: () => [press("quiet", icon("back"), "Tell the main chat", () => pass(main.tell)), press("quiet", icon("plus"), "Add to my message", () => pass(main.bring))],
   send: async (text, files) => {
     if (sideId) return chats.send(text, sideId, files);
-    sideId = await chats.side((quote && quote.split("\n").map(l => "> " + l).join("\n") + "\n\n") + text, open, files);
-    quote = "";
+    sideId = await chats.side(text, open, files, topic);
     again();
   },
 });
-function tell() {       // into the box of the main chat, for the user to change and send
-  main.box.value = `From a side question: ${side.answer()}`;
-  main.fit();
+function pass(to) {       // what came out of the side question goes to the main chat: at once, or with the next message
+  to({ id: sideId, asked: sides.find(s => s.id === sideId)?.talk[0]?.asked ?? "" });
   if (narrow.matches) hideSide();
   main.box.focus();
 }
@@ -922,17 +1004,28 @@ function head() {
   $("#before").hidden = $("#after").hidden = !others;
   $("#before").disabled = n === 0;
   $("#after").disabled = !sideId || n === sides.length - 1;
+  const words = (sideId ? sides[n]?.words : topic.words) ?? "";
+  if (words || !sideId || n >= 0) $("#about").hidden = !words;       // one that was just asked is not in the list yet
+  if (words) $("#about").textContent = `“${words}”`;
 }
-function showSide(id, about = "") {
-  sideId = id; quote = about; besideTurn = null;
+function toWords() {
+  const n = placeOf(sides.find(s => s.id === sideId) ?? { words: topic.words, about: topic.time, at: Infinity }, main.turns());
+  if (n < 0) return;
+  if (narrow.matches) hideSide();       // it is over the main chat then
+  if (n !== main.on()) main.go(n);
+  const words = $(`#main .words[data-side="${sideId ?? ""}"]`);
+  if (words) main.find(words);
+}
+function showSide(id, words = "") {
+  sideId = id; topic = { words, time: main.time() }; besideTurn = null;
   document.body.classList.remove("beside"); document.body.classList.add("aside");
   side.show(got.get(id) ?? { ...NONE, id: id ?? "" });
-  head(); again();
+  head(); main.draw(); again();
   side.box.focus();
 }
-function hideSide() { document.body.classList.remove("aside"); main.box.focus(); }
+function hideSide() { document.body.classList.remove("aside"); main.draw(); main.box.focus(); }
 function list() {
-  sides = every.filter(c => c.side === open).sort((a, b) => a.id < b.id ? -1 : 1);
+  sides = every.filter(s => s.id.startsWith(open + "_side_"));
   if (open !== undefined) main.draw();
   head();
 }
@@ -941,6 +1034,7 @@ $("#before").onclick = () => step(-1);
 $("#after").onclick = () => step(1);
 $("#another").onclick = () => showSide(null);
 $("#close").onclick = hideSide;
+$("#about").onclick = toWords;
 $("#side").addEventListener("keydown", e => { if (e.key === "Escape" && !e.defaultPrevented) hideSide(); });
 addEventListener("keydown", e => {       // also when nothing has the focus, such as after a click on the text
   if (!e.defaultPrevented && !$("#main").contains(e.target)) main.keys(e);
@@ -948,10 +1042,10 @@ addEventListener("keydown", e => {       // also when nothing has the focus, suc
 });
 
 picker($("#main .model"));
-chats.list(now => { every = now; list(); });
+chats.sides(now => { every = now; list(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else
-  if (other) { open = chat.id; sideId = besideTurn = null; quote = ""; document.body.classList.remove("aside", "beside"); list(); }
+  if (other) { open = chat.id; sideId = besideTurn = null; topic = {}; document.body.classList.remove("aside", "beside"); list(); }
   main.show(chat);
   if (picked) main.box.focus();
 });
@@ -969,7 +1063,7 @@ for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) addEventListe
 const ask = $("#ask");
 let down = false;
 function offer() {
-  const sel = getSelection(), inside = node => node && $("#main .stage").contains(node);
+  const sel = getSelection(), inside = node => node && [$("#main .scroll"), $("#main .top")].some(x => x.contains(node));
   ask.hidden = down || !open || sel.isCollapsed || !sel.toString().trim() || !inside(sel.anchorNode) || !inside(sel.focusNode);
   if (ask.hidden) return;
   const at = sel.getRangeAt(0).getBoundingClientRect();
@@ -982,9 +1076,9 @@ addEventListener("pointerup", () => { down = false; setTimeout(offer); });
 $("#main .scroll").addEventListener("scroll", offer);
 ask.onmousedown = e => e.preventDefault();      // the selection stays
 ask.onclick = () => {
-  const about = getSelection().toString().trim().slice(0, 1000);
+  const words = getSelection().toString().trim().slice(0, 1000);
   getSelection().removeAllRanges();
-  showSide(null, about);
+  showSide(null, words);
 };
 </script>
 </html>

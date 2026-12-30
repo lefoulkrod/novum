@@ -54,18 +54,22 @@ const chats = (() => {
       novum.seen(yes => { seen = yes; start(); });    // a browser has only a few requests at a time, so a view that nobody sees does not hold one
       return look;
     },
-    send: async (text, chat = open(), files = []) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects
-      const id = chat && chat !== "new" ? chat
+    send: async (text, chat = open(), files = [], side) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects.
+      const id = chat && chat !== "new" ? chat        // With side, the id of a side chat, the agent is told what came out of that. Then the text can be empty
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
-      await call("/" + id, { text, ...await upload(id, files) });
+      await call("/" + id, { text, side, ...await upload(id, files) });
       if (id !== chat) api.open(id); else again();
     },
-    side: async (text, chat = open(), files = []) => {            // asks something apart from a chat: starts a side chat, a copy of it that goes its own way, and gives its id.
+    side: async (text, chat = open(), files = [], about = {}) => {       // asks something apart from a chat: starts a side chat, which knows all that is in it now, and gives its id.
       const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the one with "side" are its own. The chat it came from does not change.
-      await call("/" + id, { text, from: chat, ...await upload(id, files) });
+      await call("/" + id, { text, from: chat, about, ...await upload(id, files) });       // about: {words, time}, the words it is about, and the time of a message near them
       again();
       return id;
     },
+    sides: use => follow(async () => {                // the side chats of the open chat: calls use([{id, running, words, about, at, talk: [{asked, answer}, ...]}, ...]) now, and at each change
+      const id = open();                              // about: the time of a message near the words. at: how many messages the chat had when it was asked
+      return id ? call(`/${id}/sides`) : id === "" ? [] : undefined;
+    }, use),
     picture: (message, number, chat = open()) =>      // the address of a picture: which message in the chat, and which of its images
       novum.address(`chats/${chat}/pictures/${message}/${number}`),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures

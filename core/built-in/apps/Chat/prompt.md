@@ -6,4 +6,4 @@ plugins   what you add to every chat, or run before and after each step. See /co
 chats     your conversations, and the model of each. See /core/built-in/apps/Chat/chat/chats/_chats.py
 files     what the user sent you. It is deleted with its chat
 
-Text in <system-message> tags is added by your plugins or by novum. The user did not write it and does not expect a reply to it.
+Text in <system-message> tags is added by your plugins or by novum. The user did not write it and does not expect a reply to it, unless it says that they do.
