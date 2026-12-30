@@ -12,7 +12,9 @@ Novum has very few opinions. It gives the agent a computer, a page to put things
 
 ## Start
 
-You need Docker, and an AI model: a key for Anthropic, OpenAI, Google, OpenRouter or another service, or your own Ollama. Start Ollama with `OLLAMA_HOST=0.0.0.0`, so that novum can reach it.
+On a Mac with an Apple chip, [download the app](https://github.com/lefoulkrod/novum/releases/latest/download/Novum.dmg). It needs no Docker.
+
+Anywhere else you need Docker. With both you need an AI model: a key for Anthropic, OpenAI, Google, OpenRouter or another service, or your own Ollama. With Docker, start Ollama with `OLLAMA_HOST=0.0.0.0`, so that novum can reach it.
 
 ```bash
 git clone https://github.com/lefoulkrod/novum && cd novum
