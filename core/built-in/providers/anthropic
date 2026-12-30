@@ -111,7 +111,7 @@ def stop(error):
     except (ValueError, LookupError, TypeError):
         pass
     why = WHY.get(error.code) or ("Anthropic has a problem or is busy. Try again in a few minutes." if error.code >= 500 else
-                                  "Anthropic does not take this chat. It may be too long, or there may be something in it that this model cannot use.")
+                                  f"Anthropic does not accept this: {' '.join(text.split())[:300]}")
     print(f"{why}\nAnthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
     sys.exit(REFUSED if error.code in (400, 413) else 1)
 
