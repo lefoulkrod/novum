@@ -4,6 +4,8 @@ A service on the internet runs in a container of its own, and writes down what i
 test_no_leak can look for it at the end."""
 import base64
 import json
+import os
+import pty
 import re
 import subprocess
 import urllib.error
@@ -157,6 +159,43 @@ def test_hosts():
     for name, header in (("under", "api_key"), ("usual", "authorization")):
         secrets("add", "--header", header, name, "api.test", answers=f"real-key-{name}\n")
     check("a header has its own form too", (listed("under")["header"], listed("usual")["header"]) == ("api_key", "Authorization") and "not the name of a header" in secrets("add", "--header", "a b", "refused", "api.test", answers="x\n"), (listed("under"), listed("usual")))
+
+
+def test_any_text():
+    """A secret can be any text that can be sent."""
+    odd = "real-key correct  horse: ñ🔑 \\\"'<&>%\ttail"
+    ways = {"typed": lambda name: secrets("add", name, "api.test", answers=f"  {odd} \r\n\n"), "window": lambda name: ask("POST", "/secrets", {"name": name, "hosts": ["api.test"], "secret": f"\n {odd}\n"})[1],
+            "pasted": lambda name: typed(name, f" {odd.replace(chr(9), ' ')} \n")}
+    said = {name: save(name) for name, save in ways.items()}
+    fakes = {name: listed(name).get("fake") for name in ways}
+    inside("".join(f"curl -sS -H 'Authorization: Bearer {fake}' https://api.test/odd-{name}; curl -sS --http1.1 -u 'me:{fake}' https://api.test/odd-{name}; " for name, fake in fakes.items()))
+    got = {name: [value.encode("latin-1").decode() for value in logins(f"/odd-{name}")] for name in ways}       # the service reads each byte as a letter
+    check("a secret with spaces and any letters arrives as it is, in a header and in a login", {name: [v[0], base64.b64decode(v[1][6:]).decode()] if len(v) == 2 else v for name, v in got.items()}
+          == {name: [f"Bearer {text}", f"me:{text}"] for name, text in (("typed", odd), ("window", odd), ("pasted", odd.replace("\t", " ")))}, (got, said))
+    many = "real-key-first\nreal-key-second"
+    refused = [secrets("add", "many-lines", "api.test", answers=f"{many}\n"), typed("many-lines", f"{many}\n"), typed("many-lines", f"{many.replace(chr(10), chr(13))}"), ask("POST", "/secrets", {"name": "many-lines", "hosts": ["api.test"], "secret": many})[1]]
+    check("one with a line break in it is refused, however it is entered, and not cut", all("line break" in s and "real-" not in s for s in refused) and not listed("many-lines"), refused)
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", "add", "bytes", "api.test"], input=b"real-key-\xf1\n", capture_output=True)
+    check("so is one that is not text", b"not text in UTF-8" in r.stderr and not listed("bytes") and "is empty" in secrets("add", "bytes", "api.test", answers=" \n "), r.stderr)
+
+
+def typed(name, text):
+    """Save a secret in a real terminal, as a person who pastes it there. Gives what the terminal shows."""
+    ours, theirs = pty.openpty()
+    p = subprocess.Popen(["docker", "exec", "-it", f"{NAME}-secrets", "/secrets", "add", name, "api.test"], stdin=theirs, stdout=theirs, stderr=theirs, close_fds=True)
+    os.close(theirs)
+    shown = b""
+    try:
+        while part := os.read(ours, 4096):
+            shown += part
+            if text and b"The secret for" in shown:
+                os.write(ours, text.encode())
+                text = ""
+    except OSError:     # it ended
+        pass
+    os.close(ours)
+    p.wait(timeout=10)
+    return shown.decode(errors="replace")
 
 
 def test_carried():
@@ -388,6 +427,11 @@ def window_refuses(page: Page):
     fill(page, name="my-key", secret="real-key-again", hosts="api.test")
     first = says(page)
     fill(page, name="fine", hosts="http://api.test")
+    expect(page.get_by_role("status")).to_contain_text("not a host")
+    page.evaluate("""() => { const data = new DataTransfer(); data.setData("text", "real-key-first\\nreal-key-second\\n"); const at = document.querySelector("#secret");
+        at.value = ""; window.kept = at.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); }""")
+    check("pasting a secret with a line break is refused, because the browser would take it out", page.evaluate("window.kept") is False and "line break" in says(page), says(page))
+    fill(page, secret="real-key-again", hosts="http://api.test")
     expect(page.get_by_role("status")).to_contain_text("not a host")
     check("what the container refuses is shown, in a sentence", first == "There is already a secret called my-key. Replace it, or remove it first." and page.get_by_role("status").inner_text().endswith("api.github.com."), (first, says(page)))
     check("and what was typed is still there", page.get_by_label("Secret", exact=True).input_value() == "real-key-again")

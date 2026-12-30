@@ -44,6 +44,7 @@ from harness import (
     web,
 )
 from test_secrets import (
+    test_any_text,
     test_carried,
     test_fake_tokens,
     test_hosts,
@@ -938,7 +939,7 @@ def test_stopping():
 STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "together": [(test_install, test_logs, test_log, test_failing_start, test_default_wait, test_silent, test_side, test_waiting, test_start, test_background, test_halt, test_order, test_api, test_sockets, test_layout,
                   test_programs, test_shell, test_look, test_views, test_refused, test_hooks, test_tools, test_pictures, test_edit, test_why, test_long), (test_system_messages,)],
-    "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
+    "secrets": [(test_fake_tokens, test_help), (test_secrets_page, test_hosts, test_any_text, test_carried), (test_sign_in,), (test_renewed,), (test_saved,), (test_no_leak,), (test_rebuilt,)],
     "window": [(test_window,), (test_no_leak,)],
     "restart": [(test_restart, test_silent_secrets)],
     "models": [(test_models, test_failing_install)],
