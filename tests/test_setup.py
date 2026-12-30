@@ -72,6 +72,7 @@ def first_model(page: Page):
     check("it says where to get a key", page.locator("#setup .link").get_attribute("href") == "https://platform.openai.com/api-keys")
     add_key(page, "Add key", "real-setup", ("Add openai", "127.0.0.1:9997"))
     at(page, "Pick a model from OpenAI")
+    expect(page.locator(".list .name")).to_have_count(2)
     check("it goes on by itself, to the models that the provider lists", page.locator(".list .name").all_inner_texts() == ["gpt-9", "gpt-8"] and page.get_by_placeholder("Search 2 models").count() == 1, page.locator(".list").inner_text())
     page.get_by_label("Search models").fill("8")
     expect(page.locator(".list .name")).to_have_text(["gpt-8"])
