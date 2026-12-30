@@ -43,7 +43,7 @@ const chats = (() => {
           if (now?.running && draft?.at === chat.messages.length && now.draft) show(); else await look();
           if (now?.running) mark = now.mark; else if (on()) await new Promise(use => setTimeout(use, 1000));
         }
-        if (mine === turn) turn++, listening = "";
+        if (mine === turn) { turn++; listening = ""; }
       };
       let listening = "";                             // the chat that is listened to
       const start = () => { if (seen && chat.running && listening !== chat.id) listen(listening = chat.id); };

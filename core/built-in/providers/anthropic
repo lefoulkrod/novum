@@ -89,7 +89,7 @@ def ask(model, messages, tools):
             return {"message": message(blocks, end), "time": start, "seconds": round(time.time() - start, 1), "tokens_out": used.get("output_tokens") or 0,
                     "tokens_in": sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))}
         except urllib.error.HTTPError as e:
-            if e.code not in (408, 409, 429) and e.code < 500 or attempt == 3:
+            if (e.code not in (408, 409, 429) and e.code < 500) or attempt == 3:
                 stop(e)
         except (OSError, http.client.HTTPException) as e:
             if attempt == 3:

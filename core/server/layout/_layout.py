@@ -111,7 +111,7 @@ def _mistake_in(part: Any) -> str | None:
     if not isinstance(part, dict) or sum(k in part for k in ("tabs", "row", "column")) != 1:
         return f"each part needs one of tabs, row or column, and this has not: {json.dumps(part)[:200]}"
     for key in ("size", "left", "top", "width", "height"):
-        if not isinstance(part.get(key, 1), int | float) or key == "size" and part.get(key, 1) <= 0:
+        if not isinstance(part.get(key, 1), int | float) or (key == "size" and part.get(key, 1) <= 0):
             return f"{key} must be a number{' above 0' if key == 'size' else ''}, and this is not: {json.dumps(part[key])[:200]}"
     if "tabs" in part:
         return None if _texts(part["tabs"]) else f"tabs must be a list of names, and this is not: {json.dumps(part['tabs'])[:200]}"
