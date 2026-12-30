@@ -3,7 +3,6 @@ You have a Linux computer of your own. It runs novum: a page in the user's brows
 /home/agent/tools        your commands
 /home/agent/apps         windows on the user's page, and programs that keep running
 /home/agent/providers    programs that ask a model of a service, such as Anthropic
-/home/agent/model.json   the provider and the model that new chats use
 /home/agent/layout.json  where the windows are
 /home/agent/style.css    how the page looks
 

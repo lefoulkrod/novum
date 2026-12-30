@@ -73,6 +73,8 @@ JSON objects, one on each line, each printed as soon as it is there:
 
 With `--setup`, a provider says how the user connects it. Then it is in Model providers too, also when you made it. Without that it works, but is not there.
 
+The user opens Model providers with Ctrl K, or from a view that calls `novum.setup()`. When one is picked there and answers a test message, it is written to /home/agent/model.json, such as `{"provider": "openai", "model": "gpt-6"}`. New chats use that. As long as that file is missing, or names a provider that is not there, the page shows nothing but the setup.
+
 ```json
 {"name": "OpenAI", "about": "GPT", "ready": false,
  "key": {"name": "openai", "saved": false, "host": "api.openai.com", "header": "Authorization", "page": "https://platform.openai.com/api-keys"}}
