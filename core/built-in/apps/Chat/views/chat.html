@@ -177,7 +177,9 @@
   .picker .all button:focus-visible { outline-offset: -2px; }
   .picker .none { margin: 0; padding: var(--space-1) var(--space-3) var(--space-2); color: var(--color-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
   .picker .text span { font-size: inherit; color: inherit; }
-  .picker .hint { flex: none; padding: var(--space-2) var(--space-4); border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-muted); }
+  .picker .under { flex: none; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4); border-top: 1px solid var(--color-line); font-size: var(--text-xs); color: var(--color-muted); }
+  .picker .under button { flex: none; width: auto; min-height: 1.75rem; padding: 0 var(--space-2); font-size: inherit; }
+  .picker .hint { flex: 1; }
   .picker .hint.wrong { color: var(--color-danger); }
 
   /* A side question: asked about something in the chat, and answered beside it. The chat stays where it is. */
@@ -525,8 +527,8 @@ function pane(root, more) {
     return out;
   }
   function failed(error) {
-    const box = el("div", "error"), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
-    box.append(retry, inline(first(error), el("span")));
+    const box = el("div", "error"), other = press("retry", "", "Model providers", () => novum.setup()), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
+    box.append(retry, other, inline(first(error), el("span")));
     if (about(error)) {
       const more = el("details");
       more.append(el("summary", "", "Details"), el("pre", "", about(error)));
@@ -600,25 +602,26 @@ function pane(root, more) {
   };
 }
 
-// Which model answers in the open chat, also in its side questions. Each provider lists its own models, so one that cannot does not hold up the others.
+// Which model answers in the open chat, also in its side questions. Only providers that are connected are there. Each provider lists its own models, so one that cannot does not hold up the others.
 function picker(root) {
-  const button = press("quiet", "", "", () => show(!shown)), list = el("div", "menu picker"), find = el("input"), all = el("div", "all"), hint = el("div", "hint");
-  let now = null, shown = false, found = {};      // found: what each provider answered, or nothing while it is still looking
-  find.placeholder = find.ariaLabel = "Find a model"; find.type = "search"; list.append(find, all, hint);
+  const button = press("quiet", "", "", () => show(!shown)), list = el("div", "menu picker"), find = el("input"), all = el("div", "all"), hint = el("div", "hint"), under = el("div", "under");
+  let now = null, shown = false, known = null, found = {};      // known: the providers that are connected, and found: the models of each. Both are nothing while it is still looking
+  find.placeholder = find.ariaLabel = "Find a model"; find.type = "search"; under.append(hint, press("quiet", "", "Model providers", () => { show(false, null); novum.setup(); }));
+  list.append(find, all, under);
   button.ariaHasPopup = "true";
   const note = text => { const d = markdown(text); d.classList.add("none"); return d; };
-  const nameOf = provider => provider[0].toUpperCase() + provider.slice(1);
 
   function draw() {
     button.innerHTML = `<span></span>${icon("arrow")}`;
     button.firstChild.textContent = now.model || "Pick a model";
-    button.title = now.model ? `${now.model} of ${nameOf(now.provider)} answers. Pick another one` : "Pick a model";
+    button.title = now.model ? `${now.model} answers. Pick another one` : "Pick a model";
     button.classList.toggle("on", shown); button.ariaExpanded = shown;
     if (!shown) return;
     const words = find.value.toLowerCase().split(/\s+/), place = all.scrollTop, had = all.contains(document.activeElement) && document.activeElement.dataset.key;
-    all.replaceChildren(...now.providers.flatMap(provider => {
-      const got = found[provider], listed = got?.models ?? [], missing = provider === now.provider && now.model && !listed.includes(now.model), head = el("div", "tool", nameOf(provider));
-      const names = [...(missing ? [now.model] : []), ...listed].filter(n => words.every(w => `${nameOf(provider)} ${n}`.toLowerCase().includes(w)));
+    if (!known) { const wait = el("div", "tool", "Looking for your models"); wait.append(el("i", "spin")); all.replaceChildren(wait); return; }
+    all.replaceChildren(...known.flatMap(({ id: provider, name: title }) => {
+      const got = found[provider], listed = got?.models ?? [], missing = provider === now.provider && now.model && !listed.includes(now.model), head = el("div", "tool", title);
+      const names = [...(missing ? [now.model] : []), ...listed].filter(n => words.every(w => `${title} ${n}`.toLowerCase().includes(w)));
       if (!got) head.append(el("i", "spin"));
       const rows = names.map(name => {
         const on = provider === now.provider && name === now.model, text = el("span", "text");
@@ -631,7 +634,7 @@ function picker(root) {
       const why = got && (got.problem || !got.models.length && "It has no models.");
       return find.value && !rows.length ? [] : [head, ...rows, why ? note(first(why)) : ""];
     }));
-    if (!all.childElementCount) all.append(el("p", "none", "No model has that name."));
+    if (!all.childElementCount) all.append(el("p", "none", known.length ? "No model has that name." : "No provider is connected."));
     all.scrollTop = place;
     if (had) [...all.querySelectorAll("button")].find(b => b.dataset.key === had)?.focus();
   }
@@ -639,11 +642,18 @@ function picker(root) {
     if (shown === yes) return;
     shown = yes;
     if (!yes) { list.remove(); draw(); back?.focus(); return; }
-    found = {}; find.value = "";
-    hint.textContent = "It answers in this chat and in new ones. Your other chats keep theirs."; hint.classList.remove("wrong");
+    found = {}; known = null; find.value = "";
+    hint.textContent = "For this chat and new ones"; hint.classList.remove("wrong");
     root.parentElement.append(list); draw(); find.focus();
     const asked = found;
-    for (const provider of now.providers) chats.models(provider).catch(e => ({ models: [], problem: e.message })).then(got => { asked[provider] = got; if (shown && asked === found) draw(); });
+    chats.providers().catch(() => now.providers.map(id => ({ id, name: id, ready: true }))).then(got => {
+      if (!shown || asked !== found) return;
+      known = got.filter(p => p.ready || p.id === now.provider); draw();
+      for (const { id } of known) look(id, asked);
+    });
+  }
+  function look(provider, asked) {
+    chats.models(provider).catch(e => ({ models: [], problem: e.message })).then(got => { asked[provider] = got; if (shown && asked === found) draw(); });
   }
   async function pick(provider, model) {
     try { await chats.pick(provider, model); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }

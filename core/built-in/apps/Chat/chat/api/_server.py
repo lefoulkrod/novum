@@ -44,6 +44,7 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>/model                        {"provider", "model", "providers"}: what answers in this chat, or null, and all the providers there are
     POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step
     GET and POST /model                           the same, only for new ones
+    GET  /providers                               [{"id", "name", "ready"}]: what the user calls each provider, and if it is connected. Takes a moment
     GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them"""
     server: _Server
 
@@ -71,6 +72,8 @@ class _Api(BaseHTTPRequestHandler):
         elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
             provider, name = self.server.model.now(model[1] or "") or (None, None)
             self.send({"provider": provider, "model": name, "providers": self.server.model.providers()})
+        elif path == "/providers":
+            self.send(self.server.model.ready())
         elif path.startswith("/model/") and path[7:] in self.server.model.providers():
             self.send(self.server.model.models(path[7:]))
         else:
