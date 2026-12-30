@@ -2,7 +2,7 @@
 import json
 import re
 
-from harness import PORT, check, finish, inside, outputs, problems, say, until, web
+from harness import PORT, check, finish, go, inside, outputs, problems, say, until, web
 from playwright.sync_api import expect, sync_playwright
 
 WEATHER = '''#!/usr/bin/env python3
@@ -63,7 +63,7 @@ def test_repair():
         page = p.chromium.launch().new_page()
         wrong: list[str] = []
         page.on("pageerror", lambda e: wrong.append(str(e)))
-        page.goto(f"http://localhost:{PORT}/")
+        go(page, f"http://localhost:{PORT}/")
         place = page.locator("#repair")
         expect(place).to_contain_text("Something in it went wrong", timeout=15000)
         page.get_by_role("button", name="More", exact=True).click()

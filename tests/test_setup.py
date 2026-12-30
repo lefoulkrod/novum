@@ -1,7 +1,7 @@
 """Tests the setup screen in a real browser, in a novum that has no model yet."""
 import json
 
-from harness import PORT, VIEWS, chat, check, finish, inside, until, web
+from harness import PORT, VIEWS, chat, check, finish, go, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
 
 NAMES = ["Anthropic", "DeepSeek", "Google", "Groq", "Mistral", "Ollama", "OpenAI", "OpenRouter", "xAI", "Other"]
@@ -52,11 +52,11 @@ def add_key(page: Page, button, secret, shown):
 
 
 def first_model(page: Page):
-    page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
+    go(page, f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
     page.evaluate("sessionStorage.draft = 'left over'")         # the browser keeps what another novum had at this address
-    page.goto(f"http://localhost:{PORT}/novum.css")
+    go(page, f"http://localhost:{PORT}/novum.css")
     page.evaluate("""sessionStorage.shared = '{"Chat/open": "gone"}'""")
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     at(page, "Welcome to Novum")
     expect(page.locator(".providers button")).to_have_count(len(NAMES))
     names = page.locator(".providers b").all_inner_texts()
@@ -104,7 +104,7 @@ def first_model(page: Page):
 
 
 def in_chat(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     view.get_by_role("button", name="gpt-9").click()
     expect(view.locator(".picker .all button")).to_have_text(["gpt-9", "gpt-8"])
@@ -128,7 +128,7 @@ def a_part_fails(page: Page):
     """A browser stops what it loads when a container starts, because the network changes."""
     for file in ("/windows/draw.js", "/windows/setup.css", "/novum.js", "/chats.js"):
         page.route(f"**{file}", lambda route: route.abort("failed"), times=1)
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     view = page.frame_locator('iframe[src*="/apps/Chat/views/chat"]')
     expect(view.get_by_role("button", name="gpt-9")).to_be_visible()
     expect(page.locator("#status")).to_be_empty()
@@ -136,7 +136,7 @@ def a_part_fails(page: Page):
 
 
 def another_one(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     page.locator("#find").click()
     page.locator("#ask").fill("provider")
     page.keyboard.press("Enter")
@@ -156,7 +156,7 @@ def another_one(page: Page):
 
 
 def an_address(page: Page):
-    page.goto(f"http://localhost:{PORT}/")
+    go(page, f"http://localhost:{PORT}/")
     inside("rm /home/agent/model.json")
     at(page, "Welcome to Novum")
     page.get_by_role("button", name="Ollama").click()

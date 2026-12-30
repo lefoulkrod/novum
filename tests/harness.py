@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
+import playwright.sync_api
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
@@ -69,6 +70,17 @@ def inside(script):
     said = json.loads(runner.stdout.readline())
     runners.put(runner)
     return said
+
+
+def go(page, url):
+    """The other groups start and stop containers meanwhile. The browser takes that for another network, and gives up what it is loading."""
+    for _ in range(10):
+        try:
+            return page.goto(url)
+        except playwright.sync_api.Error as e:
+            if "ERR_NETWORK_CHANGED" not in str(e):
+                raise
+    return page.goto(url)
 
 
 def web(path, body=None, kind="application/json", port=PORT):
