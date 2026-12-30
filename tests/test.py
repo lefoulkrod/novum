@@ -1039,7 +1039,7 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
         if GROUP != "setup":
-            inside("""echo '{"provider": "ollama", "model": "fake"}' > /home/agent/model.json""")
+            inside("""echo '{"provider": "ollama", "model": "fake"}' | tee /home/agent/model.json > /home/agent/apps/repair/data/model.json""")
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"
         blank.extend(inside("cd /home/agent; ls -A . apps tools apps/Chat").split())
         for step in STEPS[GROUP]:

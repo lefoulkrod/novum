@@ -30,12 +30,10 @@ NOTHING = Path("/bin/true")     # a command that does nothing
 
 
 def main() -> None:
-    model_file, background = DATA / "model.json", DATA / "background"
+    background = DATA / "background"
 
     def prepare() -> None:
         (DATA / "chats").mkdir(parents=True, exist_ok=True)
-        if not model_file.exists() and (HOME / "model.json").is_file():     # setup writes both, but it was picked before that
-            shutil.copyfile(HOME / "model.json", model_file)
 
     prepare()
     shutil.rmtree(background, ignore_errors=True)       # a restart ends the repairs, and they begin anew
@@ -45,7 +43,7 @@ def main() -> None:
     problems = Problems(NOTHING, RUN / "problems.json", programs, {})
     chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
     tools, plugins = Tools(None, BUILT_IN / "tools"), Plugins(DATA / "plugins", DATA, programs, {}, problems)
-    model = Model(model_file, chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
+    model = Model(DATA / "model.json", chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)
     agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), briefing, plugins, problems, prepare)
     look = Look(RUN / "problems.json", APPS)
