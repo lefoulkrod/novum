@@ -2,7 +2,7 @@
 and all groups run at the same time.
 
   ./dev test                    all of it
-  ./dev test models recovery    only these groups. They are at the end of this file
+  ./dev test models repair      only these groups. They are at the end of this file
   ./dev test keep ...           leave the containers running
 """
 import json
@@ -44,6 +44,7 @@ from harness import (
     web,
 )
 from test_providers import test_connect, test_providers
+from test_repair import test_broken_chat, test_no_answer, test_repair
 from test_secrets import (
     test_any_text,
     test_carried,
@@ -752,7 +753,7 @@ def test_pkill():
     check("after pkill python in the shell the chat goes on", "after" in json.dumps(data["messages"][-2]), data)
     inside("mkdir /home/agent/apps/Killer; cd /home/agent/apps/Killer; printf '#!/bin/sh\\npkill python; pkill -9 bash; echo tried > /tmp/killed; exec sleep 7777\\n' > start; chmod +x start")
     check("an app can try it too", until(lambda: inside("cat /tmp/killed") == "tried\n") and back(), problems())
-    check("and novum does not notice", web("/")[0] == 200 and inside("pgrep -f core/server/main.py") == core and recovering() is False and "novum stopped" not in inside("cat /run/novum/logs/novum.log"), inside("cat /run/novum/logs/novum.log")[-2000:])
+    check("and novum does not notice", web("/")[0] == 200 and inside("pgrep -f core/server/main.py") == core and "novum stopped" not in inside("cat /run/novum/logs/novum.log"), inside("cat /run/novum/logs/novum.log")[-2000:])
     inside("rm -r /home/agent/apps/Killer /home/agent/apps/Root")
 
 
@@ -787,10 +788,6 @@ def back():
     """Wait until novum and the chat answer, after a restart."""
     time.sleep(1.5)
     return until(lambda: web("/apps/Chat/api/chats")[0] == 200, 40)
-
-
-def recovering():
-    return json.loads(web("/api/views")[1])["recovery"]
 
 
 def pick(provider, model, cid=None):
@@ -990,67 +987,15 @@ echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.
     inside("rm -r /home/agent/apps/Chat/data/chats/folder.jsonl /home/agent/apps/Chat/data/chats/calls.jsonl /home/agent/apps/Chat/data/chats/role.jsonl; rm /home/agent/apps/Chat/data/plugins; mkdir /home/agent/apps/Chat/data/plugins")
 
 
-def test_recovery():
-    check("novum is not in recovery mode by itself", recovering() is False, recovering())
-    inside("sudo touch /novum/x /core/x; sudo rm -f /usr/bin/python3; printf '#!/bin/sh\\necho mine' > /home/agent/tools/look; chmod +x /home/agent/tools/look; mkdir -p /home/agent/apps/Mine/views; echo hi > /home/agent/apps/Mine/views/main.html; echo '{\"docked\": {\"tabs\": [\"Mine/main\"]}}' > /home/agent/layout.json")
-    say("fix", "echo 'exit 1' > /home/agent/.profile", "echo lost")
-    check("a shell that does nothing does not start it", "exit code 1" in outputs("fix")[1] and recovering() is False, outputs("fix"))
-    inside(f"{COPY}; echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py; touch /home/agent/apps/Chat/start")
-    check("nor does a Chat that does not run", until(lambda: "failed 3 times" in problems().get("apps/Chat/start", "")) and recovering() is False, problems())
-    inside("for i in 1 2 3 11; do NOVUM_APP=Mine /core/tools/log --problem \"it is broken $i\" $(printf 'x%.0s' $(seq 1500)); done; NOVUM_APP=Chat /core/tools/log what Chat said last")
-    before = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
-    check("other websites cannot start it", web("/api/recovery", {"on": True}, "text/plain")[0] == 400)
-    web("/api/recovery", {"on": True})
-    check("the button starts it, and the built-in Chat runs", back() and recovering() is True, recovering())
-    page = json.loads(web("/api/views")[1])
-    check("the page has only what is built in then", {v["app"] for v in page["views"]} == {"Chat"} and "Chat/chat" in json.dumps(page["layout"]), page)
-    check("they come from the page's own port", "chats.follow(" in web("/apps/Chat/views/chat.html")[1] and web("/apps/Chat/views/chat.html", port=VIEWS)[0] == 404)
-    check("the agent does not begin by itself", json.loads(web("/apps/Chat/api/chats")[1]) == [], web("/apps/Chat/api/chats"))
-    say("rescue", "id -un; look x; echo $PATH; ls /home/agent/apps; tail -n 1 /home/agent/apps/Chat/data/chats/fix.jsonl")
-    o = outputs("rescue")
-    last = requests("rescue")[-1][-1]["content"]
-    check("it is told what is wrong, where its files are, and to wait for the user", all(t in last for t in ("Problem in apps/Chat/start: failed 3 times", "Problem in apps/Mine: it is broken 11", "x" * 1500, "/home/agent/apps", "/home/agent/apps/Chat/data has the conversations", "Repair nothing until the user asks", "recovery off")), last)
-    check("the shell works there as the same user, with only the built-in tools, and the other chats can be read", o[0].startswith("agent\n") and "is not a file" in o[0] and "/home/agent/tools" not in o[0] and "Mine" in o[0] and '"done"' in o[0], o)
-    pick("ollama", "blind")
-    pick("ollama", "fake")
-    after = inside("cd /home/agent; find . -type f ! -path './apps/Chat/data/*' ! -name .profile | sort | xargs -d '\\n' md5sum")
-    check("nothing of the agent's was changed", before == after, {*before.splitlines()} ^ {*after.splitlines()})
-    check("what the agent's Chat logged is still there", "what Chat said last" in log("Chat"), log("Chat")[-2000:])
-    say("rescue", f"rm /home/agent/.profile; {DELETE}", "recovery off")
-    check("the agent can repair it and leave", until(lambda: recovering() is False and web("/apps/Chat/api/chats")[0] == 200, 40), recovering())
-    say("fix", "look x")
-    check("then everything of the agent's runs again", "mine" in outputs("fix")[-1] and json.loads(web("/api/views")[1])["layout"]["docked"]["tabs"] == ["Mine/main"], chat("fix"))
-    check("novum runs without the system's Python", "No such file" in inside("ls /usr/bin/python3"))
-
-
-def test_recovery_button():
-    say("busy", "echo one", ["sleep 60", 600], "echo three")
-    until(lambda: inside("pgrep -xf 'sleep 60'").strip())
-    web("/api/recovery", {"on": True})
-    back()
-    say("byhand", "true")
-    finish("byhand")
-    check("without problems, the agent is told that none are known", "knew of no problem" in requests("byhand")[-1][-1]["content"], requests("byhand")[-1][-1])
-    web("/api/recovery", {"on": False})
-    check("the button ends recovery mode", back() and recovering() is False, recovering())
-    said = inside("cat /run/novum/logs/novum.log")
-    check("the log says all that happened to novum", all(t in said for t in ("recovery mode is turned on", "recovery mode is turned off", "novum started in recovery mode")), said[-3000:])
-    check("a chat that was working goes on then", "three" in outputs("busy")[-1], chat("busy"))
-
-
 def test_stopping():
     for n in range(1, 5):
         inside("sudo pkill -9 -f core/server/main.py")
-        check(f"novum starts again when it stops, time {n}", back() and recovering() is False, recovering())
+        check(f"novum starts again when it stops, time {n}", back())
     said = log("novum")
-    check("the log says so, with the time on every line", "NO TIME" not in said and said.count("novum stopped with exit code 137, starting it again") == 4 and "recovery" not in said, said[-3000:])
+    check("the log says so, with the time on every line", "NO TIME" not in said and said.count("novum stopped with exit code 137, starting it again") == 4, said[-3000:])
     inside("cd; mv tools gone; ln -s /nowhere tools; mkdir $'apps/\\xff'; rm layout.json; mkfifo layout.json; sudo pkill -9 -f core/server/main.py")
     time.sleep(1)
     check("nothing in the agent's home keeps it from starting", until(lambda: "it is not a file" in web("/api/views")[1]) and "it was not a folder" in problems().get("/home/agent/tools", ""), problems())
-    web("/api/recovery", {"on": True})
-    back()
-    subprocess.run(["docker", "restart", "-t", "2", NAME], check=True, capture_output=True)
-    check("recovery mode stays on after a restart of the container", back() and recovering() is True, recovering())
 
 
 # What each group runs: steps one after the other, and the tests of a step at the same time, the longest first.
@@ -1062,8 +1007,8 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "restart": [(test_restart, test_silent_secrets)],
     "models": [(test_models, test_failing_install), (test_providers, test_connect)],
     "own": [(test_own_programs,), (test_own_shell, test_changes), (test_damaged,)],
-    "recovery": [(test_recovery,)],
-    "button": [(test_recovery_button,)],
+    "repair": [(test_repair,)],
+    "broken": [(test_broken_chat,), (test_no_answer,)],
     "stopping": [(test_stopping,)],
     "user": [(test_user,), (test_pkill,)],
     "setup": [(test_setup,)],

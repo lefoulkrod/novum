@@ -35,12 +35,10 @@ class Installs:
             version = _version(app.folder / "install")
         except OSError:
             return ""
-        return version if self._apps.locked or self._done.get(app.name) == version else None
+        return version if self._done.get(app.name) == version else None
 
     def look(self) -> None:
         """Start the next one, and see how the one that runs is doing. It never waits."""
-        if self._apps.locked:
-            return
         found = {}
         for app in sorted(self._apps.all().values(), key=lambda a: not a.built_in):
             try:

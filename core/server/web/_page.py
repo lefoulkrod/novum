@@ -28,7 +28,7 @@ def page_server(port: int, site: Site) -> ThreadingHTTPServer:
 
 
 class Page(BaseHTTPRequestHandler):
-    """The page, the built-in views in recovery mode, /api for the page itself, and /apps/<app>/api for the apps."""
+    """The page, /api for the page itself, and /apps/<app>/api for the apps."""
     server: Server
     # Whatever an app answers here is never a part of the page, also if a browser opens it by itself.
     call_headers = {"Content-Security-Policy": "sandbox"}
@@ -36,10 +36,6 @@ class Page(BaseHTTPRequestHandler):
     @property
     def site(self) -> Site:
         return self.server.site
-
-    def may_show(self) -> bool:
-        """Only what the agent cannot have changed. A page of the agent's on this address could change the page around it."""
-        return self.site.apps.locked
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -108,12 +104,11 @@ class Page(BaseHTTPRequestHandler):
         elif provider := re.fullmatch(r"/api/providers/([^/]+)(/models)?", path):
             self.send(site.providers.models(provider[1]) if provider[2] else site.providers.one(provider[1], self.asked("address")))
         else:
-            app, name = self.app()
-            if app and self.may_show():
-                in_data = name.startswith("data/")
-                self.send_file(app.data if in_data else app.folder, name.removeprefix("data/") if in_data else name)
-            else:
-                self.send({"error": "not found"}, code=404)
+            self.send_view()
+
+    def send_view(self) -> None:
+        """They have an address of their own. A page of the agent's on this one could change the page around it."""
+        self.send({"error": "not found"}, code=404)
 
     def asked(self, name: str) -> str:
         """What the address says after the question mark."""
@@ -137,7 +132,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|recovery|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|problems|log|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -156,8 +151,6 @@ class Page(BaseHTTPRequestHandler):
                 return self.send({"error": "scheme must be light, dark or null"}, code=400)
             if not self.site.layout.set_scheme(scheme):
                 return self.send({"error": "the style cannot be changed"}, code=409)
-        elif self.path == "/api/recovery":
-            return self.send({"restarts": self.site.recovery.enter() if body.get("on") else self.site.recovery.leave()})
         elif provider := re.fullmatch(r"/api/providers/([^/]+)/(connect|test)", unquote(self.path)):
             providers = self.site.providers
             return self.send({"problem": providers.connect(provider[1], str(body.get("address"))) if provider[2] == "connect" else providers.test(provider[1], str(body.get("model")))})

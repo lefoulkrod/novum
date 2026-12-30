@@ -358,7 +358,6 @@ const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Resu
 const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Make it look warm and cozy"];
 const STOPPED = "[stopped by the user]", NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
-const forUser = chat => chat.problems.filter(p => !/^(apps\/.+\/)?install$/.test(p.in) && ![chat.error, about(chat.error)].some(e => e && p.problem.includes(e)));      // an install that fails is told only to the agent, which repairs it
 
 // Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
 // A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
@@ -708,7 +707,7 @@ function pane(root, more) {
     if (asking) all.push(asking.turn);
     if (at !== null && at >= latest()) at = null;
     if (at === null) news = false; else if (chat.running) news = true;
-    const i = at ?? latest(), t = all[i], wrong = [chat.error, more.problems ? forUser(chat) : []], here = at === null && !asking ? wrong : [];
+    const i = at ?? latest(), t = all[i], here = at === null && !asking ? chat.error : null;
     if (on !== undefined && on !== i) places.set(on, scroll.scrollTop);
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [!t, more.barKey()], () => t ? more.bar() : []);
@@ -716,8 +715,8 @@ function pane(root, more) {
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped, t?.answer.length], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
-      ...(here[0] ? [failed(here[0])] : []), ...(here[1] ?? []).map(p => el("div", "error", `Problem in ${p.in}: ${p.problem}`))]);
-    put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), wrong[0], all.at(-1)?.stopped], () => at === null ? [] : latestNews(wrong[0]));
+      ...(here ? [failed(here)] : [])]);
+    put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), chat.error, all.at(-1)?.stopped], () => at === null ? [] : latestNews(chat.error));
     turns.draw(all, i);
     if (on !== i) scroll.scrollTop = places.get(i) ?? 0;       // each turn is where the user left it
     else if (top !== t?.answer[0]?.key && t?.answer.length) scroll.scrollTop = 0;       // a new answer is read from its start
@@ -889,7 +888,7 @@ function drawBeside(all) {
 let open, every = [], sides = [], sideId = null, quote = "";       // sideId: the side question in the panel, or null for one not asked yet. quote: what it is about
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
-  placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, problems: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
+  placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
   send: (text, files) => chats.send(text, open, files),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {

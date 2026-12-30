@@ -94,10 +94,10 @@ class Model:
 
         now = self.now(cid)
         if not now:
-            raise NoAnswerError("There is no model yet. Pick one under the box you type in.")
+            raise NoAnswerError("There is no model yet. Pick one.")
         provider, model = now
         if provider not in self.providers():
-            raise NoAnswerError(f"The program {provider} is not there any more. Pick another model under the box you type in.")
+            raise NoAnswerError(f"The program {provider} is not there any more. Pick another model.")
         given, program, built_in, key = json.dumps({"messages": messages, "tools": tools}), self._providers.find(provider), self._providers.built_in(provider), f"providers/{provider}"
         if program != built_in and built_in.exists():
             try:

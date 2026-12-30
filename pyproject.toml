@@ -25,6 +25,7 @@ explicit-preview-rules = true
 [tool.ruff.lint.per-file-ignores]
 "core/server/main.py" = ["E402"]       # they have to say where the packages are before they import them
 "core/built-in/apps/Chat/main.py" = ["E402"]
+"core/repair/main.py" = ["E402"]
 
 [tool.ruff.lint.pep8-naming]
 extend-ignore-names = ["do_*"]        # Python's web server calls them by these names
@@ -41,13 +42,13 @@ mypy_path = "core:core/built-in/apps/Chat:tests"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]         # the tests are checked too, but need no types of their own
-module = ["check", "fakes", "harness", "test", "test_providers", "test_secrets", "test_setup"]
+module = ["check", "fakes", "harness", "test", "test_providers", "test_repair", "test_secrets", "test_setup"]
 disallow_untyped_defs = false
 disallow_untyped_calls = false
 disallow_incomplete_defs = false
 
 [tool.importlinter]
-root_packages = ["server", "chat"]
+root_packages = ["server", "chat", "repair"]
 
 [[tool.importlinter.contracts]]
 name = "Other code imports from a package, not from its files"
@@ -56,4 +57,4 @@ type = "private_modules"
 [[tool.importlinter.contracts]]
 name = "Packages do not import each other in a circle"
 type = "acyclic_siblings"
-ancestors = ["server", "chat"]
+ancestors = ["server", "chat", "repair"]

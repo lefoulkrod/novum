@@ -1,6 +1,6 @@
-"""The core of novum. It serves a page with windows, runs the agent's apps, and can start again with only what is built in. The agent cannot change
-it. Everything else is an app or a tool, also the chat and the agent itself. The built-in ones are in built-in/, and run from there. When the agent
-has its own version of one, that runs instead.
+"""The core of novum. It serves a page with windows, and runs the agent's apps. The agent cannot change it. Everything else is an app or a tool, also
+the chat and the agent itself. The built-in ones are in built-in/, and run from there. When the agent has its own version of one, that runs instead.
+Only repair/ it cannot have its own version of, because that repairs all the others.
 
 This file reads the settings and connects the packages beside it. They read no settings themselves."""
 import hashlib
@@ -21,18 +21,16 @@ from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
 from server.providers import Providers
-from server.recovery import Recovery
 from server.trust import trust
 from server.watch import Watch
 from server.web import Site, page_server, views_server
 
 APPS, TOOLS, PROVIDERS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "providers", CORE / "built-in", CORE / "ui"
+REPAIR = CORE / "repair"
 USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
 SHARED = INTERNAL / "agent"          # what the agent's programs write for novum, such as their sockets. Chat knows this place too
-RECOVERY = INTERNAL / "recovery"     # if it is on, and what is saved there
 CERTIFICATE = Path("/secrets/certificate.pem")     # of the secrets container, which puts the real secrets in what programs send
-ASKED = 75          # tells launcher.sh that the core did not stop by itself
 
 
 def make_agent_folder(folder: Path, problems: Problems) -> None:
@@ -54,34 +52,25 @@ def main() -> None:
     INTERNAL.mkdir(parents=True, exist_ok=True)
     logs = Logs(RUN / "logs", INTERNAL / "pipes")
     problems, watch = Problems(RUN / "problems.json", logs), Watch()
-    # A moment later, so that whoever asked for it still gets an answer
-    recovery = Recovery(RECOVERY / "on", HOME, problems, logs, lambda: threading.Timer(1, os._exit, [ASKED]).start())
     try:
         trust(CERTIFICATE)
     except OSError as e:
         problems.set("secrets", f"programs do not trust the secrets container, so what `secrets` lists does not work. {e}")
-    normal = not recovery.on
-    if normal:
-        for folder in (APPS, TOOLS, PROVIDERS):
-            make_agent_folder(folder, problems)
-        tools, env = [TOOLS, BUILT_IN / "tools"], {}
-        apps = Apps(BUILT_IN / "apps", APPS, tools, lambda name: APPS / name / "data", watch)
-    else:       # only what is built in runs, and what it saves is kept apart. Nothing in the agent's home is loaded or changed
-        tools, env = [BUILT_IN / "tools"], {"NOVUM_RECOVERY": "1"}
-        apps = Apps(BUILT_IN / "apps", None, tools, lambda name: RECOVERY / recovery.id / name, watch)
-    for folder in [SHARED] if normal else [SHARED, RECOVERY / recovery.id]:
-        make_folder(folder)
-        shutil.chown(folder, USER, USER)
-    programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, tools), str(CORE / "tools"), os.environ["PATH"]]), **env})
-    providers = Providers(BUILT_IN / "providers", PROVIDERS if normal else None, HOME / "model.json", programs)
+    for folder in (APPS, TOOLS, PROVIDERS):
+        make_agent_folder(folder, problems)
+    tools = [TOOLS, BUILT_IN / "tools"]
+    apps = Apps(BUILT_IN / "apps", APPS, REPAIR, tools, watch)
+    repairs = apps.data(REPAIR.name)
+    make_folder(repairs)
+    make_folder(SHARED)
+    shutil.chown(SHARED, USER, USER)
+    programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, tools), str(CORE / "tools"), os.environ["PATH"]])})
+    providers = Providers(BUILT_IN / "providers", PROVIDERS, (HOME / "model.json", repairs / "model.json"), programs)
     installs = Installs(apps, INTERNAL / "install", programs, problems, logs)
     runner = Runner(apps, installs, INTERNAL, SHARED, programs, problems, logs)
-    place = HOME if normal else RECOVERY        # in recovery mode the layout and the style are the first ones too
-    if not normal:
-        (RECOVERY / "layout.json").unlink(missing_ok=True)
-    layout = Layout(place / "layout.json", place / "style.css", UI / "layout.json", apps)
-    site = Site(UI, release(), apps, installs, runner, layout, programs, providers, problems, logs, recovery, watch)
-    for folder in (place, RUN):         # the layout and the style, and the problems
+    layout = Layout(HOME / "layout.json", HOME / "style.css", UI / "layout.json", apps)
+    site = Site(UI, release(), apps, installs, runner, layout, programs, providers, problems, logs, repairs / "now.json", watch)
+    for folder in (HOME, RUN, repairs):         # the layout and the style, the problems, and what is being repaired
         watch.add(folder)
 
     def look() -> None:
@@ -101,7 +90,7 @@ def main() -> None:
     page = page_server(4100, site)
     threading.Thread(target=views_server(4109, site).serve_forever, daemon=True).start()
     threading.Thread(target=runner.keep_running, args=(look,), daemon=True).start()
-    logs.say("novum started" + ("" if normal else " in recovery mode"))
+    logs.say("novum started")
     page.serve_forever()
 
 

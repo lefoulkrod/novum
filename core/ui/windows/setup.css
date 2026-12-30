@@ -1,4 +1,4 @@
-/* The setup screen, which covers the page. The recovery button stays on top of it. */
+/* The setup screen, which covers the page. */
 #setup { position: fixed; z-index: 9500; inset: 0; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; padding: 4rem var(--space-5) var(--space-6); outline: none; background: var(--color-surface); font-size: var(--text-md);
   main { width: min(36rem, 100%); display: grid; gap: var(--space-5); }
   p { margin: 0; }

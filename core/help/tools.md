@@ -23,7 +23,7 @@ These come with novum, in /core/built-in/tools. A tool of yours with the same na
 | | |
 |---|---|
 | `look FILE` | Shows you a picture |
-| `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If you made your own and it stops working, ask the user to start recovery mode, where the built-in one runs |
+| `shell` | Runs a command for a loop, and answers in JSON. The loop that runs you uses it for every command. If you made your own and it does not work, the built-in one runs until you change it |
 
 These are in /core/tools, and cannot be changed:
 
@@ -31,4 +31,3 @@ These are in /core/tools, and cannot be changed:
 |---|---|
 | `secrets` | Lists the secrets you can use, such as keys and passwords, as fake tokens. `secrets NAME` prints one, such as in `curl -H "Authorization: Bearer $(secrets github)"` |
 | `log` | `log TEXT` writes in the log, `log --problem TEXT` reports a problem and prints its id, and `log --fixed ID` says that it is gone. See apps.md |
-| `recovery off` | Ends recovery mode, so that novum runs with everything again |

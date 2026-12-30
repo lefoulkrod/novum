@@ -20,22 +20,22 @@ class Providers:
     """Novum comes with some, and one of the agent's with the same name runs instead. Each is a program that says itself how the user connects it, so the
     core knows no service and no key."""
 
-    def __init__(self, built_in: Path, own: Path | None, picked: Path, programs: Programs) -> None:
-        """own are those of the agent. In recovery mode there are none. picked is the file with the last model that the user picked, as
-        {"provider", "model"}. Whatever runs an agent can start with that."""
+    def __init__(self, built_in: Path, own: Path, picked: tuple[Path, ...], programs: Programs) -> None:
+        """own are those of the agent. picked are the files that get the model that the user picks here, as {"provider", "model"}. Whatever runs an agent
+        can start with that. The first one has to be there."""
         self._built_in, self._own, self._picked, self._programs = built_in, own, picked, programs
 
     def missing(self) -> bool:
         """If there is no model to start with, so that the user has to pick one."""
         try:
-            value = json.loads(self._picked.read_text())
+            value = json.loads(self._picked[0].read_text())
             return not (value["model"] and self._find(value["provider"]))
         except (OSError, ValueError, LookupError, TypeError):
             return True
 
     def all(self) -> list[dict[str, Any]]:
         """What each says about its setup, with its "id". One that says nothing works too, but the user cannot connect it."""
-        names = {f.name for folder in (self._built_in, self._own) if folder for f in folder.glob("[!.]*")}
+        names = {f.name for folder in (self._built_in, self._own) for f in folder.glob("[!.]*")}
         with ThreadPoolExecutor(16) as pool:
             found = [p for p in pool.map(self.one, names) if p]
         return sorted(found, key=lambda p: (p["id"] == LAST, str(p["name"]).lower()))
@@ -63,13 +63,14 @@ class Providers:
         """Sends a message to a model, and picks it if there is an answer. Says what is wrong, if anything is."""
         done, said = self._run(name, model, given=TEST, wait=LONG)
         if done:
-            write_json(self._picked, {"provider": name, "model": model})
+            for file in self._picked:
+                write_json(file, {"provider": name, "model": model})
         return None if done else said
 
     def _find(self, name: str) -> Path | None:
         if "/" in name or name.startswith("."):
             return None
-        return next((f for folder in (self._own, self._built_in) if folder and (f := folder / name).is_file() and os.access(f, os.X_OK)), None)
+        return next((f for folder in (self._own, self._built_in) if (f := folder / name).is_file() and os.access(f, os.X_OK)), None)
 
     def _run(self, name: str, *args: str, given: str = "", wait: float = QUICK) -> tuple[bool, str]:
         """If it worked, and what it printed. If not, why, in words for the user first."""

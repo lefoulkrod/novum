@@ -1,0 +1,2 @@
+# Packages are given their settings. Only main.py looks them up.
+extend = "../server/ruff.toml"

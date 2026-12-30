@@ -1,6 +1,5 @@
 """Tests the setup screen in a real browser, in a novum that has no model yet."""
 import json
-import re
 
 from harness import PORT, VIEWS, chat, check, finish, inside, until, web
 from playwright.sync_api import Page, expect, sync_playwright
@@ -17,7 +16,7 @@ def test_setup():
         browser = p.chromium.launch()
         try:
             expect.set_options(timeout=15000)
-            for part in (first_model, in_chat, a_part_fails, another_one, an_address, in_recovery):
+            for part in (first_model, in_chat, a_part_fails, another_one, an_address):
                 page = browser.new_context().new_page()
                 page.set_default_timeout(15000)
                 wrong: list[str] = []
@@ -63,7 +62,6 @@ def first_model(page: Page):
     names = page.locator(".providers b").all_inner_texts()
     check("a new novum asks first where the models come from", names == NAMES, names)
     check("none is ready, and it cannot be closed", not page.get_by_text("Ready").count() and not page.get_by_role("button", name="Close", exact=True).count())
-    check("the recovery button is still there", page.evaluate("document.elementFromPoint(innerWidth - 50, 24).closest('button')?.id") == "rescue")
     page.keyboard.press("Control+k")
     check("and nothing else opens over it", not page.locator("#command-center").is_visible())
 
@@ -168,16 +166,3 @@ def an_address(page: Page):
     page.get_by_role("button", name="Start").click()
     expect(page.locator("#setup")).to_be_hidden()
     check("an address that works is kept", picked() == {"provider": "ollama", "model": "fake"} and json.loads(inside("cat /home/agent/addresses.json")) == {"ollama": "http://127.0.0.1:9999"}, inside("cat /home/agent/addresses.json"))
-
-
-def in_recovery(page: Page):
-    inside("""printf '#!/bin/sh\\necho x\\n' > /home/agent/providers/mine; chmod +x /home/agent/providers/mine; echo '{"provider": "mine", "model": "x"}' > /home/agent/model.json""")
-    page.goto(f"http://localhost:{PORT}/")
-    check("a provider of the agent's counts", until(lambda: '"setup": false' in web("/api/views")[1]))
-    web("/api/recovery", {"on": True})
-    at(page, "Welcome to Novum")
-    check("in recovery mode it does not, so setup asks for another one, and can be closed", until(lambda: page.get_by_role("button", name="Close", exact=True).count(), 10))
-    page.get_by_role("button", name="Close", exact=True).click()
-    expect(page.locator("#setup")).to_be_hidden()
-    web("/api/recovery", {"on": False})
-    check("and after it, all is as before", until(lambda: '"setup": false' in web("/api/views")[1], 30) and re.sub(r"\s", "", inside("cat /home/agent/model.json")) == '{"provider":"mine","model":"x"}')

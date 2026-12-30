@@ -7,7 +7,7 @@ Novum has very few opinions. It gives the agent a computer, a page to put things
 - **Everything is a program.** In Linux, small programs do one thing each and work together. Here, tools, model providers and the agent loop itself are all programs, in any language. To change how novum works, the agent writes or edits one.
 - **Tiny core.** If the agent can build it, it isn't in the core.
 - **Nothing else is fixed.** The chat and tools it comes with are a starting point. Keep them, change them or replace them.
-- **Hard to break for good.** The agent is told when something breaks and can fix it. Recovery always gets you back.
+- **Hard to break for good.** Novum repairs itself when something breaks, also the chat, and asks you only what it cannot know.
 - **[Secrets stay secret.](secrets/README.md)** The agent uses your keys without seeing them.
 
 ## Start

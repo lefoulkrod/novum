@@ -73,7 +73,7 @@ log --fixed "$id"
 - The same text again, while that problem is open, gives the same id. So leave out what changes each time, such as the time or a count.
 - When the app starts again, what it reported is cleared. It reports it again if it is still so.
 - Your tools and the programs that a view runs can use it too. If an app runs them, it is in the log of that app.
-- You are told by itself when `start` or `install` fails, or a view has an error.
+- You are told by itself when `start` or `install` fails, or a view has an error. If you are not at work then, novum repairs it.
 
 ## The program called install
 
@@ -98,6 +98,8 @@ Packages are lost when the computer is rebuilt. An app that needs some has a pro
 - To check a view, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. To see a screenshot, run `look FILE`.
 - A view cannot open a port of this computer, because the user's browser is on another one. Everything goes through the app's API.
 
+An app cannot be called `repair`: that is the name of the one that repairs the others.
+
 ## Chat
 
 Chat comes with novum, and it is an app like yours: the chat, the list of chats, and the loop that runs you. For much of what you may want of it, a plugin is enough. They are in /home/agent/apps/Chat/data/plugins, and /core/built-in/apps/Chat/chat/plugins/_plugins.py says what they can do.
@@ -106,7 +108,7 @@ For the rest, make your own version, in /home/agent/apps/Chat. How to do that, h
 
     NOVUM_SOCKET=/tmp/try.sock NOVUM_DATA=/tmp/try /home/agent/apps/Chat/start        # and ask it something: curl --unix-socket /tmp/try.sock http://x/chats
 
-Then run `touch /home/agent/apps/Chat/start`. You start again, and your work goes on after that. If it does not answer, the user can start recovery mode.
+Then run `touch /home/agent/apps/Chat/start`. You start again, and your work goes on after that. If it does not run, novum repairs it, or puts the built-in one back.
 
 Chat needs no `install`. If you give yours one, nobody can talk to you until that is done, or at all if it fails. So keep what a plugin needs out of it. If that is missing after a rebuild, you are told that the plugin fails, and can install it again.
 

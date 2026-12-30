@@ -1,6 +1,6 @@
 // ---- views in iframes, and loading them again when their files change ----
 
-import { closeMenu, el, recovery, stage, state } from "./common.js";
+import { closeMenu, el, stage, state } from "./common.js";
 import { drag } from "./drag.js";
 import { draw } from "./draw.js";
 import { launch } from "./command-center.js";
@@ -12,13 +12,12 @@ import { homeOf, raise, ready, show } from "./tree.js";
 // The agent can change every view, so they come from another port: to a browser that is another website, which cannot touch this page. Those the agent
 // made come from another name for this computer too, so that the browser gives them a process of their own. One that hangs cannot hang this page or Chat.
 const host = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[location.hostname] || location.hostname;
-const viewsAt = v => recovery.on ? "" : `${location.protocol}//${v.built_in ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100. In recovery mode only what is built in runs
+const viewsAt = v => `${location.protocol}//${v.built_in ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100
 export const frames = new Map();                            // the iframe of each view
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
-export const recall = () => { try { shared = JSON.parse(sessionStorage[recovery.on ? "recovery" : "shared"]); } catch { shared = {}; } };      // recovery mode has chats of its own
+try { shared = JSON.parse(sessionStorage.shared); } catch { /* nothing was kept */ }
 export const forget = () => { shared = {}; delete sessionStorage.shared; };        // it is of another novum, which was at this address before
 let seen = {};          // versions of views that were seen once, and are loaded when they are seen again
-recall();
 
 function load(v) {
   const f = el("iframe", "", { title: v.title });
@@ -29,7 +28,7 @@ function load(v) {
     if (f.contentWindow) tell(f);     // novum.js also asks, but a view may do without it
     if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = f.src; }, 2000);       // those of novum use it, so it did not load
   });
-  if (!recovery.on) f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
+  f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
   f.allow = "clipboard-write";        // so that a button in a view can copy
   f.src = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   return f;
@@ -66,7 +65,7 @@ addEventListener("message", e => {
   f.said = true;
   if (typeof e.data.share === "string") {
     shared = { ...shared, [e.data.share]: e.data.value };
-    try { sessionStorage[recovery.on ? "recovery" : "shared"] = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
+    try { sessionStorage.shared = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
     stage.querySelectorAll("iframe").forEach(f => tell(f));
   }
   else if (typeof e.data.show === "string") { state.front = e.data.show; show(e.data.show); }

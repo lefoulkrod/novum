@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE, CHAT = ROOT / "core", ROOT / "core" / "built-in" / "apps" / "Chat"
-PLACES = {"server": CORE / "server", "chat": CHAT / "chat"}        # where packages are. Each place has one file that connects them
-CONNECTS = (CORE / "server" / "main.py", CHAT / "main.py")
+PLACES = {"server": CORE / "server", "chat": CHAT / "chat", "repair": CORE / "repair"}        # where packages are. Each place has one file that connects them
+CONNECTS = (CORE / "server" / "main.py", CHAT / "main.py", CORE / "repair" / "main.py")
 TOOLS = {"ruff": ["check", "--quiet", "--no-cache", "--output-format", "concise", "."], "mypy": ["--no-error-summary"], "lint-imports": ["--no-cache", "--no-logo"]}
 GO = {"gofmt": ["-l", "."], "go": ["vet", "./..."], "govulncheck": ["./..."]}
 FIXTURES = {"monkeypatch", "mocker"}        # what pytest calls its ways to mock
@@ -84,7 +84,7 @@ def check_test(file, tree):
     for node in ast.walk(tree):
         if getattr(node, "arg", None) in FIXTURES:
             say(file, node, "no mocks of internals. Pass a fake in through the public API")
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(import|from) (server|chat)\b", node.value):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and re.search(r"\b(import|from) (server|chat|repair)\b", node.value):
             say(file, node, "code in a text reaches into the core. Test it from outside")
 
 
