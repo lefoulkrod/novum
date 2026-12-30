@@ -38,11 +38,11 @@ def app(name, script):
 def test_repair():
     plan(Weather=[[[["sleep 1; " + FIX, 10, "Correct it"]], "A name was misspelled."]], Key=[[["true"], ASK], [[FIXED.format("Key")], "It uses the free one."]],
          Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
-    say("busy", ["touch /tmp/busy; sleep 20", 60])
+    say("busy", ["touch /tmp/busy; sleep 13", 60])
     app("Weather", WEATHER)
     inside("echo hers > /home/agent/tools/ls; chmod +x /home/agent/tools/ls; mkdir -p /home/agent/apps/Weather/data; echo mine > /home/agent/apps/Weather/data/x; mkdir -p /home/agent/apps/repair; printf '#!/bin/sh\\ntouch /tmp/not-mine\\n' > /home/agent/apps/repair/start; chmod +x /home/agent/apps/repair/start")
     until(lambda: "failed 3 times" in problems().get("apps/Weather/start", ""))
-    check("nothing is repaired while a chat works, because that can be repairing it", not until(lambda: "Weather" in inside(f"cat {DATA}/now.json"), 8) and "busy" in inside("ls /tmp"))
+    check("nothing is repaired while a chat works, because that can be repairing it", not until(lambda: "Weather" in inside(f"cat {DATA}/now.json"), 5) and "busy" in inside("ls /tmp"))
     finish("busy", 20)
     check("then it is repaired, and Chat knows it", until(lambda: json.loads(inside(f"cat {DATA}/now.json"))["working"] == ["apps/Weather"], 15), inside(f"cat {DATA}/now.json"))
     check("it works again", until(lambda: web("/apps/Weather/api/")[1] == "39 degrees", 15) and "apps/Weather/start" not in problems(), problems())

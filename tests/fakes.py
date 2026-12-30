@@ -29,7 +29,7 @@ class H(BaseHTTPRequestHandler):
             m = {"role": "assistant", "content": "done"}
             if "You are novum itself" in body["messages"][0]["content"]:
                 try: todo, m["content"] = repair(body["messages"])
-                except (OSError, StopIteration): self.send_response(503); self.end_headers(); self.wfile.write(b"busy"); return
+                except (OSError, StopIteration): self.send_response(401); self.end_headers(); self.wfile.write(b"no"); return      # it is not asked again at once
             if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
             parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "eval_count": 10}]
             if body["messages"][-1]["content"] == "BREAK":
