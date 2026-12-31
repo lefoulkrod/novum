@@ -258,6 +258,37 @@ def test_steps():
         browser.close()
 
 
+def test_going_on():
+    """The chat works until all that it runs in the background is done, and goes on in the turn that the user is in."""
+    say("goes", ["until [ -e /tmp/goes ]; do sleep 0.1; done", 0, "Get the map"])
+    finish("goes")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view, history = page.frame_locator("iframe[src*='Chat/views/chat']"), page.frame_locator("iframe[src*='Chat/views/history']")
+        row = history.locator(".chat", has_text="/tmp/goes")
+        row.locator(".open").click()
+        waits, stop = view.locator("#main .waits"), view.locator("#main .stop")
+        expect(waits).to_have_text("Working")
+        expect(stop).to_be_visible()
+        expect(row.get_by_role("img", name="Working")).to_be_visible()
+        box = view.get_by_label("Message", exact=True)
+        box.fill("SAY Three days")
+        box.press("Enter")
+        expect(view.locator("#main .answer")).to_contain_text("Three days")
+        expect(waits).to_be_visible()
+        inside("touch /tmp/goes")
+        expect(view.locator("#main .earlier")).to_have_text("Three days")
+        expect(waits).to_be_hidden()
+        expect(stop).to_be_hidden()
+        expect(view.locator("#main .marks button")).to_have_count(2)
+        view.locator("#main .did > details > summary").last.click()
+        expect(view.locator("#main .step.command:visible .title")).to_have_text("Get the map")
+        check("a command that ends later is part of the turn that the user is in", True)
+        browser.close()
+
+
 def test_blank():
     """Views that would stay blank, because what they give to novum.follow has a mistake."""
     def view(name, script):

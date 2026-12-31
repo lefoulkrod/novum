@@ -76,7 +76,7 @@ export function way(stage, go, beside, asides = () => []) {
     draw(now, n) {
       if (n !== i || now.length < all.length) hide();
       all = now; i = n;
-      const many = all.length > 1 ? all.length : 0, key = JSON.stringify([i, all.map(t => [titleOf(t), t.running ? "" : said(t).length]), all.map((_, n) => asides(n, all).length)]);      // not each word while it writes, because the user may be about to click a row
+      const many = all.length > 1 ? all.length : 0, key = JSON.stringify([i, all.map(t => [titleOf(t), t.waits, t.running ? "" : said(t).length]), all.map((_, n) => asides(n, all).length)]);      // not each word while it writes, because the user may be about to click a row
       rail.hidden = !many;
       if (!many) show(false);
       while (marks.childElementCount > many) marks.lastChild.remove();
@@ -87,7 +87,7 @@ export function way(stage, go, beside, asides = () => []) {
       }
       if (drawn === key) return;
       drawn = key;
-      [...marks.children].forEach((m, k) => { m.className = (k === i ? "on" : "") + (all[k].running ? " busy" : ""); m.ariaLabel = titleOf(all[k]); m.ariaCurrent = k === i ? "true" : null; });
+      [...marks.children].forEach((m, k) => { m.className = (k === i ? "on" : "") + (all[k].running || all[k].waits ? " busy" : ""); m.ariaLabel = titleOf(all[k]); m.ariaCurrent = k === i ? "true" : null; });
       button.title = button.ariaLabel = `${i + 1} of ${all.length}. See them all`;
       inside(marks, marks.children[i]);
       if (shown) list();

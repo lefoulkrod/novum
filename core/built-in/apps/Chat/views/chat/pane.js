@@ -5,18 +5,18 @@ import { way } from "./way.js";
 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
 const LINES = 6;        // of a command that is still being written
-export const NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
+export const NONE = { id: "", messages: [], waiting: [], running: false, background: [], error: null, problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
 
 // One chat on the screen. The main chat is one, and the side question is another. more = { empty, bar, after, send, beside, asides, missed, drawn, openSide }
 export function pane(root, more) {
   root.append($("#pane").content.cloneNode(true));
   const scroll = $(".scroll", root), box = $("textarea", root), drawn = {}, opened = new Set();
-  const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "chips", "stop", "stats"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
+  const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "chips", "stop", "stats", "below"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
   const part = name => parts[name];
   const field = $(".field", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
   let files = [], sending = false, aside = null;        // what is sent with the next message: files as {file, box}, and a side question as {id, asked, box}
-  let chat = NONE, all = [], at = null, count = 0, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
+  let chat = NONE, all = [], at = null, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
   const places = new Map(), turns = way($(".stage", root), go, more.beside, more.asides);       // places: where the user was in each turn
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
 
@@ -30,7 +30,7 @@ export function pane(root, more) {
   function go(n, words) {        // words: what the user looked for, to show where it is
     at = n === null || n >= latest() ? null : Math.max(0, n);
     turns.show(false); draw(); box.focus({ preventScroll: true });
-    const hit = words && [...scroll.querySelectorAll(".added .text, .answer :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
+    const hit = words && [...scroll.querySelectorAll(".added .text, :is(.earlier, .answer) :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
     if (!hit) { if (words && all[n]) more.missed?.(n, words); return; }
     show(hit);
   }
@@ -55,7 +55,7 @@ export function pane(root, more) {
   }
   function line(t, i, p, n, last) {      // the line for a part of what it did, which opens to the steps
     const count = p.steps.filter(s => s.kind === "command").length, steps = count === 1 ? "1 step" : count + " steps", took = p.took ? lasted(p.took) : "";
-    const [drawing, says] = last && t.running ? ["", "Working"] : last && t.stopped ? ["stop", took ? `Stopped after ${took}` : "Stopped"] : last && t.failed ? ["x", "Did not finish"]
+    const [drawing, says] = last && t.running ? ["", "Working"] : last && t.stopped ? ["stop", took && !t.before.length ? `Stopped after ${took}` : "Stopped"] : last && t.failed ? ["x", "Did not finish"]
       : count ? ["check", took ? `Worked for ${took}` : "Worked"] : p.steps.some(s => s.kind === "thinking") ? ["check", took ? `Thought for ${took}` : "Thought"] : ["note", "Note"];
     const d = el("details"), sum = el("summary"), list = el("div", "steps");
     d.dataset.key = `${chat.id} ${i}:all${n}`; d.open = opened.has(d.dataset.key);
@@ -68,7 +68,8 @@ export function pane(root, more) {
   }
   function did(t, i) {
     const parts = partsOf(t), now = parts.at(-1), out = parts.flatMap((p, n) => [...(p.added ? [added(p.added, more.openSide)] : []),
-      ...(p.steps.length || p === now && (t.stopped || t.failed || t.running && !t.answer.length) ? [line(t, i, p, n, p === now)] : [])]), tail = el("div", "tail");
+      ...(p.steps.length || p === now && (t.stopped || t.failed || t.running && !t.answer.length) ? [line(t, i, p, n, p === now)] : []),
+      ...p.answer.map(s => { const text = textOf(s); text.className += " earlier"; text.dataset.key = `${chat.id} ${i} ${s.key}`; return text; })]), tail = el("div", "tail");
     for (const s of t.running && !t.answer.length ? now.steps.slice(-3) : []) {       // the last things it did, and what it does now. The answer takes their place
       const row = el("div", s.running ? "now" : "");
       row.innerHTML = s.running ? '<i class="spin"></i>' : icon(s.how === "failed" ? "x" : "check");
@@ -94,12 +95,13 @@ export function pane(root, more) {
       after.append(copyAnswer(t), ...more.after());
       out.push(after);
     }
+    if (t.waits) { const row = el("div", "waits"); row.innerHTML = '<i class="spin"></i>'; row.append("Working"); out.push(row); }
     return out;
   }
   function latestNews(wrong) {
     const t = all.at(-1), row = (cls, drawing, text) => { const d = el("div", cls); d.innerHTML = drawing; d.append(el("span", "", text), press("quiet", "", "Show", () => go(null))); return [d]; };
     return t.running ? row("", '<i class="spin"></i>', `Working on “${titleOf(t)}”`) : wrong ? row("wrong", icon("note"), `“${titleOf(t)}” did not work`)
-      : news && t.answer.length && !t.stopped ? row("ready", icon("check"), t.asks.length ? `The answer to “${titleOf(t)}” is ready` : `New: “${titleOf(t)}”`) : [];
+      : news && t.answer.length && !t.stopped ? row("ready", icon("check"), `The answer to “${titleOf(t)}” is ready`) : [];
   }
   function failed(error) {
     const box = el("div", "error"), other = press("retry", "", chat.connect ? "Connect" : "Model providers", () => novum.show("Providers/main")), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
@@ -114,8 +116,6 @@ export function pane(root, more) {
   function draw() {
     all = turnsOf(chat, more.from(chat));
     if (asking && (chat.messages.length > asking.after || chat.running)) asking = null;
-    if (count && all.length > count && at === null && !asking && !all.at(-1).asks.length && all[count - 1].answer.length) { at = count - 1; news = true; }      // novum woke the agent. What the user reads stays
-    count = all.length;
     if (asking) all.push(asking.turn);
     if (at !== null && at >= latest()) at = null;
     if (at === null) news = false; else if (chat.running) news = true;
@@ -126,19 +126,25 @@ export function pane(root, more) {
     put("asked", [i, t?.head, t?.told, t && titleOf(t)], () => t ? asked(t, more.openSide) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped, t?.failed, t?.answer.length, t?.times.at(-1)], () => t ? did(t, i) : []);
-    put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
+    put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, t?.waits, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
       ...(here ? [failed(here)] : [])]);
     put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), chat.error, all.at(-1)?.stopped], () => at === null ? [] : latestNews(chat.error));
     turns.draw(all, i);
     if (on !== i) scroll.scrollTop = places.get(i) ?? 0;       // each turn is where the user left it
-    else if (top !== t?.answer[0]?.key && t?.answer.length) scroll.scrollTop = 0;       // a new answer is read from its start
+    else if (top !== t?.answer[0]?.key && t?.answer.length && !t.before.length) scroll.scrollTop = 0;       // a new answer is read from its start. One that comes later is under what the user reads
     on = i; top = t?.answer[0]?.key;
     more.drawn?.(all, i, part("answer"), drawn.answer);
     put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", asks(m)))] : []; });
-    part("stop").hidden = !chat.running;
+    part("stop").hidden = !chat.running && !chat.background.length;
     const s = chat.stats;
     part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in, ${s.tokens_cached.toLocaleString()} of them remembered · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
   }
+
+  const below = () => { part("below").hidden = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 40; };       // if there is more to read
+  scroll.addEventListener("scroll", below);
+  const sizes = new ResizeObserver(below);
+  for (const x of [scroll, scroll.firstElementChild]) sizes.observe(x);
+  part("below").onclick = () => scroll.scrollBy({ top: scroll.clientHeight * 0.85, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
   if (more.keep) { box.value = sessionStorage[more.keep] ?? ""; fit(); }      // what was not sent yet when the page or this view loaded again
   box.oninput = fit;
@@ -152,7 +158,7 @@ export function pane(root, more) {
   async function send(text, sent, side) {
     const back = at, name = first(text) || sent.map(f => f.file.name).join(", ") || fromSide(side.asked);
     at = null; turns.show(false);
-    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], answer: [], running: true } };      // a clean screen at once
+    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], before: [], answer: [], running: true } };      // a clean screen at once
     draw();
     sending = sent.length > 0; field.classList.toggle("sending", sending);
     try { await more.send(text, sent.map(f => f.file), side?.id); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); } part("stats").textContent = "That was not sent. Try again."; }
@@ -198,7 +204,7 @@ export function pane(root, more) {
     box, fit, draw, go, keys, bring,
     tell: side => send("", [], side),
     find: show,         // moves to something in the turn, and shows where it is
-    show(now) { if (now.id !== chat.id) { bring(null); at = asking = null; count = 0; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
+    show(now) { if (now.id !== chat.id) { bring(null); at = asking = null; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
     on: () => at ?? latest(),
     time: () => all[at ?? latest()]?.times.at(-1),       // of the last message in the turn on the screen
     turns: () => all,

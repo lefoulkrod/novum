@@ -85,11 +85,11 @@ function day(time) {
   return then.toLocaleDateString("en", { month: "long", ...(then.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
 }
 function state(c) {
-  if (c.running) return [el("i", { className: "ring", role: "img", title: "Working", ariaLabel: "Working" })];
+  if (c.running || c.background) return [el("i", { className: "ring", role: "img", title: "Working", ariaLabel: "Working" })];
   if (c.error) { const why = "It stopped: " + c.error.split("\n")[0]; return [el("i", { className: "failed", role: "img", title: why, ariaLabel: why, innerHTML: icon(ALERT) })]; }
   return unseen(c) ? [el("i", { className: "dot", role: "img", title: "Finished", ariaLabel: "Finished, and not opened yet" })] : [];
 }
-const unseen = c => c.unseen && !c.open && !c.running && !c.error;
+const unseen = c => c.unseen && !c.open && !c.running && !c.background && !c.error;
 function marked(text) {            // with the words the user looks for marked
   const words = box.value.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   return text.split(RegExp(`(${words})`, "i")).map((part, n) => n % 2 ? el("mark", { textContent: part }) : part);

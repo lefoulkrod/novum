@@ -4,7 +4,7 @@ const chats = (() => {
   const open = () => { const id = novum.shared(OPEN); return id === null ? "" : id; };      // undefined is not known yet
   const call = (path, value) => novum.api("chats" + path, value);
   const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
-  const none = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
+  const none = { id: "", messages: [], waiting: [], running: false, background: [], error: null, problems: [], stats: {} };
   const looks = [], again = () => looks.forEach(look => look());
   const follow = (read, use) => { const look = novum.follow(read, use); looks.push(look); return look; };
   // What the user sends is kept as it is. The agent also sees a picture, in a smaller copy if it is large or of a kind that models do not take.
@@ -28,11 +28,11 @@ const chats = (() => {
     return files.length ? { files, images } : {};
   }
   const api = {
-    list: use => follow(async () =>                   // calls use([{id, title, time, running, error, unseen, open, side}, ...]) now, and at each change
+    list: use => follow(async () =>                   // calls use([{id, title, time, running, background, error, unseen, open, side}, ...]) now, and at each change
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
     find: words => call("?find=" + encodeURIComponent(words)),        // [{id, text}]: the chats where that was said, and a piece of it. It can be in a side chat of it
     seen: chat => call(`/${chat}/seen`, {}),          // the user looks at it, so it is not unseen any more
-    follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, error, connect, problems, stats}
+    follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, background, error, connect, problems, stats}
       let chat = none, draft = null, seen = false, turn = 0;        // While the agent writes a message, there is a draft too: {thinking, text}, so far
       const show = () => use(chat.running && draft?.at === chat.messages.length ? { ...chat, draft } : chat);
       const listen = async id => {                    // asks what is new, and gets the answer when there is something
@@ -80,7 +80,7 @@ const chats = (() => {
       (await novum.api("views/" + view.split("/").map(encodeURIComponent).join("/"))).there && novum.show(view),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
       (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
-    stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat
+    stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat, and what it runs in the background
     again: async (chat = open()) => { await call(`/${chat}/again`, {}); again(); },       // goes on after an error
     rename: async (chat, title) => { await call(`/${chat}/title`, { title }); again(); },       // without a title, it is called after its first words again
     delete: async chat => {                           // for good, with its side chats
