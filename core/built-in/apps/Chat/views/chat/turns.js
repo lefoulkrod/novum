@@ -30,7 +30,7 @@ export function turnsOf(chat, from) {
     const whole = String(m.content ?? ""), cut = whole.endsWith(STOPPED), text = cut ? whole.slice(0, -STOPPED.length).trimEnd() : whole;       // the user can stop it in the middle of an answer
     if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", running: i === chat.messages.length && !text && !draft.calls.length });
     if (cut) t.stopped = true;
-    if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.keys(m.shows ?? {}).map((path, n) => [path, chats.shown(i, n, chat.id)])), written: i === chat.messages.length, key: i + "a" });
+    if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.keys(m.shows ?? {}).map((path, n) => [path, chats.shown(i, n, chat.id)])), coming: i === chat.messages.length, key: i + "a" });
     calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
       const cmd = String(c?.arguments?.command ?? JSON.stringify(c));
       const why = c?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
@@ -58,7 +58,7 @@ export function textOf(s) {         // what the agent said, with the pictures th
   const text = markdown(s.text);
   for (const box of text.querySelectorAll(".shown")) {
     const src = s.shows[box.dataset.path], about = box.textContent, name = fileName(box.dataset.path), end = box.firstChild;
-    if (!src) { if (!s.written) end.append(` (there is no picture ${name})`); continue; }
+    if (!src) { if (!s.coming) end.append(` (there is no picture ${name})`); continue; }
     const way = (label, more) => Object.assign(el("a", "", label), { href: src, ...more });
     box.prepend(Object.assign(el("img"), { src, alt: about }));
     end.replaceChildren(el("span", "", about), way("Open", { target: "_blank", rel: "noopener" }), way("Save", { download: name }));
