@@ -35,7 +35,9 @@ class Shell:
             "name": "shell",
             "description": f"Run a bash command. You are an ordinary user, and can use sudo. Each call is a new shell in {self._home}. If a command takes longer "
                            "than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
-                           "ends, even after you have answered the user, so do not keep checking on it. To see a picture, run `look FILE`.",
+                           "ends, even after you have answered the user, so do not keep checking on it. Several calls in one step run one after another, "
+                           "and if one takes longer than its wait, those after it are not run. To run things side by side, start them with & in one "
+                           "command that ends with `wait`, or give each call a wait of 0. To see a picture, run `look FILE`.",
             "parameters": {"type": "object", "required": ["command"], "properties": {
                 "command": {"type": "string"},
                 "why": {"type": "string", "description": "What it is for, in a few words. The user reads this instead of the command, "
