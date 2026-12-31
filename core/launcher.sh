@@ -1,6 +1,7 @@
 #!/bin/bash
 # Keeps the core running, and nothing more
 log=/run/novum/logs/novum.log
+ulimit -S -c 0       # a program that crashes leaves no file with all its memory in it. The agent can set it higher to look into a crash
 write() { while IFS= read -r line || [ -n "$line" ]; do printf '%(%F %T)T %s\n' -1 "$line"; done | tee -a $log; }       # each line, with the time
 while true; do
   mkdir -p ${log%/*}

@@ -30,9 +30,10 @@ printf '#!/bin/sh\\nid -un; sudo sh -c "id -un; echo hi > /etc/installed; echo \
     web("/apps/Root/data/saved.json", {"a": 1}, port=VIEWS)
     lines = run_program("/apps/Root/who", [])[1]
     check("so does what a view runs", {"out": "agent\n"} in lines and {"err": "oops\n"} in lines and {"out": "can save\n"} in lines, lines)
-    say("user", "id -un; echo $HOME; sudo id -un", "head -c 1 /run/novum/problems.json /run/novum/logs/novum.log; echo x > /run/novum/problems.json; rm -f /run/novum/problems.json; echo x >> /run/novum/logs/novum.log")
+    say("user", "id -un; echo $HOME; sudo id -un; ulimit -c", "head -c 1 /run/novum/problems.json /run/novum/logs/novum.log; echo x > /run/novum/problems.json; rm -f /run/novum/problems.json; echo x >> /run/novum/logs/novum.log")
     o = outputs("user")
     check("so do the commands of the agent, with sudo when it wants", o[0].startswith("agent\n/home/agent\nroot\n"), o[0])
+    check("a program that crashes leaves no file with its memory", o[0].startswith("agent\n/home/agent\nroot\n0\n"), o[0])
     check("it can read the problems and the log, and not change them", o[1].count("==>") == 2 and o[1].count("Permission denied") == 3 and "exit code 0" not in o[1] and isinstance(problems(), dict), o[1])
     others = inside("find /home/agent ! -user agent")
     check("all that novum writes in its home is the agent's", not others, others)
