@@ -37,7 +37,7 @@ def call(request: BaseHTTPRequestHandler, file: Path, path: str, more: dict[str,
     """Pass a request on to the socket of an app, and its answer back, as it comes. What is in them is not looked at. If the request asks for
     another protocol, such as a WebSocket, and the app agrees, the connection is theirs from then on.
     more are headers to add to the answer. answered() is called when there is one, which can be long before it ends."""
-    app, other = _Connection(file), request.headers.get("Upgrade")
+    app, other, left = _Connection(file), request.headers.get("Upgrade"), threading.Event()
     try:
         body = request.rfile.read(int(request.headers.get("Content-Length") or 0))
         app.putrequest(request.command, path, skip_host=True, skip_accept_encoding=True)
@@ -49,10 +49,12 @@ def call(request: BaseHTTPRequestHandler, file: Path, path: str, more: dict[str,
             app.putheader("Upgrade", other)
         app.endheaders(body or None)
         socket_of_app = app.sock        # app forgets it when the answer says that nothing comes after it
-        threading.Thread(target=_hang_up, args=(request.connection, socket_of_app), daemon=True).start()
+        threading.Thread(target=_hang_up, args=(request.connection, socket_of_app, left), daemon=True).start()
         answer = app.getresponse()
     except (OSError, http.client.HTTPException) as e:
         app.close()
+        if left.is_set():       # there is nobody to answer, and nothing is wrong with the app
+            return
         raise NoAnswerError(f"{type(e).__name__}: {e}") from e
     answered()
     try:
@@ -98,12 +100,13 @@ def _join(request: BaseHTTPRequestHandler, app: socket.socket, answer: http.clie
     back.join()
 
 
-def _hang_up(browser: socket.socket, app: socket.socket) -> None:
-    """Tell the app when the browser does not wait for the answer any more."""
+def _hang_up(browser: socket.socket, app: socket.socket, left: threading.Event) -> None:
+    """Tell the app when the browser does not wait for the answer any more. left is set before that."""
     try:
         while app.fileno() >= 0 and browser.fileno() >= 0:
             if select.select([browser], [], [], 0.5)[0]:
                 if not browser.recv(1, socket.MSG_PEEK):
+                    left.set()
                     app.shutdown(socket.SHUT_RDWR)
                 return
     except (OSError, ValueError):
