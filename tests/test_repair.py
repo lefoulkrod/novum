@@ -27,6 +27,11 @@ def box():
     return json.loads(web("/api/views")[1])["repair"]
 
 
+def shown(fits, wait):
+    """Waits for a box that fits. It can change or go away at any moment, so ask for it once and look at that."""
+    return until(lambda: (now := box()) and fits(now) and now, wait)
+
+
 def answer(what, text):
     return web("/apps/repair/api/say", {"what": f"apps/{what}", "text": text})[0]
 
@@ -53,9 +58,9 @@ def test_repair():
     first = inside(f"head -n 1 {DATA}/chats/*.jsonl")
     check("it is told what is wrong, and where the files are", "NameError" in first and f"{DATA}/before/apps/Weather" in first, first)
     app("Calm", "#!/bin/sh\nlog --problem 'the pictures are too large'; exec sleep 9999")
-    asked = until(lambda: box() if box() and box()["answers"] else None, 30)
+    asked = shown(lambda b: b["answers"], 30)
     check("a question is not lost when nothing is wrong any more", asked and asked["title"] == "Novum has a question about the Calm app" and not problems() and not until(lambda: box() != asked, 3), (asked, box()))
-    check("it is done after the answer", answer("Calm", "Yes") == 200 and until(lambda: box() and box()["title"] == "The Calm app works again" and box()["says"] == "They are back.", 10), box())
+    check("it is done after the answer", answer("Calm", "Yes") == 200 and shown(lambda b: b["title"] == "The Calm app works again" and b["says"] == "They are back.", 10), box())
     inside("rm /home/agent/tools/ls")
 
 
@@ -64,7 +69,7 @@ def test_question():
          Hard=[[["true"], "I changed something."], [["true"], "I tried something else."], [["true"], "That is all I know."], [["rm -r /home/agent/apps/Hard/start"], "It is off."]])
     app("Key", "#!/bin/sh\nlog --problem 'the key was rejected'; exec sleep 9999")
     app("Hard", "#!/bin/sh\necho no; exit 1")
-    asked = until(lambda: box() if box() and box()["answers"] else None, 60)
+    asked = shown(lambda b: b["answers"], 60)
     check("a question is on the page at once, with answers to press", asked and asked["title"] == "Novum has a question about the Key app" and asked["says"] == ASK.split("\n")[0] and asked["answers"] == ["Yes, switch", "I have a new key"], asked)
     check("nobody can answer what was not asked", answer("Weather", "x") == 404 and answer("Key", "") == 404)
     with sync_playwright() as p:
@@ -83,7 +88,7 @@ def test_question():
         check("the answer is used", until(lambda: "apps/Key" not in problems(), 10), problems())
         expect(place).to_contain_text("The Key app works again")
         expect(place).to_contain_text("It uses the free one.")
-        check("and the box about it goes away", until(lambda: not box() or box()["what"] != "apps/Key", 20), box())
+        check("and the box about it goes away", until(lambda: (box() or {}).get("what") != "apps/Key", 20), box())
         expect(place).to_contain_text("Novum could not repair the Hard app", timeout=90000)
         check("after three tries it stops, and says so", box()["answers"] == ["Try again"] and box()["says"] == "That is all I know.", box())
         chats = inside(f"grep -h 'It is not repaired' {DATA}/chats/*.jsonl | wc -l").strip()
@@ -104,7 +109,7 @@ def test_broken_chat():
     say("mine", "echo one")
     finish("mine")
     inside("mkdir -p /home/agent/apps/Chat && cp -r /core/built-in/apps/Chat/. /home/agent/apps/Chat/ && echo 'raise SystemExit(1)' > /home/agent/apps/Chat/chat/__init__.py; echo 'exit 1' > /home/agent/.profile; printf '#!/bin/sh\\nexit 1\\n' > /home/agent/tools/shell; chmod +x /home/agent/tools/shell; rm -f /home/agent/apps/Chat/start.x; touch /home/agent/apps/Chat/start")
-    seen = until(lambda: box() if box() and box()["what"] == "apps/Chat" else None, 30)
+    seen = shown(lambda b: b["what"] == "apps/Chat", 30)
     check("when Chat does not run, the page says at once that novum repairs it", seen and seen["title"] == "Novum is repairing the Chat app" and seen["happened"] == "It stopped working", seen)
     check("it is repaired, also when the agent's shell and profile are broken", until(lambda: web("/apps/Chat/api/chats")[0] == 200, 30), problems())
     check("with the chats that were there", '"id": "mine"' in web("/apps/Chat/api/chats")[1])
@@ -121,7 +126,7 @@ def test_broken_chat():
 
 def test_no_answer():
     app("Weather", WEATHER)
-    waits = until(lambda: box() if box() and box()["model"] else None, 90)
+    waits = shown(lambda b: b["model"], 90)
     check("without a model, the page still says what is broken", waits and waits["title"] == "Novum cannot repair the Weather app yet" and waits["model"] and "NameError" in waits["wrong"], waits)
     plan(Weather=[[[FIX], "A name was misspelled."]])
     inside("cp /core/built-in/providers/ollama /home/agent/providers/mine")
