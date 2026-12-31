@@ -2,12 +2,13 @@
 
 A super slim agent harness that you and your agent evolve into whatever you want.
 
-Novum has very few opinions. It gives the agent a computer, a page to put things on and a chat to start from. The agent builds the rest, in the way it works best.
+Novum has a tiny core that does four things: it runs programs, shows a page to put things on, repairs what breaks and guards your secrets. If the agent can build it, it isn't in the core.
+
+Everything else is yours to change, even the chat you start with. Your agent has its own computer and builds what you ask for, in the way it works best.
 
 - **Everything is a program.** In Linux, small programs do one thing each and work together. Here, tools, model providers and the agent loop itself are all programs, in any language. To change how novum works, the agent writes or edits one.
-- **Tiny core.** If the agent can build it, it isn't in the core.
-- **Nothing else is fixed.** The chat and tools it comes with are a starting point. Keep them, change them or replace them.
-- **Hard to break for good.** Novum repairs itself when something breaks, also the chat, and asks you only what it cannot know.
+- **Nothing you start with is fixed.** The chat, tools and model providers are a starting point. Keep them, change them or replace them.
+- **Hard to break for good.** When something breaks, even the chat, novum repairs it. It only asks you for things it can't get itself, like a new key.
 - **[Secrets stay secret.](secrets/README.md)** The agent uses your keys without seeing them.
 
 ## Start
