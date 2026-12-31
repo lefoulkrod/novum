@@ -28,7 +28,7 @@ class NoAnswerError(Exception):
 
 class Model:
     """What answers: a model of a provider, which is a program. Each chat has its own, in what Chats keeps about it. The last one that the user
-    picked is in a file, as {"provider": "ollama", "model": "name"}. A new chat starts with that. The agent can change both, and they are
+    picked is in a file, as {"provider": "ollama", "model": "name"}, with an "effort" if it must not think as much as it does by itself. A new chat starts with that. The agent can change both, and they are
     read before each step."""
 
     def __init__(self, last: Path, chats: Chats, providers: Tools, programs: Programs, problems: Problems) -> None:
@@ -54,19 +54,27 @@ class Model:
 
     def now(self, cid: str = "") -> tuple[str, str] | None:
         """The provider and the model that answer in a chat, or in a new one. None if none was picked yet."""
-        return (_named(self._chats.about(self._chats.main(cid))) if cid else None) or _named(read_json(self._last))
+        return _named(self._picked(cid))
+
+    def effort(self, cid: str = "") -> str:
+        """How much it thinks, as its provider calls that. Empty is as much as it does by itself."""
+        return str(self._picked(cid).get("effort") or "")
+
+    def _picked(self, cid: str) -> dict[str, Any]:
+        own = self._chats.about(self._chats.main(cid)) if cid else {}
+        return own if _named(own) else read_json(self._last)
 
     def keep(self, cid: str) -> None:
         """From now on this chat has a model of its own, so that it stays when another one is picked somewhere else."""
         main = self._chats.main(cid)
         if self._chats.exists(main) and not _named(self._chats.about(main)) and (now := self.now()):
-            self._chats.note(main, provider=now[0], model=now[1])
+            self._chats.note(main, provider=now[0], model=now[1], effort=self.effort())
 
-    def pick(self, provider: str, model: str, cid: str = "") -> None:
+    def pick(self, provider: str, model: str, cid: str = "", effort: str = "") -> None:
         """For a chat, and for the new ones after it."""
         if cid:
-            self._chats.note(self._chats.main(cid), provider=provider, model=model)
-        self._last.write_text(json.dumps({"provider": provider, "model": model}) + "\n")
+            self._chats.note(self._chats.main(cid), provider=provider, model=model, effort=effort)
+        self._last.write_text(json.dumps({"provider": provider, "model": model, **({"effort": effort} if effort else {})}) + "\n")
 
     def models(self, provider: str) -> dict[str, Any]:
         """The names of the models of a provider, or why it cannot say."""
@@ -75,13 +83,26 @@ class Model:
         except (NoAnswerError, RefusedError) as e:
             return {"models": [], "problem": str(e)}
 
+    def efforts(self, provider: str, model: str) -> list[str]:
+        """How much a model can be asked to think, in any order. None if it has no levels, or if that is not known."""
+        found = self._about(provider, model).get("efforts")
+        return [str(e) for e in found] if isinstance(found, list) else []
+
+    def _about(self, provider: str, model: str) -> dict[str, Any]:
+        """What a provider says about a model. Nothing if it cannot."""
+        try:
+            said = json.loads(self._run(self._providers.find(provider), "--about", model))
+        except (NoAnswerError, RefusedError, ValueError):
+            return {}
+        return said if isinstance(said, dict) else {}
+
     def limit(self, cid: str) -> int:
         """The most tokens that the model of a chat takes. 0 is not known."""
         now = self.now(cid)
         if now and not self._limits.get(now):
             try:
-                self._limits[now] = int(json.loads(self._run(self._providers.find(now[0]), "--about", now[1])).get("limit") or 0)
-            except (NoAnswerError, ValueError, AttributeError, TypeError, RefusedError):
+                self._limits[now] = int(self._about(*now).get("limit") or 0)
+            except (ValueError, TypeError):
                 return 0
         return self._limits[now] if now else 0
 
@@ -98,7 +119,9 @@ class Model:
         provider, model = now
         if provider not in self.providers():
             raise NoAnswerError(f"The program {provider} is not there any more. Pick another model.")
-        given, program, built_in, key = json.dumps({"messages": messages, "tools": tools}), self._providers.find(provider), self._providers.built_in(provider), f"providers/{provider}"
+        effort = self.effort(cid)
+        given = json.dumps({"messages": messages, "tools": tools, **({"effort": effort} if effort else {})})
+        program, built_in, key = self._providers.find(provider), self._providers.built_in(provider), f"providers/{provider}"
         if program != built_in and built_in.exists():
             try:
                 answer = reply(program)

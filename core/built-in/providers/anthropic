@@ -69,15 +69,19 @@ def models():
 def about(model):
     with send(f"/v1/models/{model}") as r:
         info = json.load(r)
-    return {"limit": info.get("max_input_tokens") or 0, "sees": info["capabilities"]["image_input"]["supported"]}
+    efforts = info["capabilities"].get("effort") or {}         # {"supported": true, "low": {"supported": true}, ...}
+    return {"limit": info.get("max_input_tokens") or 0, "sees": info["capabilities"]["image_input"]["supported"],
+            "efforts": [k for k, v in efforts.items() if isinstance(v, dict) and v.get("supported")]}
 
 
-def ask(model, messages, tools):
+def ask(model, messages, tools, effort):
     system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
     body = {"model": model, "max_tokens": LONGEST, "stream": True, "messages": translated(with_pictures(messages[1:] if system else messages)),
             "tools": [{"name": t["function"]["name"], "description": t["function"]["description"], "input_schema": t["function"]["parameters"]} for t in tools],
             # Thinking belongs to the messages before it. If those changed, because the agent or a plugin may edit a chat, it is left out instead of refused.
             "thinking": {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}}
+    if effort:
+        body["output_config"] = {"effort": effort}
     if system:
         body["system"] = [{"type": "text", "text": system, **CACHE}]
     attempt = 0
@@ -274,7 +278,7 @@ def main(args):
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
-        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [], asked.get("effort"))))
     else:
         sys.exit("Use: anthropic MODEL < CONVERSATION, anthropic --about MODEL, anthropic --list, or anthropic --setup")
 

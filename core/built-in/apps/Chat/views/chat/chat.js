@@ -2,6 +2,7 @@
 import { NONE, pane } from "./pane.js";
 import { $, el, icon, press, tight } from "./parts.js";
 import { picker } from "./picker.js";
+import { thinking } from "./thinking.js";
 import { answerOf, asked, copyAnswer, said, sent, sideText, titleOf } from "./turns.js";
 
 const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Make it look warm and cozy"];
@@ -145,6 +146,7 @@ addEventListener("keydown", e => {       // also when nothing has the focus, suc
 });
 
 picker($("#main .model"), main);
+thinking($("#main .thinking"), main);
 chats.sides(now => { every = now; list(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else

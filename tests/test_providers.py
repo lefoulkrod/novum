@@ -78,6 +78,19 @@ def test_providers():
         list(pool.map(provider, MODELS))
 
 
+def test_efforts():
+    """Only a service that says what its models take is asked to think more or less."""
+    def about(name, model):
+        return json.loads(run(name, "--about", model)[0][0]).get("efforts")
+    check("openrouter says how much a model can think", about("openrouter", "a/one") == ["off", "high", "low"] and about("openrouter", "c/draws") == [], about("openrouter", "a/one"))
+    check("a model that takes any level, and always thinks, has all but off", about("openrouter", "b/two") == ["minimal", "low", "medium", "high", "xhigh", "max"], about("openrouter", "b/two"))
+    check("a service that does not say it has no levels", about("groq", "llama-9-instruct") is None)
+    for name, effort, sent in (("openrouter", "low", {"effort": "low"}), ("openrouter", "off", {"effort": "none"}), ("openrouter", "", None), ("groq", "low", None)):
+        run(name, "a/one", given=json.dumps({"messages": [says(f"effort {effort}")], "effort": effort}))
+        body = next(r["body"] for r in reversed(sent_to(name)) if f"effort {effort}" in json.dumps(r["body"]))
+        check(f"{name} is sent the effort {effort or 'that is not there'} as it wants it", body.get("reasoning") == sent, body)
+
+
 def test_connect():
     """What the setup screen asks a provider."""
     def setup(name, more=""):

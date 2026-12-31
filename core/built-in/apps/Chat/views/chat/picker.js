@@ -55,8 +55,9 @@ export function picker(root, main) {
     chats.models(provider).catch(e => ({ models: [], problem: e.message })).then(got => { asked[provider] = got; if (shown && asked === found) draw(); });
   }
   async function pick(provider, model) {
-    try { await chats.pick(provider, model); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }
-    now = { ...now, provider, model };
+    const effort = provider === now.provider && model === now.model ? now.effort : "";      // each model has levels of its own
+    try { await chats.pick(provider, model, undefined, effort); } catch { hint.textContent = "That was not saved. Try again."; hint.classList.add("wrong"); return; }
+    now = { ...now, provider, model, effort };
     show(false, main.box);
   }
   find.oninput = () => { all.scrollTop = 0; draw(); };

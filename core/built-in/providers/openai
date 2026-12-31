@@ -141,7 +141,15 @@ def about_entry(m):
     limit = next((m[k] for k in ("context_length", "context_window", "max_context_length", "max_model_len") if m.get(k)), 0)
     takes = as_list(m.get("input_modalities")) or as_list((m.get("architecture") or {}).get("input_modalities"))
     sees = "image" in takes if takes else (m.get("capabilities") or {}).get("vision") if isinstance(m.get("capabilities"), dict) else None
-    return {"limit": limit, "sees": sees}
+    return {"limit": limit, "sees": sees, **({"efforts": efforts(m.get("reasoning") or {})} if NAME == "openrouter" else {})}
+
+
+def efforts(can):
+    """How much a model can be asked to think. Only OpenRouter says it. It takes any level for a model where it has none in particular."""
+    if "supported_efforts" not in can:
+        return []
+    levels = can["supported_efforts"] or ["minimal", "low", "medium", "high", "xhigh", "max"]
+    return [*([] if can.get("mandatory") else ["off"]), *(e for e in levels if e != "none")]
 
 
 def entries():
@@ -224,9 +232,10 @@ def show(**piece):
     print(json.dumps(piece), flush=True)
 
 
-def ask(model, messages, tools):
+def ask(model, messages, tools, effort):
+    more = {"reasoning": {"effort": "none" if effort == "off" else effort}} if effort and NAME == "openrouter" else {}
     make, read = (responses_body, read_responses) if RESPONSES else (chat_body, read_chat)
-    body, attempt, pictures = make(model, messages, tools, True), 0, any(paths(m) for m in messages)
+    body, attempt, pictures = {**make(model, messages, tools, True), **more}, 0, any(paths(m) for m in messages)
     while True:
         failure, wait = None, 5 * 2 ** attempt
         try:
@@ -241,7 +250,7 @@ def ask(model, messages, tools):
             if e.code in (400, 422) and without(body, codes):
                 continue
             if pictures and e.code in (400, 404, 415, 422, 500) and re.search(r"image|picture|vision|multimodal|modalit|content", codes):
-                body, pictures = make(model, messages, tools, False), False
+                body, pictures = {**make(model, messages, tools, False), **more}, False
                 continue
             if (e.code not in (408, 409, 429) and e.code < 500 and not re.search(AGAIN, codes)) or re.search(NO_MONEY, codes) or e.headers.get("x-should-retry") == "false":
                 raise failure from e
@@ -571,7 +580,7 @@ def main(args):
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
-        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [], asked.get("effort"))))
     else:
         sys.exit(f"Use: {NAME} MODEL < CONVERSATION, {NAME} --about MODEL, {NAME} --list, or {NAME} --setup")
 
