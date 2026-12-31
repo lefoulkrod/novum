@@ -17,8 +17,10 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
             out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion", "tools"], "embed": ["embedding"]}.get(body["model"], ["completion", "tools", "vision"])}
+            if body["model"] == "fake": out["thinking"] = {"values": [True, False], "default": True}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
+            if "think" in body: open("/tmp/thinks.jsonl", "a").write(json.dumps(body["think"]) + "\n")
             if "TOO-BIG" in json.dumps(body["messages"]):
                 self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "prompt too long"}'); return
             todo, ran = [], 0
@@ -53,6 +55,7 @@ def wrong(body, headers):
     seen, waits = set(), []
     if headers["X-Api-Key"] != "key" or headers["anthropic-version"] != "2026-10-21": return "headers"
     if body["thinking"].get("block_binding") and "thinking-binding-controls-2026-08-01" not in headers["anthropic-beta"]: return "block_binding: Extra inputs are not permitted"
+    if body.get("output_config", {"effort": "low"}) not in ({"effort": "low"}, {"effort": "high"}): return "output_config: this model does not support it"
     if len([b for m in body["messages"] for b in m["content"] if "cache_control" in b]) + 1 > 4: return "too much cache_control"
     for n, m in enumerate(body["messages"]):
         kinds = [b["type"] for b in m["content"]]
@@ -70,7 +73,7 @@ class H(BaseHTTPRequestHandler):
     def answer(self, status, out, kind="application/json"):
         self.send_response(status); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(out.encode())
     def do_GET(self):
-        def model(name, adaptive=True): return {"id": name, "lifecycle": "active", "max_input_tokens": 200000, "capabilities": {"image_input": {"supported": True}, "thinking": {"types": {"adaptive": {"supported": adaptive}}}}}
+        def model(name, adaptive=True): return {"id": name, "lifecycle": "active", "max_input_tokens": 200000, "capabilities": {"image_input": {"supported": True}, "effort": {"supported": True, "low": {"supported": True}, "high": {"supported": True}, "max": {"supported": False}}, "thinking": {"types": {"adaptive": {"supported": adaptive}}}}}
         if self.headers["X-Api-Key"] != "key": self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
         elif self.path.startswith("/v1/models?"): self.answer(200, json.dumps({"data": [model("claude-new"), model("claude-small"), model("claude-old", False)]}))
         else: self.answer(200, json.dumps(model(self.path.split("/")[-1])))
@@ -181,7 +184,7 @@ def wrong_items(body):
     return paired(calls, results)
 def wrong_messages(name, body):
     waits, turn = [], max([n for n, m in enumerate(body["messages"]) if m["role"] == "user"], default=0)
-    if set(body) - {"model", "messages", "stream", "tools", "stream_options"} or name == "mistral" and "stream_options" in body: return "Extra inputs are not permitted"
+    if set(body) - {"model", "messages", "stream", "tools", "stream_options", *(["reasoning"] if name == "openrouter" else [])} or name == "mistral" and "stream_options" in body: return "Extra inputs are not permitted"
     for n, m in enumerate(body["messages"]):
         if m["role"] == "system" and n: return "system message must be the first"
         if m["role"] == "tool":
@@ -219,7 +222,7 @@ class H(BaseHTTPRequestHandler):
                          + [{"id": "m-ocr", "created": 5, "aliases": [], "capabilities": {"completion_chat": False, "function_calling": False}}],
                 "groq": [{"id": "llama-9-instruct", "created": 5, "active": True, "context_window": 1000}, {"id": "whisper-9", "created": 6, "active": True}, {"id": "gone", "created": 7, "active": False}],
                 "deepseek": [{"id": "deepseek-flash", "context_window": 1000, "input_modalities": ["text", "image"], "output_modalities": ["text"]}],
-                "openrouter": [{"id": i, "created": c, "context_length": 1000, "architecture": {"input_modalities": ["text", "image"], "output_modalities": o}} for i, c, o in (("b/two", 2, ["text"]), ("a/one", 1, ["text"]), ("c/draws", 3, ["image", "text"]), ("d/image", 3, ["image"]))],
+                "openrouter": [{"id": i, "created": c, "context_length": 1000, "architecture": {"input_modalities": ["text", "image"], "output_modalities": o}, **r} for i, c, o, r in (("b/two", 2, ["text"], {"reasoning": {"supported_efforts": None, "mandatory": True}}), ("a/one", 1, ["text"], {"reasoning": {"supported_efforts": ["high", "low"]}}), ("c/draws", 3, ["image", "text"], {}), ("d/image", 3, ["image"], {}))],
                 "xai": [{"id": "grok-8", "created": 1, "input_modalities": ["text"], "output_modalities": ["text"], "aliases": []}, {"id": "grok-9", "created": 2, "input_modalities": ["text", "image"], "output_modalities": ["text"], "aliases": ["grok-latest"]}, {"id": "grok-imagine", "created": 3, "output_modalities": ["image"]}],
                 "other": [{"id": "local"}, {"id": "text-embedding-local"}]}[name]
         if path in ("v1/models", "v1/models?supported_parameters=tools", "v1/language-models"): self.answer(200, json.dumps({"models" if name == "xai" else "data": more}))

@@ -9,7 +9,7 @@ One in /home/agent/providers is in the picker of Chat at once. If it has the nam
 | | |
 |---|---|
 | `NAME --list` | Prints the names of its models, one on each line |
-| `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true}`: the most tokens the model takes, or 0 if that is not known, and if it can see pictures, or null if that is not known |
+| `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true, "efforts": ["low", "high"]}`: the most tokens the model takes, or 0 if that is not known, if it can see pictures, or null if that is not known, and how much it can be asked to think. Without `efforts`, or with fewer than two, Chat does not let the user pick |
 | `NAME MODEL < CONVERSATION` | Prints the next message as it comes, and what it cost |
 | `NAME --setup` | Prints what novum needs to show it to the user in Model providers |
 
@@ -21,7 +21,7 @@ echo '{"messages": [{"role": "user", "content": "Say hello"}]}' | /core/built-in
 
 ## The conversation
 
-It is an object with `messages`, and `tools` if the model may use any. This format is novum's own. A provider translates it to what its service wants.
+It is an object with `messages`, `tools` if the model may use any, and `effort` if the user picked one of its `efforts`. Without `effort`, the model thinks as much as it does by itself. This format is novum's own. A provider translates it to what its service wants.
 
 ```json
 {"messages": [

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from chat.agent import Agent
 from chat.chats import Chats, DamagedError
@@ -44,11 +44,13 @@ class _Api(BaseHTTPRequestHandler):
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
     POST /chats/<id>/delete {}                    also deletes its side chats
-    GET  /chats/<id>/model                        {"provider", "model", "providers"}: what answers in this chat, or null, and all the providers there are
-    POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step
+    GET  /chats/<id>/model                        {"provider", "model", "effort", "providers"}: what answers in this chat, or null, how much it thinks, or empty for as much
+                                                  as it does by itself, and all the providers there are
+    POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step. It can have an "effort"
     GET and POST /model                           the same, only for new ones
     GET  /providers                               [{"id", "name", "ready"}]: what the user calls each provider, and if it is connected. Takes a moment
-    GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them"""
+    GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them
+    GET  /model/<provider>?efforts=<model>        how much that model can be asked to think, such as ["low", "high"]. Empty if it has no levels. Takes a moment"""
     server: _Server
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
@@ -76,11 +78,12 @@ class _Api(BaseHTTPRequestHandler):
             self._send_picture(picture[1], int(picture[2]), int(picture[3]))
         elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
             provider, name = self.server.model.now(model[1] or "") or (None, None)
-            self.send({"provider": provider, "model": name, "providers": self.server.model.providers()})
+            self.send({"provider": provider, "model": name, "effort": self.server.model.effort(model[1] or ""), "providers": self.server.model.providers()})
         elif path == "/providers":
             self.send(self.server.model.ready())
         elif path.startswith("/model/") and path[7:] in self.server.model.providers():
-            self.send(self.server.model.models(path[7:]))
+            of = parse_qs(self.path.partition("?")[2]).get("efforts")
+            self.send(self.server.model.efforts(path[7:], of[0]) if of else self.server.model.models(path[7:]))
         else:
             self.send({"error": "not found"}, code=404)
 
@@ -152,10 +155,10 @@ class _Api(BaseHTTPRequestHandler):
             raise LookupError(cid)
         match what:
             case "model":
-                provider, name = body["provider"], body["model"]
-                if provider not in model.providers() or not isinstance(name, str) or not name:
+                provider, name, effort = body["provider"], body["model"], body.get("effort") or ""
+                if provider not in model.providers() or not isinstance(name, str) or not name or not isinstance(effort, str):
                     raise ValueError("no such model")
-                return lambda: model.pick(provider, name, cid)
+                return lambda: model.pick(provider, name, cid, effort)
             case "stop":
                 return lambda: agent.stop(cid)
             case "again":

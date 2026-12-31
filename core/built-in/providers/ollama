@@ -29,6 +29,7 @@ WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model pro
        413: "This chat has become too large for Ollama. Start a new one.",
        429: "You reached a limit of Ollama. Wait a while, or pick another model."}
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
+EFFORTS = {True: "on", False: "off"}        # a model without levels can only think or not
 
 
 def addresses():
@@ -102,11 +103,14 @@ def names():
 
 def about(model):
     info = call("/api/show", {"model": model})
-    return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", [])}
+    efforts = [EFFORTS.get(v, v) for v in (info.get("thinking") or {}).get("values") or []]
+    return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", []), "efforts": efforts}
 
 
-def ask(model, messages, tools):
+def ask(model, messages, tools, effort):
     body = {"model": model, "stream": True, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
+    if effort:
+        body["think"] = next((k for k, v in EFFORTS.items() if v == effort), effort)
     attempt = 0
     while True:
         try:
@@ -241,7 +245,7 @@ def main(args):
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
-        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [])))
+        print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [], asked.get("effort"))))
     else:
         sys.exit("Use: ollama MODEL < CONVERSATION, ollama --about MODEL, ollama --list, ollama --setup, or ollama --connect ADDRESS")
 

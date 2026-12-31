@@ -14,8 +14,8 @@ from harness import (
 )
 
 
-def pick(provider, model, cid=None):
-    return web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model", {"provider": provider, "model": model})[0]
+def pick(provider, model, cid=None, **effort):
+    return web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model", {"provider": provider, "model": model, **effort})[0]
 
 
 def claude(cid):
@@ -57,6 +57,24 @@ def test_models():
     check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
     check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
     check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
+
+    def thinks(cid=None):
+        return json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])["effort"]
+    levels = {m: json.loads(web(f"/apps/Chat/api/model/{m.replace(' ', '?efforts=')}")[1]) for m in ("anthropic claude-new", "ollama fake", "ollama blind", "openai gpt-9")}
+    check("a provider says how much a model can think", levels == {"anthropic claude-new": ["low", "high"], "ollama fake": ["on", "off"], "ollama blind": [], "openai gpt-9": []}, levels)
+    check("a model thinks as much as it does by itself until the user picks", thinks("models") == "" and "output_config" not in sent[-1], sent[-1])
+    check("what the user picks is for the chat and new ones", pick("anthropic", "claude-new", "models", effort="high") == 200 and thinks("models") == thinks("models_side_1") == thinks() == "high" and json.loads(inside(f"cat {picked}"))["effort"] == "high", inside(f"cat {picked}"))
+    say("models", "true")
+    finish("models")
+    check("and is sent", claude("models")[-1]["body"].get("output_config") == {"effort": "high"}, claude("models")[-1]["body"])
+    web("/apps/Chat/api/chats/kept", {"text": "hello"})
+    finish("kept")
+    check("a new chat keeps it when another model is picked, which begins without it", pick("ollama", "fake") == 200 and thinks("kept") == "high" and thinks() == "", (thinks("kept"), thinks()))
+    check("an effort is a text", pick("ollama", "fake", effort=5) == 400)
+    pick("ollama", "fake", effort="off")
+    web("/apps/Chat/api/chats/quiet", {"text": "hello"})
+    finish("quiet")
+    check("Ollama is told not to think", json.loads(inside("tail -n 1 /tmp/thinks.jsonl")) is False)
     pick("ollama", "fake", "models")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
