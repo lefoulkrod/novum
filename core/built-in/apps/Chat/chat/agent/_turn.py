@@ -9,6 +9,7 @@ class Turn:
     """A chat that is working."""
 
     def __init__(self) -> None:
+        self.since = time.time_ns() // 1_000_000        # when it began
         self.stop = False       # the user pressed stop
         self.hurry = False      # the user sent a message
         self.gone = False       # the user deleted the chat, so nothing more is written in it

@@ -148,10 +148,14 @@ addEventListener("keydown", e => {       // also when nothing has the focus, suc
 picker($("#main .model"), main);
 thinking($("#main .thinking"), main);
 chats.sides(now => { every = now; list(); });
+let watched = false, done = "";       // if the user sees this view, and the open chat if it does not work
+const look = () => { if (watched && done) chats.seen(done).catch(() => {}); };
+novum.seen(yes => { watched = yes; look(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else
   if (other) { open = chat.id; sideId = besideTurn = null; topic = {}; document.body.classList.remove("aside", "beside"); list(); }
   main.show(chat);
+  done = chat.running ? "" : chat.id; look();
   if (picked) main.box.focus();
 });
 const again = chats.follow(chat => { got.set(chat.id, chat); if (chat.id === sideId) side.show(chat); }, () => document.body.classList.contains("aside") ? sideId : null);

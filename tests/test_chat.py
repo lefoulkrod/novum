@@ -81,6 +81,39 @@ def test_names():
     check("its id can be used again", len(finish("named")["messages"]) == 4 and listed()["named"] == '["echo two"]', chat("named"))
 
 
+def test_history():
+    """What the list of chats says about each, and how it is searched."""
+    chats, folder = "/apps/Chat/api/chats", "/home/agent/apps/Chat/data/chats"
+    def listed():
+        return {c["id"]: c for c in json.loads(web(chats)[1])}
+    def found(words):
+        return {c["id"]: c["text"] for c in json.loads(web(f"{chats}?find={words}")[1])}
+    inside(f"""echo '{{"role": "user", "content": "from long ago"}}' > {folder}/ago.jsonl; touch -d 2020-01-02 {folder}/ago.jsonl""")
+    ago = listed()["ago"]
+    check("a chat that says nothing about itself is an old one that was opened", not ago["unseen"] and not ago["error"] and time.gmtime(ago["time"] / 1000).tm_year == 2020, ago)
+    say("list", "echo a Walrus in the harbour; echo out$((40+2))put")
+    finish("list")
+    say("list2", ["sleep 73", 600])
+    until(lambda: inside("pgrep -xf 'sleep 73'").strip())
+    begun = listed()["list2"]["time"]
+    check("a chat that finished is unseen", listed()["list"]["unseen"] and not listed()["list2"]["unseen"], listed())
+    web(f"{chats}/list/seen", {})
+    check("until the user opens it", not listed()["list"]["unseen"] and "unseen" not in json.loads(inside(f"cat {folder}/list.json")), listed()["list"])
+    inside(f"""echo '{{"role": "system", "content": "news", "time": 9999999999999}}' >> {folder}/list2.jsonl; touch {folder}/list.jsonl""")
+    order = [c for c in listed() if c in ("ago", "list", "list2")]
+    check("a chat keeps its place while it works, and the latest is first", order == ["list2", "list", "ago"] and listed()["list2"]["time"] == begun, (order, begun, listed()["list2"]))
+    web(f"{chats}/list2/stop", {})
+    finish("list2")
+    check("one that the user stopped is not unseen", not listed()["list2"]["unseen"], listed()["list2"])
+    check("all the words are found, in any order", "Walrus" in found("harbour%20WALRUS").get("list", ""), found("harbour%20WALRUS"))
+    check("what a command printed is not searched, only what was said", not found("out42put") and not found("%20"), found("out42put"))
+    web(f"{chats}/list_side_1", {"text": '["echo ostrich"]', "from": "list"})
+    finish("list_side_1")
+    check("what was said in a side chat is found in its chat", [*found("ostrich")] == ["list"], found("ostrich"))
+    web(f"{chats}/list/title", {"title": "Zebra"})
+    check("a name is found too", found("zebra") == {"list": ""}, found("zebra"))
+
+
 def test_sent_files():
     api = f"http://127.0.0.1:{PORT}/apps/Chat/api/chats"
     def send(cid, name, content, kind="application/octet-stream"):
@@ -211,6 +244,8 @@ def test_refused():
     say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-BIG")
     error = finish("refused2")["error"] or ""
     check("a chat that is itself too big shows what the service said first", error.startswith("Ollama does not accept this: prompt too long\n"), error)
+    row = next(c for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "refused2")
+    check("the list of chats says so too", row["error"] == error and not row["running"], row)
     inside("sed -i s/TOO-BIG/too-big/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
     web("/apps/Chat/api/chats/refused2/again", {})
     data = finish("refused2")

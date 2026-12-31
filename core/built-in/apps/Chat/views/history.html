@@ -4,88 +4,140 @@
 <title>History</title>
 <link rel="stylesheet" href="/novum.css">
 <style>
-  body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-2); font-size: var(--text-sm); }
+  body { padding: 0 var(--space-2) var(--space-3); font-size: var(--text-sm); }
   .icon { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-  #new { flex: none; overflow: hidden; }
+  #top { position: sticky; top: 0; z-index: 1; display: flex; gap: var(--space-2); padding: var(--space-3) 0; background: var(--color-surface); }
+  #new { flex: 1; min-width: 0; overflow: hidden; }
+  #look { flex: none; width: var(--control); padding: 0; }
+  #top input { flex: 1; min-width: 0; }
+  .finding #new, #top:not(.finding) input { display: none; }
   #chats { display: flex; flex-direction: column; gap: 2px; }
-  #chats:empty::before { content: "Your chats will be listed here."; padding: 0 var(--space-2); color: var(--color-muted); }
+  #chats p { margin: 0; padding: 0 var(--space-3); color: var(--color-muted); }
+  h2 { margin: var(--space-3) var(--space-3) var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-muted); }
+  h2:first-child { margin-top: 0; }
   .chat { position: relative; border-radius: var(--radius-md); color: var(--color-muted); }
   .chat:hover, .chat:focus-within { background: var(--color-soft); color: var(--color-text); }
   .chat.on { background: var(--color-soft-strong); color: var(--color-text); }
   .chat button { border: 0; background: none; font-weight: inherit; }
   .open { width: 100%; justify-content: flex-start; padding: 0 var(--space-3); font-weight: var(--weight-normal); }
-  .on .open { font-weight: var(--weight-medium); }
+  .unseen .open { color: var(--color-text); }
+  .on .open, .unseen .open { font-weight: var(--weight-medium); }
   .open span, .asks b { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .more { position: absolute; top: 0; right: var(--space-1); display: flex; align-items: center; height: var(--control); opacity: 0; }       /* over the end of a long title */
-  .chat:hover .more, .chat:focus-within .more { opacity: 1; }
+  .open:has(small) { flex-wrap: wrap; gap: 0 var(--space-2); padding-block: var(--space-2); }
+  .open small { display: -webkit-box; width: 100%; font-size: var(--text-xs); font-weight: var(--weight-normal); color: var(--color-muted); text-align: left; white-space: normal; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  mark { border-radius: 2px; background: var(--color-accent-soft); color: var(--color-text); }
+  .more { position: absolute; top: 0; right: var(--space-1); display: flex; align-items: center; height: var(--control); opacity: 0; pointer-events: none; }       /* over the end of a long title. A finger must not press what nobody sees */
+  .chat:hover .more, .chat:focus-within .more { opacity: 1; pointer-events: auto; }
   .chat:hover .open, .chat:focus-within .open { padding-right: 4.25rem; }
   .more button { min-height: 1.75rem; padding: 0 var(--space-2); color: var(--color-muted); }
   .more button:hover { background: var(--color-soft-strong); color: var(--color-text); }
   .on .more button:hover { background: var(--color-surface); }
   .more .icon { width: 0.875rem; height: 0.875rem; }
+  .touch { display: none; }
+  .more .touch .icon { width: 1rem; height: 1rem; stroke-width: 2.75; }
+  @media (hover: none) {
+    .chat .more { opacity: 1; pointer-events: auto; }
+    .chat .open, .chat:hover .open, .chat:focus-within .open { padding-right: 2.75rem; }
+    .more button { display: none; }
+    .more .touch { display: inline-flex; min-height: var(--control); padding: 0 var(--space-3); }
+  }
   .chat input { width: 100%; padding: 0 calc(var(--space-3) - 1px); }
   .asks { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3) var(--space-3); color: var(--color-text); }
   .asks b { font-weight: var(--weight-medium); }
   .asks div { display: flex; gap: var(--space-2); }
   .asks button { min-height: 1.75rem; border: 1px solid var(--color-line-strong); background: var(--color-surface); }
   .asks .delete { border-color: transparent; background: var(--color-danger); color: var(--color-surface); }
-  .dot { flex: none; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-full); background: var(--color-accent); animation: pulse 1.4s var(--ease) infinite; }
-  @keyframes pulse { 50% { opacity: 0.35; scale: 0.8; } }
-  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  .dot { flex: none; width: 0.5rem; height: 0.5rem; margin: 0 3px; border-radius: var(--radius-full); background: var(--color-accent); }
+  .ring { flex: none; width: 0.875rem; height: 0.875rem; border: 2px solid var(--color-line-strong); border-top-color: var(--color-accent); border-radius: var(--radius-full); animation: turn 1s linear infinite; }
+  .failed { display: flex; color: var(--color-danger); }
+  @keyframes turn { to { rotate: 1turn; } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation-duration: 6s; } }
 </style>
-<button id="new"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+<div id="top">
+  <button id="new"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat</button>
+  <input placeholder="Find in all chats" aria-label="Find in all chats">
+  <button id="look"></button>
+</div>
 <nav id="chats" aria-label="Chats"></nav>
 <script src="/novum.js"></script>
 <script src="/apps/Chat/chats.js"></script>
 <script>
-const list = document.querySelector("#chats");
+const list = document.querySelector("#chats"), head = document.querySelector("#top"), look = document.querySelector("#look"), box = head.querySelector("input");
 const el = (tag, props, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
-const act = (name, path, onclick) => {
-  const b = el("button", { title: name, ariaLabel: name, onclick });
-  b.innerHTML = `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
-  return b;
-};
-const PEN = "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z", BIN = "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.5 11v5M13.5 11v5";
-let all = [], busy = null;       // busy: ends what the user does with a chat now, a new name or the question to delete it. The list waits until then
+const icon = path => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`;
+const act = (name, path, onclick, className = "") => el("button", { title: name, ariaLabel: name, innerHTML: icon(path), onclick, className });
+const PEN = "M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z", BIN = "M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10.5 11v5M13.5 11v5", DOTS = "M5 12h.01M12 12h.01M19 12h.01";
+const LENS = "M4.5 11a6.5 6.5 0 1 0 13 0a6.5 6.5 0 1 0-13 0M16 16l4.5 4.5", X = "M6 6l12 12M18 6L6 18", ALERT = "M12 4l9 16H3zM12 10v4M12 17v.01";
+let all = null, busy = null;       // busy: ends what the user does with a chat now, a new name or the question to delete it. The list waits until then
+let hits = null, asked = 0;        // hits: what was found, as {id: a piece of what was said}, or null while the user does not search
 document.querySelector("#new").onclick = () => chats.open("");
 
 function draw() {
-  if (!busy) list.replaceChildren(...all.map(row));
+  if (busy || !all) return;
+  const shown = hits ? all.filter(c => c.id in hits) : all, days = hits ? [] : shown.map(c => day(c.time));
+  list.replaceChildren(...shown.flatMap((c, n) => hits || days[n] === days[n - 1] ? [row(c)] : [el("h2", { textContent: days[n] }), row(c)]));
+  if (!shown.length) list.append(el("p", { textContent: hits ? "No chat has those words." : "Your chats will be listed here." }));
+}
+function day(time) {
+  const then = new Date(time), now = new Date(), ago = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 864e5);
+  if (ago < 2) return ago < 1 ? "Today" : "Yesterday";
+  if (ago <= (now.getDay() + 6) % 7) return "This week";       // since Monday
+  return then.toLocaleDateString("en", { month: "long", ...(then.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+}
+function state(c) {
+  if (c.running) return [el("i", { className: "ring", role: "img", title: "Working", ariaLabel: "Working" })];
+  if (c.error) { const why = "It stopped: " + c.error.split("\n")[0]; return [el("i", { className: "failed", role: "img", title: why, ariaLabel: why, innerHTML: icon(ALERT) })]; }
+  return unseen(c) ? [el("i", { className: "dot", role: "img", title: "Finished", ariaLabel: "Finished, and not opened yet" })] : [];
+}
+const unseen = c => c.unseen && !c.open && !c.running && !c.error;
+function marked(text) {            // with the words the user looks for marked
+  const words = box.value.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text.split(RegExp(`(${words})`, "i")).map((part, n) => n % 2 ? el("mark", { textContent: part }) : part);
 }
 function row(c) {
-  const open = el("button", { className: "open", title: c.title, onclick: () => chats.open(c.id) }, el("span", { textContent: c.title }));
+  const open = el("button", { className: "open", title: c.title, onclick: () => chats.open(c.id) }, el("span", { textContent: c.title }), ...state(c));
   if (c.open) open.ariaCurrent = "true";
-  if (c.running) open.append(el("i", { className: "dot", role: "img", ariaLabel: "Working" }));
-  return el("div", { className: "chat" + (c.open ? " on" : "") }, open, el("div", { className: "more" }, act("Rename", PEN, () => rename(c)), act("Delete", BIN, () => remove(c))));
+  if (hits?.[c.id]) open.append(el("small", {}, ...marked(hits[c.id])));
+  const chat = el("div", { className: "chat" + (c.open ? " on" : "") + (unseen(c) ? " unseen" : "") }, open,
+    el("div", { className: "more" }, act("Rename", PEN, () => rename(c)), act("Delete", BIN, () => remove(c)), act("Rename or delete", DOTS, () => choose(c), "touch")));
+  chat.dataset.id = c.id;
+  return chat;
 }
+const find = c => list.querySelector(`[data-id="${c.id}"]`);
 function begin(c, end, ...inside) {      // puts something else in the row of a chat. It gives back what ends that, and then calls end
   busy?.();
-  list.children[all.findIndex(x => x.id === c.id)]?.replaceChildren(...inside);
+  find(c)?.replaceChildren(...inside);
   const mine = busy = (how, back) => {
     if (busy !== mine) return;
     busy = null;
     end?.(how);
     draw();
-    if (back) list.querySelectorAll(".open")[all.findIndex(x => x.id === c.id)]?.focus();
+    if (back) find(c)?.querySelector(".open").focus();
   };
   return mine;
 }
+function ask(c, ...buttons) {            // the title of a chat, with buttons under it
+  return begin(c, null, el("div", { className: "asks", onkeydown: e => { if (e.key === "Escape") busy?.(false, true); } }, el("b", { textContent: c.title }), el("div", {}, ...buttons)));
+}
+function choose(c) {                     // a finger cannot point at a chat to see its buttons
+  const end = ask(c, el("button", { textContent: "Rename", onclick: () => rename(c) }), el("button", { textContent: "Delete", onclick: () => remove(c) }), el("button", { textContent: "Cancel", onclick: () => end(false, true) }));
+}
 function rename(c) {
-  const box = el("input", { value: c.title, ariaLabel: "Name of the chat" });
+  const name = el("input", { value: c.title, ariaLabel: "Name of the chat" });
   const end = begin(c, cancel => {
-    const title = box.value.trim(), old = c.title;
+    const title = name.value.trim(), old = c.title;
     if (cancel || title === old) return;
     const now = all.find(x => x.id === c.id);
     if (title && now) now.title = title;
     chats.rename(c.id, title).catch(() => { if (now) now.title = old; draw(); });
-  }, box);
-  box.onblur = () => setTimeout(end, 200);      // later, so that a click on something else in the list still finds it
-  box.onkeydown = e => { if (!e.isComposing && /^(Enter|Escape)$/.test(e.key)) end(e.key === "Escape", true); };
-  box.select();
+  }, name);
+  name.onblur = () => setTimeout(end, 200);      // later, so that a click on something else in the list still finds it
+  name.onkeydown = e => { if (!e.isComposing && /^(Enter|Escape)$/.test(e.key)) end(e.key === "Escape", true); };
+  name.select();
 }
 function remove(c) {
   const yes = el("button", { className: "delete", textContent: "Delete", title: "Deletes the chat and its side questions for good" }), keep = el("button", { textContent: "Keep" });
-  const end = begin(c, null, el("div", { className: "asks", onkeydown: e => { if (e.key === "Escape") end(false, true); } }, el("b", { textContent: c.title }), el("div", {}, yes, keep)));
+  const end = ask(c, yes, keep);
   keep.onclick = () => end(false, true);
   yes.onclick = async () => {
     yes.disabled = true;
@@ -93,6 +145,23 @@ function remove(c) {
   };
   yes.focus();
 }
+async function search() {
+  const words = box.value.trim(), mine = ++asked, found = words && await chats.find(words);
+  if (mine !== asked) return;            // the user typed on
+  hits = found ? Object.fromEntries(found.map(c => [c.id, c.text])) : null;
+  draw();
+}
+function finding(yes) {
+  head.classList.toggle("finding", yes);
+  look.innerHTML = icon(yes ? X : LENS);
+  look.title = look.ariaLabel = yes ? "Show all chats" : "Find in all chats";
+  if (box.value) { box.value = ""; search(); }
+}
+look.onclick = () => { const yes = !head.classList.contains("finding"); finding(yes); (yes ? box : look).focus(); };
+box.oninput = search;
+box.onkeydown = e => { if (e.key === "Escape") { finding(false); look.focus(); } };
+finding(false);
+novum.follow(() => new Date().toDateString(), draw);      // yesterday begins at midnight
 chats.list(now => { all = now.filter(c => !c.side); draw(); });      // a side chat is shown in the chat it belongs to
 </script>
 </html>
