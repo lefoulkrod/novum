@@ -33,7 +33,7 @@ class _Api(BaseHTTPRequestHandler):
                                                   something was last added, in milliseconds. unseen is one that finished and that the user has not opened since
     GET  /chats?find=<words>                      [{"id", "text"}]: the chats in which all these words were said together, the latest first, and what was said there.
                                                   The text is empty if only the name has them
-    GET  /chats/<id>                              {"messages", "waiting", "running", "error", "stats", "problems"}
+    GET  /chats/<id>                              {"messages", "waiting", "running", "error", "connect", "stats", "problems"}. connect says if the user has to connect the provider
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
                                                   what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text"}, or null
     GET  /chats/<id>/sides                        its side chats, the oldest first: [{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]. words are
@@ -115,7 +115,7 @@ class _Api(BaseHTTPRequestHandler):
         except (DamagedError, OSError) as e:
             messages, waiting, error = [], [], str(e)
         messages = [{k: v for k, v in m.items() if k != "kept"} for m in messages]      # not what a provider keeps for itself
-        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "stats": chats.stats(cid), "problems": self.server.problems.now()})
+        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "connect": agent.to_connect(cid), "stats": chats.stats(cid), "problems": self.server.problems.now()})
 
     def _send_picture(self, cid: str, message: int, number: int) -> None:
         try:    # only pictures that a chat mentions

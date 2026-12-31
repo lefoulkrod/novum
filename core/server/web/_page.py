@@ -103,10 +103,6 @@ class Page(BaseHTTPRequestHandler):
             self.send(site.looks.all())
         elif path == "/api/views":
             self.send_now(self.asked("after"))
-        elif path == "/api/providers":
-            self.send(site.providers.all())
-        elif provider := re.fullmatch(r"/api/providers/([^/]+)(/models)?", path):
-            self.send(site.providers.models(provider[1]) if provider[2] else site.providers.one(provider[1], self.asked("address")))
         else:
             self.send_view()
 
@@ -136,7 +132,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|look|problems|log|providers/[^/]+/(connect|test))", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|look|problems|log)", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -158,9 +154,6 @@ class Page(BaseHTTPRequestHandler):
         elif self.path == "/api/look":
             if not self.site.looks.pick(str(body.get("look"))):
                 return self.send({"error": "there is no such look"}, code=404)
-        elif provider := re.fullmatch(r"/api/providers/([^/]+)/(connect|test)", unquote(self.path)):
-            providers = self.site.providers
-            return self.send({"problem": providers.connect(provider[1], str(body.get("address"))) if provider[2] == "connect" else providers.test(provider[1], str(body.get("model")))})
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})

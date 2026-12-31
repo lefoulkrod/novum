@@ -60,6 +60,7 @@ const novum = (() => {
     look();
     return look;                                      // reads again now, without waiting for the next second
   }
+  let page = location.origin;                         // where the page is. Its address is not that of the views
   let open = true, seen = !document.hidden;           // if this view is on the page, and if the user can see it
   const watchers = [];
   const see = () => {
@@ -69,9 +70,9 @@ const novum = (() => {
   document.addEventListener("visibilitychange", see);
   addEventListener("message", e => {
     if (e.source !== parent || e.data?.novum !== 1) return;
+    page = e.origin;
     if (typeof e.data.open === "boolean") { open = e.data.open; see(); }
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
-    if (e.data.look) looks.forEach(look => look());
     if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
     shared = e.data.shared;
     looks.forEach(look => look());
@@ -142,8 +143,16 @@ const novum = (() => {
 
     // The page
     view,                                             // the name of this view in the layout
-    show: view => tell({ show: view }),               // opens a view, or brings it to the front
-    setup: () => tell({ setup: 1 }),                  // opens Model providers, where the user connects one and picks a model
+    show: (view, more) => tell({ show: view, ...more }),       // opens a view, or brings it to the front. With { fill: true } it is the whole page until it is closed
+    close: next => tell({ close: 1, show: next }),    // closes this view, and goes to another one if you name it
+    looks: () => tell({ looks: 1 }),                  // lets the user pick a look for the page and all views
+    // Opens the Secrets window, where the user adds a secret, or another one if there is one with that name: novum.secrets({ name: "github", host: "api.github.com",
+    // header: "Authorization" }). Call it when the user clicks. It gives that window, which closes itself when the secret is saved. `secrets` lists what is there.
+    secrets: ({ name, host, header = "Authorization" }) => {
+      const at = new URL(page), look = getComputedStyle(document.documentElement).colorScheme;
+      at.port = +at.port + 11; at.hash = `${look}&${new URLSearchParams({ name, host, header })}`;
+      return window.open(at, "_blank", "width=520,height=560");
+    },
     seen: use => { watchers.push(use); use(seen); },  // calls use(true) or use(false) now, and each time the user begins or stops seeing this view. A view that
                                                       // is not seen keeps running: in a tab behind another one, minimized, or in a page in the background
   };

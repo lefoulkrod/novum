@@ -7,7 +7,7 @@ export function picker(root, main) {
   const find = Object.assign(el("input"), { type: "search", placeholder: "Find a model", ariaLabel: "Find a model" });
   const { all, under, name, row, show, shown } = menu(root, main, { above: find, draw, opened });
   let now = null, known = null, found = {};      // known: the providers that are connected, and found: the models of each. Both are nothing while it is still looking
-  under.append(press("quiet", "", "Model providers", () => { show(false, null); novum.setup(); }));
+  under.append(press("quiet", "", "Model providers", () => { show(false, null); novum.show("Providers/main"); }));
   const note = text => { const d = markdown(text); d.classList.add("none"); return d; };
 
   function draw() {
@@ -52,7 +52,8 @@ export function picker(root, main) {
   find.oninput = () => { all.scrollTop = 0; draw(); };
   find.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (find.value) all.querySelector("button")?.click(); } };      // it is in the form, and must not send the message
   chats.model(value => {
-    if (!now && !value.model) { main.box.value = ""; main.fit(); }      // nobody could write to a model yet. What is there is of another novum, which was at this address before
+    if (!now && !value.model) { main.box.value = ""; main.fit(); chats.open(""); }      // nobody could write to a model yet. What is there is of another novum, which was at this address before
+    if (!value.model && (!now || now.model)) novum.show("Providers/main", { fill: true });       // nothing else works without one
     now = value;
     draw();
   });

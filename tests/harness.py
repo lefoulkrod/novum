@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -21,10 +22,9 @@ VIEWS = PORT + 9
 ENV = {**os.environ, "NOVUM_NAME": NAME, "NOVUM_PORT": str(PORT), "NOVUM_VIEWS": str(VIEWS), "NOVUM_IMAGE": IMAGE,
        "NOVUM_SIGN_IN": str(PORT + 10), "NOVUM_SECRETS": str(PORT + 11)}
 QUIET = {"repair": "20", "question": "20", "broken": "10", "no_answer": "10"}        # shorter than for users, so that repairs are quicker
-# Where the fake services are. The group setup starts without a model, and says itself where Ollama is
-AGENT = {"agent": {"environment": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9998", "OPENAI_BASE_URL": "http://127.0.0.1:9997/openai/v1",
-                                   **({"OLLAMA_URL": "http://127.0.0.1:9999"} if GROUP != "setup" else {}),
-                                   **({"NOVUM_QUIET": QUIET[GROUP]} if GROUP in QUIET else {})}}}
+# Where the fake services are, for the config of each provider. The group setup starts without a model, and says itself where Ollama is
+PLACES = {"anthropic": "http://127.0.0.1:9998", "openai": "http://127.0.0.1:9997/openai/v1", **({"ollama": "http://127.0.0.1:9999"} if GROUP != "setup" else {})}
+AGENT = {"agent": {"environment": {"NOVUM_QUIET": QUIET[GROUP]} if GROUP in QUIET else {}}}
 MORE = {"services": AGENT} if GROUP not in ("secrets", "window") else {"services": {
     **AGENT,
     "service": {"image": IMAGE, "container_name": f"{NAME}-service", "command": ["python3", "-c", SERVICE.replace("$", "$$")], "volumes": ["service:/service"],
@@ -73,6 +73,12 @@ def inside(script):
     return said
 
 
+def secrets(*args, answers=""):
+    """Run a command of Secrets, as the user does in the terminal."""
+    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True, check=False)
+    return r.stdout + r.stderr
+
+
 def web(path, body=None, kind="application/json", port=PORT):
     req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, {"Content-Type": kind})
     try:
@@ -97,6 +103,11 @@ def until(test, wait=20):
 def problems():
     """What is wrong now, as the core writes it down."""
     return by_place(json.loads(inside("cat /run/novum/problems.json")))
+
+
+def connecting(*args):
+    """What the view of Model providers runs."""
+    return json.loads(inside(shlex.join(["/core/built-in/apps/Providers/providers", *args])))
 
 
 def by_place(found):

@@ -2,7 +2,18 @@
 import json
 import re
 
-from harness import PORT, check, finish, inside, outputs, problems, say, until, web
+from harness import (
+    PORT,
+    check,
+    connecting,
+    finish,
+    inside,
+    outputs,
+    problems,
+    say,
+    until,
+    web,
+)
 from playwright.sync_api import expect, sync_playwright
 
 WEATHER = '''#!/usr/bin/env python3
@@ -130,7 +141,8 @@ def test_no_answer():
     check("without a model, the page still says what is broken", waits and waits["title"] == "Novum cannot repair the Weather app yet" and waits["model"] and "NameError" in waits["wrong"], waits)
     plan(Weather=[[[FIX], "A name was misspelled."]])
     inside("cp /core/built-in/providers/ollama /home/agent/providers/mine")
-    r = json.loads(web("/api/providers/mine/test", {"model": "fake"})[1])
-    check("a model that the user picks in setup is for repairs too", r["problem"] is None and json.loads(inside(f"cat {DATA}/model.json"))["provider"] == "mine", r)
+    connecting("connect", "mine", "http://127.0.0.1:9999")
+    r = connecting("pick", "mine", "fake")
+    check("a model that the user picks in Model providers is for repairs too", r["problem"] is None and json.loads(inside(f"cat {DATA}/model.json"))["provider"] == "mine", r)
     check("and it goes on with that at once", until(lambda: web("/apps/Weather/api/")[1] == "39 degrees", 15) and until(lambda: box() is None, 15), box())
     check("what a chat uses does not change that", re.search("mine", inside("cat /home/agent/model.json")) and web("/apps/Chat/api/model", {"provider": "ollama", "model": "fake"})[0] == 200 and "mine" in inside(f"cat {DATA}/model.json"))

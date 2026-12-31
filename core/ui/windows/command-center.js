@@ -2,9 +2,9 @@
 
 import { $, closeMenu, el, icon, mac, popup, secretsAt, state } from "./common.js";
 import { drag } from "./drag.js";
+import { openLooks, picking } from "./looks.js";
 import { arrangements } from "./menus.js";
 import { drawn } from "./place.js";
-import { openLooks, openSetup, settingUp } from "./setup.js";
 import { add, enter, left, pin, remove, rename, wants } from "./spaces.js";
 import { offer, resetAll, setScheme, undo } from "./sync.js";
 import { has, homeOf, label, others, shown } from "./tree.js";
@@ -46,7 +46,6 @@ function entries() {
     look("Light", "light", "light"), look("Dark", "dark", "dark"), look("Automatic: light or dark", null, "light dark", "As your screen is"),
     ...arrangements().filter(i => i && !i[3]?.disabled).map(([icon, text, act, , keys]) => ({ head: "Actions", icon, text, act, note: keys && keyed(keys) })),
     ...all.length > 1 ? change : [make],
-    { head: "Actions", icon: "sliders", text: "Model providers", act: () => openSetup(), note: "Connect one, or change it" },
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: undo.text, act: undo.act }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
@@ -87,7 +86,7 @@ function run(i) {
 }
 export function launch(mate = null) {
   if (commandCenter.open) return commandCenter.close();
-  if (!state.layout || drag || settingUp()) return;
+  if (!state.layout || drag || picking()) return;
   beside = mate; naming = null;
   ask.placeholder = ask.ariaLabel = "Search";
   closeMenu(); ask.value = ""; find(); commandCenter.showModal();

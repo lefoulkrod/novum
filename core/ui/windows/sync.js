@@ -3,7 +3,7 @@
 import { $, el, post, redraw, save, state } from "./common.js";
 import { drag } from "./drag.js";
 import { arrive, has, was } from "./tree.js";
-import { forget, frames, reload, restyle } from "./views.js";
+import { frames, reload, restyle } from "./views.js";
 
 let version = null;     // of the layout file
 let release;            // the version of novum that this page is of
@@ -113,7 +113,6 @@ export async function refresh(signal) {               // with a signal, it waits
     if (now.layout && now.version !== version) { turn(now.layout); version = now.version; changed = true; }
     if (!state.layout) { turn(now.first); changed = true; }
     if (!now.layout) version = now.version;
-    if (!told && now.setup) forget();
     if (!told) dispatchEvent(new Event("ready"));       // for index.html
     told = true; say();
     const fresh = state.views.filter(v => !v.problem && !state.page.spaces.some(s => has(s, v.name)) && !state.page.closed.includes(v.name));
@@ -121,7 +120,7 @@ export async function refresh(signal) {               // with a signal, it waits
       for (const v of fresh) if (v.built_in) state.page.closed.push(v.name); else { arrive(v.name); state.front = v.name; }
       save(true);
     } else if (changed) redraw(true);
-    dispatchEvent(new CustomEvent("news", { detail: now }));       // for setup.js and repair.js
+    dispatchEvent(new CustomEvent("news", { detail: now }));       // for repair.js
     if (!reload()) mark = now.mark;
   } catch (e) { console.error(e); }
 }

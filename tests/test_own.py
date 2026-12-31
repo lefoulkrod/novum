@@ -59,7 +59,7 @@ chmod +x /home/agent/providers/ollama""")
     data = finish("own")
     check("one that cannot run does not count, and its problem is gone", data["messages"][-1]["content"] == "done" and "providers/ollama" not in json.dumps(data["problems"]), data)
     system = requests("own")[-1][0]["content"]
-    check("each tool is described once, and a provider is not", "Asks a model at" not in system and system.count("\n- look: ") == 1, system)
+    check("each tool is described once, and a provider is not", "Asks a local model" not in system and system.count("\n- look: ") == 1, system)
     inside("rm /home/agent/providers/ollama")
 
     def views():

@@ -20,12 +20,11 @@ from server.layout import Layout, Looks
 from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
-from server.providers import Providers
 from server.trust import trust
 from server.watch import Watch
 from server.web import Site, page_server, views_server
 
-APPS, TOOLS, PROVIDERS, LOOKS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "providers", HOME / "looks", CORE / "built-in", CORE / "ui"
+APPS, TOOLS, LOOKS, BUILT_IN, UI = HOME / "apps", HOME / "tools", HOME / "looks", CORE / "built-in", CORE / "ui"
 REPAIR = CORE / "repair"
 USER = "agent"       # who the agent's programs run as. The core is root, so that they cannot stop or change it by accident
 INTERNAL = RUN / "internal"          # what only novum itself needs
@@ -56,7 +55,7 @@ def main() -> None:
         trust(CERTIFICATE)
     except OSError as e:
         problems.set("secrets", f"programs do not trust the secrets container, so what `secrets` lists does not work. {e}")
-    for folder in (APPS, TOOLS, PROVIDERS, LOOKS):
+    for folder in (APPS, TOOLS, LOOKS):
         make_agent_folder(folder, problems)
     tools = [TOOLS, BUILT_IN / "tools"]
     apps = Apps(BUILT_IN / "apps", APPS, REPAIR, tools, watch)
@@ -65,12 +64,11 @@ def main() -> None:
     make_folder(SHARED)
     shutil.chown(SHARED, USER, USER)
     programs = Programs(USER, {**os.environ, "PATH": ":".join([*map(str, tools), str(CORE / "tools"), os.environ["PATH"]])})
-    providers = Providers(BUILT_IN / "providers", PROVIDERS, (HOME / "model.json", repairs / "model.json"), programs)
     installs = Installs(apps, INTERNAL / "install", programs, problems, logs)
     runner = Runner(apps, installs, INTERNAL, SHARED, programs, problems, logs)
     looks = Looks(HOME / "look.json", UI / "novum.css", "slate", UI / "looks", LOOKS)
     layout = Layout(HOME / "layout.json", HOME / "style.css", looks.file, UI / "layout.json", apps)
-    site = Site(UI, release(), apps, installs, runner, layout, looks, programs, providers, problems, logs, repairs / "now.json", watch)
+    site = Site(UI, release(), apps, installs, runner, layout, looks, programs, problems, logs, repairs / "now.json", watch)
     for folder in (HOME, RUN, LOOKS, repairs):       # the layout and the style, the problems, the agent's looks, and what is being repaired
         watch.add(folder)
 

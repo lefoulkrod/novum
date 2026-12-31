@@ -1,7 +1,7 @@
 // What all files here use. A file uses only those further down in this list, and none uses one that uses it back:
 //   main             where the page starts
 //   input, draw      what the user and the views do, and what is on the page
-//   command-center, menus, repair, setup
+//   command-center, menus, repair, looks
 //   sync             the layout, the look and what is new, from and to novum
 //   drag, place      moving things, and where they are on the page
 //   views, spaces    the iframes, and the layouts that the user switches between
@@ -14,7 +14,7 @@ export const el = (tag, cls, props) => Object.assign(document.createElement(tag)
 export const icon = name => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;      // the drawings are at the top of index.html
 export const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 export const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
-// Where the Secrets window is, with the look that this page has now. more is what to open it for. See setup.js
+// Where the Secrets window is, with the look that this page has now. more is what to open it for, as in novum.secrets()
 export const secretsAt = (more = {}) => `${location.protocol}//${location.hostname}:${+location.port + 11}/#${getComputedStyle(document.documentElement).colorScheme}&${new URLSearchParams(more)}`;
 export const state = {
   page: null,           // the whole layout file, with every space. See tree.js

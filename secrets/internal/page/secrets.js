@@ -68,7 +68,7 @@ function form(s) {
 }
 function show(one) { $("#one").hidden = !one; $("#all").hidden = one; if (!one) $("form").reset(); }
 
-// Novum's setup opens this window for one key, with the name and the only address in the link: #light&name=openai&host=api.openai.com&header=Authorization.
+// A view can open this window for one secret with novum.secrets(), as Model providers does, with the name and the only address in the link: #light&name=openai&host=api.openai.com&header=Authorization.
 // Anybody can make such a link, also the agent, so the address is what the user sees first, right above the button. A saved one is not used.
 let wanted = null;
 async function want(name, host, header) {
@@ -109,7 +109,7 @@ $("form").onsubmit = async e => {
     known.set(name, { hosts: now.hosts, header: now.header });
     if (wanted) {
       $("form").reset(); $("#one").hidden = true; $("#done").hidden = false; $("#done h1").textContent = `${name} is saved.`; said("");
-      window.close();     // the browser allows it if setup opened this. If not, the text says what to do
+      window.close();     // the browser allows it if a view opened this. If not, the text says what to do
       return;
     }
     await list(); show(false); $("#add").focus();
@@ -118,7 +118,7 @@ $("form").onsubmit = async e => {
   save.disabled = false;
 };
 
-window.opener = null;       // the setup screen only looks if this window is still open
+window.opener = null;       // the view that opened it only looks if this window is still open
 const link = new URLSearchParams(location.hash.slice(1));
 for (const scheme of ["light", "dark"]) if (link.has(scheme)) document.documentElement.style.colorScheme = scheme;      // as novum's page is now
 if (link.get("name") && link.get("host")) $("#all").hidden = true;      // so that the list is not seen for a moment

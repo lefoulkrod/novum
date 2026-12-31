@@ -3,7 +3,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from harness import check, inside
+from harness import check, connecting, inside, secrets
 
 FOLDER, NEW = "/core/built-in/providers", ("openai", "xai")
 MODELS = {"deepseek": ["deepseek-flash"], "google": ["gemini-9-flash", "gemini-8-flash"], "groq": ["llama-9-instruct"], "mistral": ["m-latest"], "openai": ["gpt-9", "gpt-8"],
@@ -13,7 +13,8 @@ SHELL = {"type": "function", "function": {"name": "shell", "description": "Runs 
 
 def run(name, *args, given="", key="key"):
     """What it prints on each line, its exit code, and its errors."""
-    out = inside(f"export {name.upper()}_BASE_URL=http://127.0.0.1:9997/{name}/v1 {name.upper()}_API_KEY={key}\n{FOLDER}/{name} {' '.join(args)} 2> /tmp/{name}.err << 'END'\n{given}\nEND\necho \"exit code $?\"; cat /tmp/{name}.err")
+    config = json.dumps({"address": f"http://127.0.0.1:9997/{name}/v1", "token": key})
+    out = inside(f"echo '{config}' > /home/agent/providers/{name}.json\n{FOLDER}/{name} {' '.join(args)} 2> /tmp/{name}.err << 'END'\n{given}\nEND\necho \"exit code $?\"; cat /tmp/{name}.err")
     lines, _, rest = out.partition("exit code ")
     code, _, errors = rest.partition("\n")
     return lines.strip().splitlines(), code, errors
@@ -85,29 +86,59 @@ def test_efforts():
     check("openrouter says how much a model can think", about("openrouter", "a/one") == ["off", "high", "low"] and about("openrouter", "c/draws") == [], about("openrouter", "a/one"))
     check("a model that takes any level, and always thinks, has all but off", about("openrouter", "b/two") == ["minimal", "low", "medium", "high", "xhigh", "max"], about("openrouter", "b/two"))
     check("a service that does not say it has no levels", about("groq", "llama-9-instruct") is None)
-    for name, effort, sent in (("openrouter", "low", {"effort": "low"}), ("openrouter", "off", {"effort": "none"}), ("openrouter", "", None), ("groq", "low", None)):
+    for name, effort, sent in (("openrouter", "low", {"effort": "low"}), ("openrouter", "off", {"effort": "none"}), ("openrouter", "", None)):
         run(name, "a/one", given=json.dumps({"messages": [says(f"effort {effort}")], "effort": effort}))
         body = next(r["body"] for r in reversed(sent_to(name)) if f"effort {effort}" in json.dumps(r["body"]))
         check(f"{name} is sent the effort {effort or 'that is not there'} as it wants it", body.get("reasoning") == sent, body)
+    for name, model, more in (("groq", "llama-9-instruct", ""), ("ollama", "fake", ""), ("anthropic", "claude-new", "max")):
+        said = inside(f"""{FOLDER}/{name} {model} <<< '{{"messages": [{{"role": "user", "content": "hi"}}], "effort": "{more or "low"}"}}' 2>&1; echo $?""").splitlines()
+        check(f"{name} says it when a model does not know an effort", said[-1] == "3" and len(said) > 1, said)
 
 
 def test_connect():
-    """What the setup screen asks a provider."""
-    def setup(name, more=""):
-        return json.loads(inside(f"{more} {FOLDER}/{name} --setup"))
+    """What a provider says it needs, how it is given that, and what Model providers does with both."""
+    def setup(name):
+        return json.loads(inside(f"{FOLDER}/{name} --setup"))
+    def connect(name, **config):
+        """The first line of what is wrong, and the exit code."""
+        said = inside(f"echo '{json.dumps(config)}' | {FOLDER}/{name} --connect 2>&1; echo $?").splitlines()
+        return said[0] if len(said) > 1 else "", said[-1]
+    def file(name):
+        return json.loads(inside(f"cat /home/agent/providers/{name}.json"))
+    inside("mkdir /tmp/kept; mv /home/agent/providers/*.json /tmp/kept")
     for name, host in (("anthropic", "api.anthropic.com"), ("openai", "api.openai.com"), ("google", "generativelanguage.googleapis.com"), ("openrouter", "openrouter.ai")):
-        said = setup(name, "env -u ANTHROPIC_BASE_URL -u OPENAI_BASE_URL")
-        check(f"{name} says what key it needs, and for where", not said["ready"] and not said["key"]["saved"] and said["key"]["name"] == name and said["key"]["host"] == host and said["key"]["page"].startswith("https://"), said)
-    check("a provider with a key is ready", setup("openai", "OPENAI_API_KEY=key")["ready"])
-    for name, wrong, right, saved in (("ollama", "http://127.0.0.1:9997", "http://127.0.0.1:9999/", "http://127.0.0.1:9999"), ("other", "http://127.0.0.1:9999", "http://127.0.0.1:9997/other/v1", "http://127.0.0.1:9997/other/v1")):
-        def connect(address, name=name):
-            return inside(f"env -u OLLAMA_URL {FOLDER}/{name} --connect '{address}'").partition("\n")[0]
-        check(f"{name} has an address to set", not setup(name, "env -u OLLAMA_URL")["ready"] and setup(name)["address"]["example"].startswith("http://"))
-        check(f"{name} does not take one where nothing is, or something else", "Nothing answers" in connect("http://127.0.0.1:9") and connect(wrong) and "not an address" in connect("here"), connect(wrong))
-        check(f"{name} takes one that works, and is ready", not connect(right) and setup(name, "env -u OLLAMA_URL")["ready"] and setup(name, "env -u OLLAMA_URL")["address"]["now"] == saved, inside("cat /home/agent/addresses.json"))
-        said = inside(f"{FOLDER}/{name} --setup https://models.example")
-        check(f"{name} says which key goes with an address", json.loads(said)["key"]["host"] == "models.example", said)
-    inside("rm /home/agent/addresses.json")
+        said = setup(name)
+        check(f"{name} says which secret it needs, and for where", not said["ready"] and said["secret"]["host"] == host and said["secret"]["page"].startswith("https://"), said)
+    for name in ("anthropic", "openai", "ollama", "other"):
+        said = inside(f"""{FOLDER}/{name} some-model <<< '{{"messages": [{{"role": "user", "content": "hi"}}]}}' 2>&1; echo $?""").splitlines()
+        check(f"{name} says that it is not connected, with an exit code of its own", "is not connected yet" in said[0] and said[-1] == "4", said)
+    place = "http://127.0.0.1:9997/openai/v1"
+    refused = connect("openai", address=place, token="bad")
+    check("a token that is refused is not kept", "does not accept the key" in refused[0] and refused[1] == "4" and not setup("openai")["ready"], refused)
+    check("one that works is", connect("openai", address=place, token="key") == ("", "0") and setup("openai")["ready"] and file("openai") == {"address": place, "token": "key"}, file("openai"))
+    check("what is not given stays, and null takes one away", connect("openai", token="new") == ("", "0") and file("openai") == {"address": place, "token": "new"} and connect("openai", token=None)[1] == "4", file("openai"))
+
+    for name, away, wrong, right in (("ollama", "does not answer", "http://127.0.0.1:9997", "http://127.0.0.1:9999/"), ("other", "Nothing answers", "http://127.0.0.1:9999", "http://127.0.0.1:9997/other/v1")):
+        check(f"{name} has an address to set", not setup(name)["ready"] and not setup(name)["address"]["now"] and "http://" in str(setup(name)["address"]))
+        check(f"{name} does not take one where nothing is, or something else", away in connect(name, address="http://127.0.0.1:9")[0]
+              and connect(name, address=wrong)[0] and "not an address" in connect(name, address="here")[0], connect(name, address=wrong))
+        check(f"{name} takes one that works, and is ready", connect(name, address=right) == ("", "0") and setup(name)["ready"] and setup(name)["address"]["now"] == right.rstrip("/"), setup(name))
+
+    def listed(name):
+        return next(p for p in connecting("list")["providers"] if p["id"] == name)
+    own = "127.0.0.1:9997"
+    check("Model providers shows what is connected, and what a new secret is for", listed("other")["ready"] and not listed("groq")["ready"] and listed("groq")["secret"]["name"] == "groq" and not listed("groq")["secret"]["saved"], listed("groq"))
+    said = secrets("add", "mine", own, answers="real-key\n")
+    fake = next(line.strip() for line in said.splitlines() if line.strip().startswith("novum-"))
+    inside(f"""echo '{{"address": "http://{own}/groq/v1"}}' > /home/agent/providers/groq.json""")
+    check("it finds the secret, whatever its name is", listed("groq")["secret"]["name"] == "mine" and connecting("secret", own, "Authorization") == {"name": "mine"}, listed("groq"))
+    check("and gives its fake token to the provider", connecting("connect", "groq") == {"problem": None} and file("groq")["token"] == fake and listed("groq")["ready"], file("groq"))
+    check("an address gets the token that is for it, and no other", connecting("connect", "ollama", "http://127.0.0.1:9999") == {"problem": None} and "token" not in file("ollama")
+          and connecting("connect", "other", f"http://{own}/other/v1") == {"problem": None} and file("other")["token"] == fake, (file("ollama"), file("other")))
+    connecting("connect", "openai")
+    picked = connecting("pick", "openai", "gpt-8")
+    check("a model that does not answer is not picked", "no credit left" in picked["problem"] and "gpt-8" not in inside("cat /home/agent/model.json"), picked)
+    inside("mv /tmp/kept/*.json /home/agent/providers/; rmdir /tmp/kept")
 
 
 def sent_to(name):
