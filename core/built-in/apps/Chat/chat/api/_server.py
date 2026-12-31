@@ -3,7 +3,7 @@ import json
 import mimetypes
 import re
 import socketserver
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -19,13 +19,14 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> None:
-        self.chats, self.agent, self.model, self.problems = chats, agent, model, problems
+    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> None:
+        self.chats, self.agent, self.model, self.apps, self.problems = chats, agent, model, apps, problems
         super().__init__(str(socket), _Api)
 
 
-def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> socketserver.BaseServer:
-    return _Server(socket, chats, agent, model, problems)
+def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> socketserver.BaseServer:
+    """apps are the folders with apps."""
+    return _Server(socket, chats, agent, model, apps, problems)
 
 
 class _Api(BaseHTTPRequestHandler):
@@ -40,7 +41,8 @@ class _Api(BaseHTTPRequestHandler):
                                                  again says why the model could not answer, while Chat waits to ask it again
     GET  /chats/<id>/sides                        its side chats, the oldest first: [{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]. words are
                                                   what the user asked about, about is the "time" of a message near them, and at is how many messages this chat had then
-    GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions
+    GET  /chats/<id>/pictures/<message>/<number>  a picture that the model was shown
+    GET  /chats/<id>/shows/<message>/<number>     a picture that is in what the agent said, one of the "shows" of that message
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it is a side chat that goes on from that one,
                                                   about {"words", "time"}, which can both be left out. With "side", it tells this chat what came out of that side chat of it.
                                                   With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
@@ -54,6 +56,7 @@ class _Api(BaseHTTPRequestHandler):
                                                   as it does by itself, and all the providers there are
     POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step. It can have an "effort"
     GET and POST /model                           the same, only for new ones
+    GET  /views/<app>/<view>                      {"there"}: if there is such a view, which an answer can open
     GET  /providers                               [{"id", "name", "ready"}]: what the user calls each provider, and if it is connected. Takes a moment
     GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them
     GET  /model/<provider>?efforts=<model>        how much that model can be asked to think, such as ["low", "high"]. Empty if it has no levels. Takes a moment"""
@@ -83,11 +86,13 @@ class _Api(BaseHTTPRequestHandler):
                 self.send(agent.news(draft[1], int(after[1]) if after else 0))
         elif sides := re.fullmatch(r"/chats/([\w-]+)/sides", path):
             self.send([side for cid in sorted(chats.sides(sides[1])) for side in self._side(cid)])
-        elif picture := re.fullmatch(r"/chats/([\w-]+)/pictures/(\d+)/(\d+)", path):
-            self._send_picture(picture[1], int(picture[2]), int(picture[3]))
+        elif picture := re.fullmatch(r"/chats/([\w-]+)/(pictures|shows)/(\d+)/(\d+)", path):
+            self._send_picture(picture[1], picture[2], int(picture[3]), int(picture[4]))
         elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
             provider, name = self.server.model.now(model[1] or "") or (None, None)
             self.send({"provider": provider, "model": name, "effort": self.server.model.effort(model[1] or ""), "providers": self.server.model.providers()})
+        elif view := re.fullmatch(r"/views/([^/]+)/([^/]+)", path):
+            self.send({"there": any((apps / unquote(view[1]) / "views" / f"{unquote(view[2])}.html").is_file() for apps in self.server.apps)})
         elif path == "/providers":
             self.send(self.server.model.ready())
         elif path.startswith("/model/") and path[7:] in self.server.model.providers():
@@ -119,11 +124,12 @@ class _Api(BaseHTTPRequestHandler):
         messages = [{k: v for k, v in m.items() if k != "kept"} for m in messages]      # not what a provider keeps for itself
         self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "connect": agent.to_connect(cid), "stats": chats.stats(cid), "problems": self.server.problems.now()})
 
-    def _send_picture(self, cid: str, message: int, number: int) -> None:
+    def _send_picture(self, cid: str, kind: str, message: int, number: int) -> None:
         try:    # only pictures that a chat mentions
-            file = Path(self.server.chats.read(cid)[message]["images"][number])
+            said = self.server.chats.read(cid)[message]
+            file = Path([*(said["images"] if kind == "pictures" else said["shows"].values())][number])
             data = file.read_bytes()
-        except (LookupError, TypeError, OSError, DamagedError):
+        except (LookupError, TypeError, AttributeError, OSError, DamagedError):
             return self.send({"error": "not found"}, code=404)
         self.send(data, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
 

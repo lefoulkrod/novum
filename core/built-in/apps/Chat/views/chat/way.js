@@ -33,7 +33,7 @@ export function way(stage, go, beside, asides = () => []) {
   peek.onpointerenter = () => clearTimeout(leaving); peek.onpointerleave = leave;
 
   const state = t => t.running ? "Working" : t.stopped ? "Stopped" : "No answer";
-  const flat = t => t.flat ??= said(t).replace(/^ *(```|~~~).*$/gm, "").replace(/^\|[-:| ]+\|$/gm, "").replace(/\|/g, " ").replace(/^\s*#+ (.*)$/gm, "$1.").replace(/^\s*[-*>] /gm, "").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();      // an answer without its signs, in one line
+  const flat = t => t.flat ??= said(t).replace(/^ *(```|~~~).*$/gm, "").replace(/^\|[-:| ]+\|$/gm, "").replace(/\|/g, " ").replace(/^\s*#+ (.*)$/gm, "$1.").replace(/^\s*[-*>] /gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();      // an answer without its signs, in one line
   const aside = n => asides(n, all).map(sideText).join(" ");
   function excerpt(t, words, n_) {       // the start of an answer, or where the words are in it, in what was asked or in a side question
     const asks = t.asks.join(" ").replace(/\s+/g, " "), text = [flat(t), asks, ...(words ? [aside(n_)] : [])].find(x => words && x.toLowerCase().includes(words)) ?? (flat(t) || state(t)), out = el("span");

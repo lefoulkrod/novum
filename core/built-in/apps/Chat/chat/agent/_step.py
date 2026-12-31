@@ -49,7 +49,9 @@ class Step:
     def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
         with turn.writing:
             if not turn.gone:
-                self._chats.append(cid, {**message, "images": self._chats.keep_pictures(cid, message["images"])} if message.get("images") else message)
+                images = self._chats.keep_pictures(cid, message.get("images") or [])
+                shows = self._chats.keep_shown(cid, str(message.get("content") or "")) if message["role"] == "assistant" else {}
+                self._chats.append(cid, {**message, **({"images": images} if images else {}), **({"shows": shows} if shows else {})})
         turn.begin(None)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
@@ -95,4 +97,4 @@ def _for_model(message: dict[str, Any]) -> dict[str, Any]:
         parts.append(f"<system-message>\nThe user sent these files with this message:\n{chr(10).join(map(str, files))}\n</system-message>")
     if isinstance(side, dict) and side.get("note"):
         parts.insert(0, f"<system-message>\n{side['note']}\n</system-message>")
-    return {**{k: v for k, v in message.items() if k not in ("time", "from_side")}, "content": "\n\n".join(p for p in parts if p)}
+    return {**{k: v for k, v in message.items() if k not in ("time", "from_side", "shows")}, "content": "\n\n".join(p for p in parts if p)}

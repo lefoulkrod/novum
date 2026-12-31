@@ -41,7 +41,7 @@ def main() -> None:
     programs = Programs({**{k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")}, "PATH": ":".join(path), "NOVUM_BUILT_IN": "1"})
     # What goes wrong in the loop itself is not on the list of problems. The box says it
     problems = Problems(NOTHING, RUN / "problems.json", programs, {})
-    chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
+    chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", HOME, problems)
     tools, plugins = Tools(None, BUILT_IN / "tools", CORE / "tools"), Plugins(DATA / "plugins", DATA, programs, {}, problems)
     model = Model(DATA / "model.json", chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)

@@ -42,7 +42,7 @@ def main() -> None:
     programs = Programs({k: v for k, v in os.environ.items() if k not in ("NOVUM_APP", "NOVUM_SOCKET", "NOVUM_DATA")})
     own = {k: v for k, v in os.environ.items() if k == "NOVUM_APP"}      # what these log is of this app
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
-    chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", problems)
+    chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", HOME, problems)
     plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
     model = Model(HOME / "model.json", chats, providers, programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs, problems)
@@ -50,7 +50,7 @@ def main() -> None:
     agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
-    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, problems).serve_forever()
+    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, [HOME / "apps", CORE / "built-in" / "apps"], problems).serve_forever()
 
 
 if __name__ == "__main__":

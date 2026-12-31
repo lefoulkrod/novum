@@ -8,6 +8,8 @@ from harness import (
     PORT,
     VIEWS,
     blank,
+    call,
+    chat,
     check,
     finish,
     inside,
@@ -190,6 +192,47 @@ def test_history_by_touch():
         expect(row.get_by_role("button", name="Rename or delete")).to_be_visible()
         check("a chat can be deleted with a finger, but not by accident", True)
         browser.close()
+
+
+def test_answers():
+    """An answer that shows a picture, opens a view and has buttons to answer with."""
+    inside("""mkdir -p /home/agent/apps/Shown/views; echo '<title>Shown</title>' > /home/agent/apps/Shown/views/main.html
+      echo '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>' > '/home/agent/my rain.svg'""")
+    text = "SAY Look:\n\n![Rain](/home/agent/my rain.svg)\n\n![Lost](/home/agent/lost.png)\n\n![Web](https://example.com/a.png)\n\n[Shown](novum:Shown/main)\n\n[Gone](novum:Gone/main)\n\nMore?\n\n```answers\nSAY yes\n- SAY no\n```"
+    web("/apps/Chat/api/chats/shows", {"text": text})
+    shows = finish("shows")["messages"][-1].get("shows", {})
+    inside("rm '/home/agent/my rain.svg'")
+    status, _, headers = call("Chat/api/chats/shows/shows/1/0")
+    check("a picture in an answer is kept with the chat, and one that is not there is not", [*shows] == ["/home/agent/my rain.svg"] and "/files/shows/" in shows["/home/agent/my rain.svg"] and status == 200 and headers["Content-Type"] == "image/svg+xml", (shows, status))
+    check("nothing else can be read that way", call("Chat/api/chats/shows/shows/0/0")[0] == call("Chat/api/chats/shows/shows/1/1")[0] == 404)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("SAY Look:", exact=False).first.click()
+        picture = view.get_by_role("img", name="Rain")
+        expect(picture).to_be_visible()
+        check("the picture is on the page", picture.evaluate("async i => { await i.decode(); return i.naturalWidth }") == 40)
+        expect(view.get_by_text("there is no picture lost.png")).to_be_visible()
+        expect(view.get_by_role("link", name="Web")).to_have_attribute("href", "https://example.com/a.png")
+        view.get_by_role("button", name="Gone").click()
+        expect(view.get_by_text("Not there any more")).to_be_visible()
+        page.get_by_role("button", name="Close Shown", exact=True).click()
+        expect(page.locator("iframe[src*='Shown/views/main']")).to_be_hidden()
+        view.get_by_role("button", name="Shown").click()
+        expect(page.locator("iframe[src*='Shown/views/main']")).to_be_visible()
+        no = view.locator(".answers").get_by_text("SAY no", exact=True)
+        no.click()
+        expect(view.locator("#main .answer")).to_contain_text("no")
+        until(lambda: len(chat("shows")["messages"]) == 4)
+        check("a button sends its words as the user's message", chat("shows")["messages"][2]["content"] == "SAY no", chat("shows")["messages"][2:])
+        view.get_by_label("Message", exact=True).press("Alt+ArrowUp")
+        expect(no).to_be_disabled()
+        expect(no).to_have_class("picked")
+        browser.close()
+    check("what the model gets of the chat has only the text", "shows" not in requests("shows")[-1][2], requests("shows")[-1])
+    inside("rm -r /home/agent/apps/Shown")
 
 
 def test_blank():
