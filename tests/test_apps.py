@@ -31,6 +31,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith("/page"):
             self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<script>top.x = 1</script>"); return
+        if self.path == "/late":
+            open("/tmp/asked", "w").close()
+            left = not self.connection.recv(1); open("/tmp/left", "w").write(str(left)); return
         if self.path == "/slow":
             self.send_response(200); self.end_headers()
             for i in range(3): self.wfile.write(b"part\n"); self.wfile.flush(); time.sleep(.5)
@@ -199,6 +202,12 @@ def test_api():
     with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/apps/My%20api/api/forever", timeout=10) as r:
         r.readline()
     check("the app notices when nobody listens any more", until(lambda: "gone" in inside("cat /tmp/gone"), 5))
+    with socket.create_connection(("127.0.0.1", PORT), 10) as s:
+        s.sendall(b"GET /apps/My%20api/api/late HTTP/1.1\r\nHost: x\r\n\r\n")
+        until(lambda: inside("ls /tmp/asked") == "/tmp/asked\n")
+    check("also before it answers", until(lambda: inside("cat /tmp/left") == "True", 5), inside("cat /tmp/left"))
+    time.sleep(0.5)
+    check("and that is no problem of the app", not novum_log("apps/My api/api"), novum_log("apps/My api/api"))
     check("an app without a start program has no API", call("none/api/x")[0] == 404 and call("nope/api/x")[0] == 404)
 
 
