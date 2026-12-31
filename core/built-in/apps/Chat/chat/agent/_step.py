@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from chat.chats import Chats
@@ -19,7 +20,6 @@ class Step:
         self._problems, self._notify = problems, notify
 
     def take(self, cid: str, turn: Turn) -> None:
-        cut = False
         try:
             message = self._ask(cid, turn)
         except StoppedError:        # what it wrote until then stays
@@ -28,23 +28,23 @@ class Step:
                                    **({"thinking": draft["thinking"]} if draft["thinking"] else {})})
             return
         self._keep(cid, turn, message)
-        for call in message.get("tool_calls") or []:
-            args = call["function"].get("arguments") or {}
-            if turn.gone:
-                return
-            if turn.stop:
-                text = "[the user pressed stop, this was not run]"
-            elif cut:       # it may need the one before it to be done
-                text = "[not run, because the command before it is still running]"
-            elif call["function"]["name"] != "shell" or not isinstance(args.get("command"), str):
-                text = "[not run: the only tool is shell, with a command]"
-            else:
-                result, cut = self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
-                self._keep(cid, turn, {**result, "tool_call_id": call.get("id")})
-                continue
-            self._keep(cid, turn, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"), "content": text})
+        if calls := message.get("tool_calls") or []:
+            with ThreadPoolExecutor(len(calls)) as pool:        # side by side. The results are kept in the order of the calls, because not every model names them
+                for call, result in zip(calls, pool.map(lambda c: self._do(cid, turn, c["function"]), calls), strict=True):
+                    self._keep(cid, turn, {**result, "tool_call_id": call.get("id")})
         if not turn.gone:
             self._run_plugins("after", cid)
+
+    def _do(self, cid: str, turn: Turn, function: dict[str, Any]) -> dict[str, Any]:
+        """Run one call. Gives what the model is told."""
+        args = function.get("arguments") or {}
+        if turn.stop:
+            text = "[the user pressed stop, this was not run]"
+        elif function.get("name") != "shell" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
+            text = "[not run: the only tool is shell, with a command]"
+        else:
+            return self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
+        return {"role": "tool", "tool_name": "shell", "content": text}
 
     def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
         with turn.writing:
