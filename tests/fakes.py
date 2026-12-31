@@ -17,7 +17,7 @@ class H(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
             out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion", "tools"], "embed": ["embedding"]}.get(body["model"], ["completion", "tools", "vision"])}
-            if body["model"] == "fake": out["thinking"] = {"values": [True, False], "default": True}
+            if body["model"] in ("fake", "levels"): out["thinking"] = {"values": [True, False, *(["low", "high"] if body["model"] == "levels" else [])], "default": True}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
             if "think" in body: open("/tmp/thinks.jsonl", "a").write(json.dumps(body["think"]) + "\n")

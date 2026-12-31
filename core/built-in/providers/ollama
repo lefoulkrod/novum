@@ -103,7 +103,9 @@ def names():
 
 def about(model):
     info = call("/api/show", {"model": model})
-    efforts = [EFFORTS.get(v, v) for v in (info.get("thinking") or {}).get("values") or []]
+    values = (info.get("thinking") or {}).get("values") or []
+    levels = any(isinstance(v, str) for v in values)
+    efforts = [EFFORTS.get(v, v) for v in values if not (levels and v is True)]       # with levels, "on" says nothing more
     return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", []), "efforts": efforts}
 
 

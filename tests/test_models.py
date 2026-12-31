@@ -60,8 +60,8 @@ def test_models():
 
     def thinks(cid=None):
         return json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])["effort"]
-    levels = {m: json.loads(web(f"/apps/Chat/api/model/{m.replace(' ', '?efforts=')}")[1]) for m in ("anthropic claude-new", "ollama fake", "ollama blind", "openai gpt-9")}
-    check("a provider says how much a model can think", levels == {"anthropic claude-new": ["low", "high"], "ollama fake": ["on", "off"], "ollama blind": [], "openai gpt-9": []}, levels)
+    levels = {m: json.loads(web(f"/apps/Chat/api/model/{m.replace(' ', '?efforts=')}")[1]) for m in ("anthropic claude-new", "ollama fake", "ollama levels", "ollama blind", "openai gpt-9")}
+    check("a provider says how much a model can think", levels == {"anthropic claude-new": ["low", "high"], "ollama fake": ["on", "off"], "ollama levels": ["off", "low", "high"], "ollama blind": [], "openai gpt-9": []}, levels)
     check("a model thinks as much as it does by itself until the user picks", thinks("models") == "" and "output_config" not in sent[-1], sent[-1])
     check("what the user picks is for the chat and new ones", pick("anthropic", "claude-new", "models", effort="high") == 200 and thinks("models") == thinks("models_side_1") == thinks() == "high" and json.loads(inside(f"cat {picked}"))["effort"] == "high", inside(f"cat {picked}"))
     say("models", "true")
