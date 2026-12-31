@@ -235,6 +235,29 @@ def test_answers():
     inside("rm -r /home/agent/apps/Shown")
 
 
+def test_steps():
+    """What the agent did, with what the user added on the way."""
+    say("steps", ["exit 3", 5, "Try the door"], ["sleep 4", 20, "Wait for it"], ["echo in", 5, "Go in"])
+    until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs
+    web("/apps/Chat/api/chats/steps", {"text": "Close it after you"})
+    finish("steps")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("Try the door").first.click()
+        did = view.locator("#main .did")
+        expect(did.locator(".added")).to_have_text("Close it after you")
+        expect(did.locator("> details > summary")).to_have_text([re.compile(r"Worked for \d+ seconds?2 steps"), re.compile(r"Worked for \d+ seconds?1 step")])
+        did.locator("> details > summary").first.click()
+        expect(did.locator(".step.command:visible summary")).to_have_text(["Try the doorfailed", "Wait for itin the background"])
+        did.get_by_text("Try the door").click()
+        expect(did.get_by_text("[exit code 3]")).to_be_visible()
+        check("the steps are in two parts, before and after what the user added", True)
+        browser.close()
+
+
 def test_blank():
     """Views that would stay blank, because what they give to novum.follow has a mistake."""
     def view(name, script):

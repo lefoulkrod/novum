@@ -1,6 +1,6 @@
 import { inline } from "./markdown.js";
 import { $, el, fileBox, first, growAll, icon, press } from "./parts.js";
-import { asked, asks, copyAnswer, fromSide, picture, sent, textOf, titleOf, turnsOf } from "./turns.js";
+import { added, asked, asks, copyAnswer, fromSide, lasted, partsOf, picture, sent, textOf, titleOf, turnsOf } from "./turns.js";
 import { way } from "./way.js";
 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
@@ -30,7 +30,7 @@ export function pane(root, more) {
   function go(n, words) {        // words: what the user looked for, to show where it is
     at = n === null || n >= latest() ? null : Math.max(0, n);
     turns.show(false); draw(); box.focus({ preventScroll: true });
-    const hit = words && [...part("answer").querySelectorAll(":is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
+    const hit = words && [...scroll.querySelectorAll(".added .text, .answer :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
     if (!hit) { if (words && all[n]) more.missed?.(n, words); return; }
     show(hit);
   }
@@ -41,39 +41,45 @@ export function pane(root, more) {
   const fit = () => { if (more.keep) sessionStorage[more.keep] = box.value; if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };     // after each change of the text. Not every browser has field-sizing
 
   function fold(s, i) {
-    const d = el("details", `step ${s.kind}${s.why ? " why" : ""}${s.running ? " running" : ""}`), sum = el("summary");
+    if (s.kind === "said") { const text = textOf(s); text.className += " saying"; text.append(...s.pictures.map(picture)); return text; }
+    const d = el("details", `step ${s.kind}${s.why ? " why" : ""}`), sum = el("summary"), note = s.how || (s.took >= 1000 ? lasted(s.took, true) : "");
     d.dataset.key = `${chat.id} ${i}:${s.key}`; d.open = opened.has(d.dataset.key);
-    sum.innerHTML = icon(s.kind === "again" ? "note" : s.kind);
-    sum.append(el("span", "kind", s.running && s.kind === "thinking" ? "Thinking" : KINDS[s.kind]), el("span", "title", s.title));
+    sum.innerHTML = s.running ? '<i class="spin"></i>' : icon({ command: s.how === "failed" || s.how === "not run" ? "x" : "check", again: "note" }[s.kind] ?? s.kind);
+    if (s.kind !== "command") sum.append(el("span", "kind", s.running && s.kind === "thinking" ? "Thinking" : KINDS[s.kind]));
+    sum.append(el("span", "title", s.title || (s.kind === "command" ? "Writing a command" : "")), el("small", "", note));
     sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
     d.append(sum);
-    if (s.text) d.append(textOf(s));
     for (const [label, body] of s.parts) { const p = el("pre", "", body); if (label) p.dataset.label = label; d.append(p); }
     d.append(...s.pictures.map(picture));
     return d;
   }
-  function did(t, i) {
-    if (!t.steps.length && (t.answer.length || !t.running && !t.stopped)) return [];
-    const count = t.steps.filter(s => s.kind === "command").length, steps = count === 1 ? "1 step" : count + " steps";
-    const d = el("details"), sum = el("summary"), list = el("div", "steps"), tail = el("div", "tail");
-    d.dataset.key = `${chat.id} ${i}:all`; d.open = opened.has(d.dataset.key);
-    sum.innerHTML = t.running ? '<i class="spin"></i>' : icon(t.stopped ? "stop" : "check");
-    if (t.running || t.stopped) sum.append(el("span", "kind", t.running ? "Working" : "Stopped"));       // when it is done, the tick says so
-    sum.append(el("span", "title", t.running ? (count ? steps + " so far" : "") : (t.steps.findLast(s => s.kind === "command") ?? t.steps.at(-1))?.title), t.running || !count ? "" : steps);
+  function line(t, i, p, n, last) {      // the line for a part of what it did, which opens to the steps
+    const count = p.steps.filter(s => s.kind === "command").length, steps = count === 1 ? "1 step" : count + " steps", took = p.took ? lasted(p.took) : "";
+    const [drawing, says] = last && t.running ? ["", "Working"] : last && t.stopped ? ["stop", took ? `Stopped after ${took}` : "Stopped"] : last && t.failed ? ["x", "Did not finish"]
+      : count ? ["check", took ? `Worked for ${took}` : "Worked"] : p.steps.some(s => s.kind === "thinking") ? ["check", took ? `Thought for ${took}` : "Thought"] : ["note", "Note"];
+    const d = el("details"), sum = el("summary"), list = el("div", "steps");
+    d.dataset.key = `${chat.id} ${i}:all${n}`; d.open = opened.has(d.dataset.key);
+    sum.innerHTML = drawing ? icon(drawing) : '<i class="spin"></i>';
+    sum.append(el("span", "kind", says), el("span", "title", count ? steps + (last && t.running ? " so far" : "") : ""));
     sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
-    list.append(...t.steps.map(s => fold(s, i)));
+    list.append(...p.steps.map(s => fold(s, i)));
     d.append(sum, list);
-    for (const s of t.running && !t.answer.length ? t.steps.slice(-3) : []) {       // the last things it did, and what it does now. The answer takes their place
+    return d;
+  }
+  function did(t, i) {
+    const parts = partsOf(t), now = parts.at(-1), out = parts.flatMap((p, n) => [...(p.added ? [added(p.added, more.openSide)] : []),
+      ...(p.steps.length || p === now && (t.stopped || t.failed || t.running && !t.answer.length) ? [line(t, i, p, n, p === now)] : [])]), tail = el("div", "tail");
+    for (const s of t.running && !t.answer.length ? now.steps.slice(-3) : []) {       // the last things it did, and what it does now. The answer takes their place
       const row = el("div", s.running ? "now" : "");
-      row.innerHTML = s.running ? '<i class="spin"></i>' : icon("check");
+      row.innerHTML = s.running ? '<i class="spin"></i>' : icon(s.how === "failed" ? "x" : "check");
       row.append(el("span", "", s.kind === "again" ? `Trying again soon. ${s.title}` : s.title || (s.running && s.kind === "command" ? "Writing a command" : KINDS[s.kind])));
       tail.append(row);
       if (s.written?.includes("\n")) tail.append(el("pre", "", s.written.split("\n").slice(-LINES).join("\n")));      // a long one, such as a file, can be read while it is written
     }
-    return [d, tail];
+    return [...out, tail];
   }
   function answer(t, i) {      // until there is an answer, what it said last on the way, which the user may still be reading
-    const old = !t.answer.length && t.running, out = (old ? [t.steps.findLast(s => s.kind === "said")].filter(Boolean) : t.answer).flatMap(s => {
+    const old = !t.answer.length && t.running, out = (old ? [partsOf(t).at(-1).steps.findLast(s => s.kind === "said")].filter(Boolean) : t.answer).flatMap(s => {
       const text = textOf(s);
       text.className += old ? " last" : " fade"; text.dataset.key = `${chat.id} ${i} ${s.key}`;
       return [text, ...(old ? [] : s.pictures.map(picture))];
@@ -83,10 +89,9 @@ export function pane(root, more) {
       set.dataset.key = `${can} ${next}`;
       for (const b of set.children) { b.disabled = !can; b.classList.toggle("picked", b.textContent === next); b.onclick = () => { send(b.textContent, [], null); box.focus(); }; }
     }
-    if (t.answer.length && !t.writing) {
+    if (t.answer.length && !t.writing && !t.failed) {
       const after = el("div", "after");
       after.append(copyAnswer(t), ...more.after());
-      if (t.stopped) after.append(el("span", "", "Stopped"));
       out.push(after);
     }
     return out;
@@ -118,9 +123,9 @@ export function pane(root, more) {
     if (on !== undefined && on !== i) places.set(on, scroll.scrollTop);
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [!t, more.barKey()], () => t ? more.bar() : []);
-    put("asked", [i, t?.asks, t?.told, t && titleOf(t)], () => t ? asked(t, more.openSide) : []);
+    put("asked", [i, t?.head, t?.told, t && titleOf(t)], () => t ? asked(t, more.openSide) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
-    put("did", [i, t?.steps, t?.running, t?.stopped, t?.answer.length], () => t ? did(t, i) : []);
+    put("did", [i, t?.steps, t?.running, t?.stopped, t?.failed, t?.answer.length, t?.times.at(-1)], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
       ...(here ? [failed(here)] : [])]);
     put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), chat.error, all.at(-1)?.stopped], () => at === null ? [] : latestNews(chat.error));
@@ -147,7 +152,7 @@ export function pane(root, more) {
   async function send(text, sent, side) {
     const back = at, name = first(text) || sent.map(f => f.file.name).join(", ") || fromSide(side.asked);
     at = null; turns.show(false);
-    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], answer: [], running: true } };      // a clean screen at once
+    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], answer: [], running: true } };      // a clean screen at once
     draw();
     sending = sent.length > 0; field.classList.toggle("sending", sending);
     try { await more.send(text, sent.map(f => f.file), side?.id); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); } part("stats").textContent = "That was not sent. Try again."; }
