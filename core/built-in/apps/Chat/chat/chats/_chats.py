@@ -14,7 +14,7 @@ from chat.problems import Problems
 
 from ._recent import Mark, Recent, mark
 
-COSTS = ("tokens_in", "tokens_out", "seconds")
+COSTS = ("tokens_in", "tokens_cached", "tokens_out", "seconds")
 
 
 class DamagedError(Exception):
@@ -79,6 +79,12 @@ class Chats:
         first = next(iter(self._recent.lines(self.file(cid), "from")), {})
         return first if isinstance(first.get("from"), str) and isinstance(first.get("until"), int | float) else {}
 
+    def origin(self, cid: str) -> str:
+        """The chat that a side chat goes on from, and that one from, and so on. Any other is its own."""
+        while start := self.start(cid):
+            cid = start["from"]
+        return cid
+
     def _own(self, cid: str) -> list[dict[str, Any]]:
         """The messages in the file of a chat."""
         key = f"chats/{cid}"
@@ -116,7 +122,7 @@ class Chats:
                 talk[-1]["asked"] += f"\n\n{text}"
                 talk[-1]["files"] += m.get("files") or []
             elif m["role"] == "assistant" and talk:
-                calls = [c["function"].get("arguments") for c in m.get("tool_calls") or []]
+                calls = [c.get("arguments") for c in m.get("tool_calls") or []]
                 talk[-1]["commands"] += [c for c in calls if isinstance(c, dict)]
                 if not calls:
                     talk[-1]["answer"] = f"{talk[-1]['answer']}\n\n{text}".strip()
@@ -184,6 +190,16 @@ class Chats:
             file.unlink()
             raise
         return str(file)
+
+    def keep_pictures(self, cid: str, paths: list[str]) -> list[str]:
+        """Copies of pictures that the model is shown. A program can write another one to the same path later, and the chat must not change with that."""
+        kept = []
+        for path in map(str, paths):
+            if Path(path).is_file() and not self.has_file(cid, path):       # or else the provider says that it is gone
+                with contextlib.suppress(OSError), Path(path).open("rb") as file:
+                    path = self.add_file(cid, Path(path).name, file, Path(path).stat().st_size)
+            kept.append(path)
+        return kept
 
     def has_file(self, cid: str, path: str) -> bool:
         """If it is one that the user sent in this chat."""
@@ -279,6 +295,6 @@ def _mistake(message: dict[str, Any]) -> str | None:
     calls = message.get("tool_calls") or []
     if message["role"] not in ("user", "assistant", "tool", "system"):
         return f"No message can have the role {str(message['role'])[:50]!r}."
-    if not isinstance(calls, list) or not all(isinstance(c, dict) and isinstance(c.get("function"), dict) for c in calls):
-        return f"tool_calls must be a list of functions, and this is not: {str(calls)[:200]}"
+    if not isinstance(calls, list) or not all(isinstance(c, dict) for c in calls):
+        return f"tool_calls must be a list of objects, and this is not: {str(calls)[:200]}"
     return None

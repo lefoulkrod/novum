@@ -25,8 +25,8 @@ QUICK, LONG = 40, 180           # seconds for a provider to say something about 
 USUAL = "Authorization"         # the header that any secret can go in
 # It has a tool, because a model that can use none is of no use to an agent
 TEST = {"messages": [{"role": "user", "content": "This is a test. Say hello in one word."}],
-        "tools": [{"type": "function", "function": {"name": "shell", "description": "Runs a command", "parameters": {
-            "type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}}]}
+        "tools": [{"name": "shell", "description": "Runs a command", "parameters": {
+            "type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}]}
 
 
 def find(name):

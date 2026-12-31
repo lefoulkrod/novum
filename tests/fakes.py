@@ -33,7 +33,7 @@ class H(BaseHTTPRequestHandler):
                 try: todo, m["content"] = repair(body["messages"])
                 except (OSError, StopIteration): self.send_response(401); self.end_headers(); self.wfile.write(b"no"); return      # it is not asked again at once
             if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
-            parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "eval_count": 10}]
+            parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "prompt_eval_cached_count": 80, "eval_count": 10}]
             if body["messages"][-1]["content"] == "BREAK":
                 parts.insert(0, {"message": {"role": "assistant", "content": "", "thinking": "hm"}})
                 if not broken: broken.append(1); parts[2:] = [{"error": "it broke"}]
@@ -169,9 +169,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 broken = set()
 def signed(text): return hashlib.sha256(text.encode()).hexdigest()
 def paired(calls, results): return "a call without its result, or the other way round" if sorted(calls) != sorted(results) or len(set(calls)) != len(calls) else None
-def wrong_items(body):
+def wrong_items(name, body):
     calls, results = [], []
-    if set(body) - {"model", "input", "stream", "store", "instructions", "tools", "include", "reasoning"} or body["store"] is not False: return "Unknown parameter"
+    if set(body) - {"model", "input", "stream", "store", "instructions", "tools", "include", "reasoning", "prompt_cache_key"} or body["store"] is not False: return "Unknown parameter"
     if any(t["type"] != "function" or t["strict"] is not False or not t["name"] or not t["parameters"] for t in body["tools"]): return "tools"
     for i in body["input"]:
         kind = i.get("type", "message")
@@ -182,11 +182,11 @@ def wrong_items(body):
         elif kind == "reasoning":
             if i["encrypted_content"] != signed(i["summary"][0]["text"]): return "The encrypted content could not be verified"
         elif i["role"] == "user" and (not i["content"] or any(p["type"] not in ("input_text", "input_image") or p["type"] == "input_text" and not p["text"] for p in i["content"])): return "content"
-        elif i["role"] not in ("user", "assistant"): return "role"
+        elif i["role"] not in ("user", "assistant", *(["developer"] if name == "openai" else [])): return "role"
     return paired(calls, results)
 def wrong_messages(name, body):
     waits, turn = [], max([n for n, m in enumerate(body["messages"]) if m["role"] == "user"], default=0)
-    if set(body) - {"model", "messages", "stream", "tools", "stream_options", *(["reasoning"] if name == "openrouter" else [])} or name == "mistral" and "stream_options" in body: return "Extra inputs are not permitted"
+    if set(body) - {"model", "messages", "stream", "tools", "stream_options", *({"openrouter": ["reasoning", "session_id"], "mistral": ["prompt_cache_key"]}.get(name, []))} or name == "mistral" and "stream_options" in body: return "Extra inputs are not permitted"
     for n, m in enumerate(body["messages"]):
         if m["role"] == "system" and n: return "system message must be the first"
         if m["role"] == "tool":
@@ -236,7 +236,7 @@ class H(BaseHTTPRequestHandler):
         name, path = self.path.split("/", 2)[1:]
         new = name in ("openai", "xai")
         said = body["input"] if new else body["messages"]
-        why = "Unknown path" if path != ("v1/responses" if new else "v1/chat/completions") else wrong_items(body) if new else wrong_messages(name, body)
+        why = "Unknown path" if path != ("v1/responses" if new else "v1/chat/completions") else wrong_items(name, body) if new else wrong_messages(name, body)
         plain, pictures = body["model"] == "plain", "data:image/png;base64," in json.dumps(said)
         if self.headers["Authorization"] == "Bearer poor" or body["model"] == "gpt-8": return self.fail(429, "You exceeded your current quota", "insufficient_quota")
         if plain and "reasoning" in body: return self.fail(400, "Your organization must be verified to generate reasoning summaries.")
@@ -265,8 +265,12 @@ class H(BaseHTTPRequestHandler):
         if words[0] and end != "content_filter":
             out += [{"type": "response.output_text.delta", "output_index": len(items), "content_index": 0, "delta": w} for w in words]
             done({"id": f"msg_{n}", "type": "message", "role": "assistant", "status": "completed", "phase": "final_answer", "content": [{"type": "output_text", "text": "".join(words), "annotations": []}]})
-        if call: done({"id": f"fc_{n}", "type": "function_call", "call_id": f"call_{n}", "name": "shell", "arguments": call, "status": "completed"})
-        usage = {"input_tokens": 100, "output_tokens": 10}
+        if call:
+            at = {"output_index": len(items)}
+            out += [{"type": "response.output_item.added", **at, "item": {"id": f"fc_{n}", "type": "function_call", "call_id": f"call_{n}", "name": "shell", "arguments": "", "status": "in_progress"}},
+                    *({"type": "response.function_call_arguments.delta", **at, "item_id": f"fc_{n}", "delta": a} for a in (call[:9], call[9:]))]
+            done({"id": f"fc_{n}", "type": "function_call", "call_id": f"call_{n}", "name": "shell", "arguments": call, "status": "completed"})
+        usage = {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 80}, "output_tokens": 10}
         if end in ("length", "content_filter"): return [*out, {"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens" if end == "length" else end}, "output": items, "usage": usage}}]
         return [*out, {"type": "response.completed", "response": {"status": "completed", "output": items, "usage": usage}}]
     def chunks(self, name, thought, words, call, end, n, plain):
@@ -279,7 +283,7 @@ class H(BaseHTTPRequestHandler):
         if call and name == "google": deltas.append({"tool_calls": [{"id": f"call-{n}", "type": "function", "function": {"name": "shell", "arguments": call}, "extra_content": {"google": {"thought_signature": signed(call)}}}]})
         elif call: deltas += [{"tool_calls": [{"index": 0, "id": f"{n:09}", "type": "function", "function": {"name": "shell", "arguments": ""}}]}, *({"tool_calls": [{"index": 0, "function": {"arguments": a}}]} for a in (call[:9], call[9:]))]
         out = [{"choices": [{"index": 0, "delta": {"role": "assistant", **d}, "finish_reason": None}]} for d in deltas]
-        return [*out, {"choices": [{"index": 0, "delta": {}, "finish_reason": end}]}, {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}]
+        return [*out, {"choices": [{"index": 0, "delta": {}, "finish_reason": end}]}, {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 10, **({"prompt_cache_hit_tokens": 80} if name == "deepseek" else {"prompt_tokens_details": {"cached_tokens": 80}})}}]
     def log_message(self, *a): pass
 ThreadingHTTPServer(("127.0.0.1", 9997), H).serve_forever()
 """

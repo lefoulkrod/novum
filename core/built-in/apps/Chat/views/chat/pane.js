@@ -3,7 +3,8 @@ import { $, el, fileBox, first, growAll, icon, press } from "./parts.js";
 import { asked, asks, copyAnswer, fromSide, picture, sent, titleOf, turnsOf } from "./turns.js";
 import { way } from "./way.js";
 
-const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said" };
+const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
+const LINES = 6;        // of a command that is still being written
 export const NONE = { id: "", messages: [], waiting: [], running: false, error: null, problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
 
@@ -42,7 +43,7 @@ export function pane(root, more) {
   function fold(s, i) {
     const d = el("details", `step ${s.kind}${s.why ? " why" : ""}${s.running ? " running" : ""}`), sum = el("summary");
     d.dataset.key = `${chat.id} ${i}:${s.key}`; d.open = opened.has(d.dataset.key);
-    sum.innerHTML = icon(s.kind);
+    sum.innerHTML = icon(s.kind === "again" ? "note" : s.kind);
     sum.append(el("span", "kind", s.running && s.kind === "thinking" ? "Thinking" : KINDS[s.kind]), el("span", "title", s.title));
     sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
     d.append(sum);
@@ -65,8 +66,9 @@ export function pane(root, more) {
     for (const s of t.running && !t.answer.length ? t.steps.slice(-3) : []) {       // the last things it did, and what it does now. The answer takes their place
       const row = el("div", s.running ? "now" : "");
       row.innerHTML = s.running ? '<i class="spin"></i>' : icon("check");
-      row.append(el("span", "", s.title || KINDS[s.kind]));
+      row.append(el("span", "", s.kind === "again" ? `Trying again soon. ${s.title}` : s.title || (s.running && s.kind === "command" ? "Writing a command" : KINDS[s.kind])));
       tail.append(row);
+      if (s.written?.includes("\n")) tail.append(el("pre", "", s.written.split("\n").slice(-LINES).join("\n")));      // a long one, such as a file, can be read while it is written
     }
     return [d, tail];
   }
@@ -125,7 +127,7 @@ export function pane(root, more) {
     put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", asks(m)))] : []; });
     part("stop").hidden = !chat.running;
     const s = chat.stats;
-    part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
+    part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in, ${s.tokens_cached.toLocaleString()} of them remembered · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
   }
 
   if (more.keep) { box.value = sessionStorage[more.keep] ?? ""; fit(); }      // what was not sent yet when the page or this view loaded again

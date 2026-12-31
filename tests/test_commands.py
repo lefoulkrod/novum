@@ -41,9 +41,10 @@ def test_look():
         "look /tmp/none.png", "echo text > /tmp/t.png; look /tmp/t.png", "look")
     data, picture = finish("look"), "iVBORw0KGgpyZXN0"
     tools = [m for m in data["messages"] if m["role"] == "tool"]
-    check("look puts the picture with the command that ran it", tools[0].get("images") == ["/tmp/q.png"] and tools[0]["content"].startswith("after"), tools[0])
+    kept = "/home/agent/apps/Chat/data/files/look"        # the chat has a copy, because the file can become another picture
+    check("look puts the picture with the command that ran it", tools[0].get("images") == [f"{kept}/q.png"] and tools[0]["content"].startswith("after"), tools[0])
     sent = requests("look")
-    text = "<system-message>\nWhat you looked at: /tmp/q.png\n</system-message>"
+    text = f"<system-message>\nWhat you looked at: {kept}/q.png\n</system-message>"
     check("the model gets it in a user message after the result", [m["role"] for m in sent[1][-2:]] == ["tool", "user"] and "images" not in sent[1][-2] and sent[1][-1]["content"].startswith(text) and sent[1][-1].get("images") == [picture], sent[1][-2:])
     say("look3", {"together": ["look /tmp/q.png", "echo between"]})
     finish("look3")
@@ -51,7 +52,7 @@ def test_look():
     check("and after all the results of that step", [m["role"] for m in both[-4:]] == ["assistant", "tool", "tool", "user"] and both[-1].get("images") == [picture], both[-4:])
     said = [m["content"] for m in tools[2:]]
     check("look says why it cannot show something", all(w in s and "exit code 1" in s for w, s in zip(("not a file", "not a PNG", "Use: look"), said, strict=True)) and not any(m.get("images") for m in tools[1:]), said)
-    check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == ["/tmp/q.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
+    check("a command in the background shows its picture when it ends", until(lambda: any(m["role"] == "system" and m.get("images") == [f"{kept}/q-2.png"] for m in chat("look")["messages"])), chat("look")["messages"][-3:])
     say("look2", "printf '#!/bin/sh\\necho mine\\n' > /home/agent/tools/look; chmod +x /home/agent/tools/look; look x; rm /home/agent/tools/look", "look x")
     said = outputs("look2")
     check("the agent can have its own look, and go back to the built-in one", said[0].startswith("mine") and "is not a file" in said[1], said)
@@ -60,7 +61,7 @@ def test_look():
 def test_why():
     say("why", ["echo one", None, "Say one"], ["echo two", 5, 7], "echo three")
     data = finish("why")
-    said = [m["tool_calls"][0]["function"]["arguments"].get("why") for m in data["messages"] if m.get("tool_calls")]
+    said = [m["tool_calls"][0]["arguments"].get("why") for m in data["messages"] if m.get("tool_calls")]
     check("the reason for a command is kept in the chat", said == ["Say one", 7, None], said)
     check("and changes nothing about how it runs", outputs("why") == [f"{n}\n\n[exit code 0]" for n in ("one", "two", "three")], outputs("why"))
 

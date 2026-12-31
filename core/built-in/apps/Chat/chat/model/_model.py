@@ -1,5 +1,6 @@
 import json
 import secrets
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,23 +12,32 @@ from chat.plugins import Tools
 from chat.problems import Problems
 from chat.programs import Programs
 
-REFUSED, NOT_CONNECTED = 3, 4       # exit codes of a provider. /core/help/providers.md says what it does
+REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5     # exit codes of a provider. /core/help/providers.md says what it does
+PAUSES = (5, 10, 20)        # seconds before it is asked again, when what went wrong is only temporary
 
 
-class RefusedError(Exception):
-    """The model will not take these messages. The first line says why to the user, and the rest is what the service said."""
+class ProviderError(Exception):
+    """There is no answer. The first line says why to the user, and the rest is what the service said."""
 
 
-class NotConnectedError(Exception):
-    """The user has to connect the provider first, or again. The lines are the same."""
+class NoAnswerError(ProviderError):
+    pass
+
+
+class RefusedError(ProviderError):
+    """The model will not take these messages."""
+
+
+class NotConnectedError(ProviderError):
+    """The user has to connect the provider first, or again."""
+
+
+class TemporaryError(ProviderError):
+    """It can work when it is asked again."""
 
 
 class StoppedError(Exception):
     """The user did not want the rest of the answer."""
-
-
-class NoAnswerError(Exception):
-    """There is no answer, for another reason. The lines are the same."""
 
 
 class Model:
@@ -50,7 +60,7 @@ class Model:
             try:
                 said = json.loads(self._run(self._providers.find(name), "--setup"))
                 return {"id": name, "name": str(said["name"]), "ready": bool(said["ready"])}
-            except (NoAnswerError, NotConnectedError, RefusedError, ValueError, LookupError, TypeError):
+            except (ProviderError, ValueError, LookupError, TypeError):
                 return {"id": name, "name": name.capitalize(), "ready": True}
 
         with ThreadPoolExecutor(16) as pool:
@@ -84,7 +94,7 @@ class Model:
         """The names of the models of a provider, or why it cannot say."""
         try:
             return {"models": self._run(self._providers.find(provider), "--list").split("\n"), "problem": None}
-        except (NoAnswerError, NotConnectedError, RefusedError) as e:
+        except ProviderError as e:
             return {"models": [], "problem": str(e)}
 
     def efforts(self, provider: str, model: str) -> list[str]:
@@ -96,7 +106,7 @@ class Model:
         """What a provider says about a model. Nothing if it cannot."""
         try:
             said = json.loads(self._run(self._providers.find(provider), "--about", model))
-        except (NoAnswerError, NotConnectedError, RefusedError, ValueError):
+        except (ProviderError, ValueError):
             return {}
         return said if isinstance(said, dict) else {}
 
@@ -110,12 +120,22 @@ class Model:
                 return 0
         return self._limits[now] if now else 0
 
-    def ask(self, cid: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]], again: Callable[[], None],
+    def ask(self, cid: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]], again: Callable[[str], None],
             piece: Callable[[str, str], None], stopped: Callable[[], bool]) -> tuple[dict[str, Any], dict[str, Any]]:
-        """The next message in a chat, and what that cost. piece(kind, text) is called with each piece of it as it comes, where kind is thinking or
-        text, and again() when it starts from nothing again. When stopped() is true, it ends with a StoppedError."""
+        """The next message in a chat, and what that cost. piece(kind, text) is called with each piece of it as it comes, where kind is thinking, text,
+        calling, which is the name of a tool, or arguments, for the tool that was named last. again(why) is called when all pieces are void: with what
+        went wrong while it waits, and with nothing when it asks again. When stopped() is true, it ends with a StoppedError."""
         def reply(program: Path) -> tuple[dict[str, Any], dict[str, Any]]:
-            return self._reply(program, model, given, again, piece, stopped)
+            for pause in PAUSES:
+                try:
+                    return self._reply(program, model, given, piece, stopped)
+                except TemporaryError as e:
+                    again(str(e))
+                end = time.monotonic() + pause
+                while time.monotonic() < end and not stopped():
+                    time.sleep(0.05)
+                again("")
+            return self._reply(program, model, given, piece, stopped)
 
         now = self.now(cid)
         if not now:
@@ -133,12 +153,12 @@ class Model:
                 return answer
             except NoAnswerError as e:      # with the built-in one, the agent can still work and repair its own
                 self._problems.set(key, f"it did not work, so {built_in} was used. {e}")
-                again()
+                again("")
                 return reply(built_in)
         self._problems.set(key, None)       # its own was deleted
         return reply(program)
 
-    def _reply(self, program: Path, model: str, given: str, again: Callable[[], None], piece: Callable[[str, str], None],
+    def _reply(self, program: Path, model: str, given: str, piece: Callable[[str, str], None],
                stopped: Callable[[], bool]) -> tuple[dict[str, Any], dict[str, Any]]:
         reply: dict[str, Any] = {}
         known: set[str] = set()
@@ -152,12 +172,11 @@ class Model:
                 return
             if isinstance(said.get("message"), dict):       # the whole answer, at the end. It counts, and not the pieces
                 reply.update(said)
-            elif said.get("again"):
-                again()
-            for kind in ("thinking", "text"):
+            for kind in ("thinking", "text", "calling", "arguments"):
                 if isinstance(said.get(kind), str):
                     piece(kind, said[kind])
 
+        start = time.time()
         try:
             code, wrong = self._programs.follow([program, model], given, read, stopped)
         except OSError as e:
@@ -169,12 +188,17 @@ class Model:
         if not reply:
             raise NoAnswerError(f"The program {program.name} gave an answer that cannot be read.\nIts last line must be an object with a message.")
         message = {**reply["message"], "role": "assistant"}
+        if cut := reply.get("cut"):     # the last command may be half of one
+            message.pop("tool_calls", None)
+            message["content"] = f"{message.get('content') or ''}\n\n[cut off here: {cut}]".strip()
         for call in message.get("tool_calls") or []:        # not every service names its calls, and a result says which one it is of
             if not call.get("id") or call["id"] in known:
                 call["id"] = f"call_{secrets.token_hex(8)}"
             known.add(call["id"])
-        return message, {"model": model, "time": reply.get("time", 0), "seconds": reply.get("seconds", 0),
-                         "tokens_in": reply.get("tokens_in", 0), "tokens_out": reply.get("tokens_out", 0)}
+        said = reply.get("usage")
+        usage: dict[str, Any] = said if isinstance(said, dict) else {}
+        tokens = {f"tokens_{k}": usage[k] if isinstance(usage.get(k), int) else 0 for k in ("in", "cached", "out")}
+        return message, {"model": model, "time": start, "seconds": round(time.time() - start, 1), **tokens, **({"service": usage["service"]} if usage.get("service") else {})}
 
     def _run(self, program: Path, *args: str) -> str:
         """What it prints."""
@@ -199,4 +223,4 @@ def _check(program: Path, code: int, wrong: str) -> None:
     if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
         why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {code}."
     said = f"{why}\n{rest.strip()[-1000:]}".strip()
-    raise {REFUSED: RefusedError, NOT_CONNECTED: NotConnectedError}.get(code, NoAnswerError)(said)
+    raise {REFUSED: RefusedError, NOT_CONNECTED: NotConnectedError, TEMPORARY: TemporaryError}.get(code, NoAnswerError)(said)
