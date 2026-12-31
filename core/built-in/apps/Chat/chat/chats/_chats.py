@@ -7,7 +7,7 @@ import threading
 import time
 from io import BufferedIOBase
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
@@ -21,12 +21,22 @@ class DamagedError(Exception):
     """The file of a chat cannot be used. The first line says so to the user."""
 
 
+class Head(NamedTuple):
+    """What a list of chats shows of one."""
+    title: str              # the name the user gave it, or how it begins
+    time: float             # when something was last added, in milliseconds
+    unseen: bool            # it finished, and the user has not opened it since
+    said: list[str]         # what the user and the agent wrote, each in one line
+    problem: str = ""       # why it cannot be used
+
+
 class Chats:
     """The files are the truth. What was read from one counts only until it changes, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
     programs or novum add. "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
     are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
-    {"provider": "...", "model": "..."} for what answers in it, and "title" if the user gave it a name. "time" is when a message was added, in milliseconds.
+    {"provider": "...", "model": "..."} for what answers in it, "title" if the user gave it a name, and "unseen" if it finished
+    and the user has not opened it since. "time" is when a message was added, in milliseconds.
 
     A side chat is <id>_side_<letters>.jsonl. It goes on from another chat and holds only what is its own. Its first line is not a message. It is
     {"from": "<id of the other chat>", "until": <time>}, and what the other chat holds up to that time comes before the rest. "words" there are what the user
@@ -42,7 +52,7 @@ class Chats:
         self._writing = threading.Lock()
         self._last = 0                          # the time of the last message that was added
         self._recent = Recent(16)
-        self._titles: dict[str, tuple[list[Mark], str]] = {}       # how the files of a chat were when it had that title
+        self._heads: dict[str, tuple[list[Mark], Head]] = {}       # how the files of a chat were when it had that head
         self._used: dict[str, int] = {}
         self._stats: dict[str, dict[str, float]] = {}
         with contextlib.suppress(OSError):
@@ -126,12 +136,12 @@ class Chats:
         self._waiting_file(cid).unlink(missing_ok=True)
 
     def ids(self) -> list[str]:
-        """Every chat, the latest first."""
-        times = {p.stem: p.stat().st_mtime for ext in ("waiting", "jsonl") for p in self._folder.glob(f"*.{ext}")}
-        for cid in self._damaged - {*times}:        # it was deleted
+        """Every chat."""
+        found = {p.stem for ext in ("waiting", "jsonl") for p in self._folder.glob(f"*.{ext}")}
+        for cid in self._damaged - found:        # it was deleted
             self._damaged.discard(cid)
             self._problems.set(f"chats/{cid}", None)
-        return sorted(times, key=times.__getitem__, reverse=True)
+        return sorted(found)
 
     def exists(self, cid: str) -> bool:
         return self.file(cid).exists() or self._waiting_file(cid).exists()
@@ -148,7 +158,7 @@ class Chats:
         """All of it but what its steps cost."""
         for file in self._files(cid):
             file.unlink(missing_ok=True)
-        self._titles.pop(cid, None)
+        self._heads.pop(cid, None)
         shutil.rmtree(self._sent / cid, ignore_errors=True)
 
     def add_file(self, cid: str, name: str, content: BufferedIOBase, size: int) -> str:
@@ -186,24 +196,44 @@ class Chats:
         """What is known about the chat itself."""
         return read_json(self._about_file(cid))
 
-    def note(self, cid: str, **values: str) -> None:
-        """Keep something about the chat itself. An empty text takes it out."""
+    def note(self, cid: str, **values: str | bool) -> None:
+        """Keep something about the chat itself. An empty text or False takes it out."""
         with self._writing:
             now = {k: v for k, v in {**self.about(cid), **values}.items() if v}
             self._about_file(cid).write_text(json.dumps(now) + "\n")
 
-    def title(self, cid: str) -> str:
-        """The name the user gave it, or how it begins."""
-        now, known = [mark(f) for f in self._files(cid)], self._titles.get(cid)
-        if not known or known[0] != now:
-            known = self._titles[cid] = now, self._find_title(cid)
-        return known[1]
+    def seen(self, cid: str) -> None:
+        """The user has it open."""
+        if self.about(cid).get("unseen"):
+            self.note(cid, unseen=False)
 
-    def _find_title(self, cid: str) -> str:
-        if name := self.about(cid).get("title"):
-            return str(name)
-        first = (str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in self._own(cid) + self.waiting(cid) if m["role"] == "user")
-        return next(first, cid)[:60]
+    def head(self, cid: str) -> Head:
+        now, known = [mark(f) for f in self._files(cid)], self._heads.get(cid)
+        if known and known[0] == now:
+            return known[1]
+        try:
+            head = self._find_head(cid, now)
+        except (DamagedError, OSError) as e:
+            return Head(f"{cid} (damaged)", _changed(now), False, [], str(e))
+        self._heads[cid] = now, head
+        return head
+
+    def _find_head(self, cid: str, now: list[Mark]) -> Head:
+        about, messages = self.about(cid), self._own(cid) + self.waiting(cid)
+        first = next((str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in messages if m["role"] == "user"), cid)
+        time = max((m["time"] for m in messages if _timed(m)), default=_changed(now))
+        said = [" ".join(str(m["content"]).split()) for m in messages if m["role"] in ("user", "assistant") and m.get("content")]
+        return Head(str(about.get("title") or first[:60]), time, bool(about.get("unseen")), said)
+
+    def find(self, text: str) -> dict[str, str]:
+        """The chats with all these words in one message or in the name, each with a piece of the latest such message. What is in a side chat counts for its chat."""
+        words, found = text.lower().split(), dict[str, str]()
+        for cid in self.ids() if words else []:
+            head, chat = self.head(cid), self.main(cid)
+            message = next((m for m in reversed(head.said) if all(w in m.lower() for w in words)), "")
+            if message or (cid == chat and all(w in head.title.lower() for w in words)):
+                found[chat] = found.get(chat) or _piece(message, words[0])
+        return found
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:
         self._count(cid, cost)
@@ -221,6 +251,18 @@ class Chats:
     def stats(self, cid: str) -> dict[str, float]:
         """What all steps of a chat took together."""
         return self._stats.get(cid) or dict.fromkeys(("steps", *COSTS), 0)
+
+
+def _changed(files: list[Mark]) -> float:
+    """When one of them was last changed, in milliseconds."""
+    return max((f[0] for f in files if f), default=0) / 1_000_000
+
+
+def _piece(message: str, word: str) -> str:
+    """A message from a little before a word."""
+    at = message.lower().find(word)
+    start = message.find(" ", at - 34) + 1 if at > 40 else 0
+    return ("… " if start else "") + message[start:start + 200]
 
 
 def _timed(message: dict[str, Any]) -> bool:

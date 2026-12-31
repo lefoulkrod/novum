@@ -40,6 +40,11 @@ class Agent:
     def running(self, cid: str) -> bool:
         return cid in self._turns
 
+    def since(self, cid: str) -> int | None:
+        """When a chat began to work, in milliseconds. None if it does not."""
+        turn = self._turns.get(cid)
+        return turn.since if turn else None
+
     def news(self, cid: str, after: int) -> dict[str, Any]:
         """Waits until something is new in a chat that works, and gives what the model is writing. after is the mark that was given the last time."""
         if turn := self._turns.get(cid):
@@ -148,6 +153,8 @@ class Agent:
                     if turn.stop or not unanswered:
                         if unanswered:      # mark the end, so a restart does not carry on with it
                             self._chats.append(cid, {"role": "assistant", "content": STOPPED})
+                        if not turn.stop:       # before it is done, so that a view that shows it can take this back
+                            self._chats.note(cid, unseen=True)
                         del self._turns[cid]
                         turn.changed()
                         return

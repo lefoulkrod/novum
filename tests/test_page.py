@@ -169,6 +169,29 @@ def test_spaces():
     web("/api/layout/reset", {})
 
 
+def test_history_by_touch():
+    """A finger cannot point at a chat, so the buttons of each are behind one that it can see."""
+    say("touched", "true")
+    finish("touched")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_context(viewport={"width": 390, "height": 800}, is_mobile=True, has_touch=True).new_page()
+        page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/history.html")
+        row = page.locator("[data-id=touched]")
+        expect(row.get_by_role("img", name="Finished, and not opened yet")).to_be_visible()
+        expect(row.get_by_role("button", name="Delete", exact=True)).to_be_hidden()
+        row.get_by_role("button", name="Rename or delete").tap()
+        row.get_by_role("button", name="Delete", exact=True).tap()
+        row.get_by_role("button", name="Keep").tap()
+        page.get_by_role("button", name="Find in all chats").tap()
+        page.get_by_role("textbox", name="Find in all chats").fill("no such words anywhere")
+        expect(page.get_by_text("No chat has those words.")).to_be_visible()
+        page.get_by_role("button", name="Show all chats").tap()
+        expect(row.get_by_role("button", name="Rename or delete")).to_be_visible()
+        check("a chat can be deleted with a finger, but not by accident", True)
+        browser.close()
+
+
 def test_blank():
     """Views that would stay blank, because what they give to novum.follow has a mistake."""
     def view(name, script):

@@ -28,8 +28,10 @@ const chats = (() => {
     return files.length ? { files, images } : {};
   }
   const api = {
-    list: use => follow(async () =>                   // calls use([{id, title, running, open, side}, ...]) now, and at each change
+    list: use => follow(async () =>                   // calls use([{id, title, time, running, error, unseen, open, side}, ...]) now, and at each change
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
+    find: words => call("?find=" + encodeURIComponent(words)),        // [{id, text}]: the chats where that was said, and a piece of it. It can be in a side chat of it
+    seen: chat => call(`/${chat}/seen`, {}),          // the user looks at it, so it is not unseen any more
     follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
       let chat = none, draft = null, seen = false, turn = 0;        // While the agent writes a message, there is a draft too: {thinking, text}, so far
       const show = () => use(chat.running && draft?.at === chat.messages.length ? { ...chat, draft } : chat);

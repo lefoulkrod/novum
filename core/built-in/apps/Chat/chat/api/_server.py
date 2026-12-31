@@ -29,7 +29,10 @@ def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems:
 
 
 class _Api(BaseHTTPRequestHandler):
-    """GET  /chats                                   [{"id", "title", "running"}], the latest first
+    """GET  /chats                                   [{"id", "title", "time", "running", "error", "unseen"}], the latest first. time is when it began to work, or else when
+                                                  something was last added, in milliseconds. unseen is one that finished and that the user has not opened since
+    GET  /chats?find=<words>                      [{"id", "text"}]: the chats in which all these words were said together, the latest first, and what was said there.
+                                                  The text is empty if only the name has them
     GET  /chats/<id>                              {"messages", "waiting", "running", "error", "stats", "problems"}
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
                                                   what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text"}, or null
@@ -43,6 +46,7 @@ class _Api(BaseHTTPRequestHandler):
     POST /chats/<id>/stop {}
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
+    POST /chats/<id>/seen {}                      the user has it open
     POST /chats/<id>/delete {}                    also deletes its side chats
     GET  /chats/<id>/model                        {"provider", "model", "effort", "providers"}: what answers in this chat, or null, how much it thinks, or empty for as much
                                                   as it does by itself, and all the providers there are
@@ -65,7 +69,10 @@ class _Api(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         path, chats, agent = self.path.partition("?")[0], self.server.chats, self.server.agent
         if path == "/chats":
-            self.send([{"id": c, "title": self._title(c), "running": agent.running(c)} for c in chats.ids()])
+            words = parse_qs(self.path.partition("?")[2]).get("find")
+            rows = sorted(map(self._row, chats.ids()), key=lambda row: row["time"], reverse=True)
+            found = chats.find(words[0]) if words else {}
+            self.send([{"id": r["id"], "text": found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
         elif chat := re.fullmatch(r"/chats/([\w-]+)", path):
             self._send_chat(chat[1])
         elif draft := re.fullmatch(r"/chats/([\w-]+)/draft", path):
@@ -87,11 +94,9 @@ class _Api(BaseHTTPRequestHandler):
         else:
             self.send({"error": "not found"}, code=404)
 
-    def _title(self, cid: str) -> str:
-        try:
-            return self.server.chats.title(cid)
-        except (DamagedError, OSError):
-            return f"{cid} (damaged)"
+    def _row(self, cid: str) -> dict[str, Any]:
+        head, since = self.server.chats.head(cid), self.server.agent.since(cid)
+        return {"id": cid, "title": head.title, "time": since or head.time, "running": since is not None, "error": head.problem or self.server.agent.error(cid), "unseen": head.unseen}
 
     def _side(self, cid: str) -> list[dict[str, Any]]:
         chats = self.server.chats
@@ -147,11 +152,11 @@ class _Api(BaseHTTPRequestHandler):
     def _asked(self, body: Any) -> Callable[[], None]:
         """What to do. An error says that it makes no sense."""
         chats, agent, model = self.server.chats, self.server.agent, self.server.model
-        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|model|delete))?|/(model)", self.path)
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|model|seen|delete))?|/(model)", self.path)
         if not path:
             raise LookupError(self.path)
         cid, what = path[1] or "", path[2] or path[3]
-        if cid and what in ("again", "title", "model") and not chats.exists(cid):
+        if cid and what in ("again", "title", "model", "seen") and not chats.exists(cid):
             raise LookupError(cid)
         match what:
             case "model":
@@ -163,6 +168,8 @@ class _Api(BaseHTTPRequestHandler):
                 return lambda: agent.stop(cid)
             case "again":
                 return lambda: agent.again(cid)
+            case "seen":
+                return lambda: chats.seen(cid)
             case "delete":
                 return lambda: agent.delete(cid)
             case "title":
