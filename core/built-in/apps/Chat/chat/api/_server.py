@@ -30,11 +30,12 @@ def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Seq
 
 
 class _Api(BaseHTTPRequestHandler):
-    """GET  /chats                                   [{"id", "title", "time", "running", "error", "unseen"}], the latest first. time is when it began to work, or else when
-                                                  something was last added, in milliseconds. unseen is one that finished and that the user has not opened since
+    """GET  /chats                                   [{"id", "title", "time", "running", "background", "error", "unseen"}], the latest first. time is when it began to work, or else when
+                                                  something was last added, in milliseconds. background says if it runs commands there. unseen is one that finished and that the user has not opened since
     GET  /chats?find=<words>                      [{"id", "text"}]: the chats in which all these words were said together, the latest first, and what was said there.
                                                   The text is empty if only the name has them
-    GET  /chats/<id>                              {"messages", "waiting", "running", "error", "connect", "stats", "problems"}. connect says if the user has to connect the provider
+    GET  /chats/<id>                              {"messages", "waiting", "running", "background", "error", "connect", "stats", "problems"}. background has the pids of
+                                                  the commands that it runs there, and it goes on when one ends. connect says if the user has to connect the provider
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
                                                   what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text", "calls", "again"}, or
                                                  null. calls are the commands so far: [{"name", "arguments"}], where arguments is JSON that may stop anywhere.
@@ -47,7 +48,7 @@ class _Api(BaseHTTPRequestHandler):
                                                   about {"words", "time"}, which can both be left out. With "side", it tells this chat what came out of that side chat of it.
                                                   With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
     POST /chats/<id>/files/<name>                 a file that the user sends, as it is and not in JSON. Gives its {"path"}, for the message that comes after it
-    POST /chats/<id>/stop {}
+    POST /chats/<id>/stop {}                      also ends its commands in the background
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
     POST /chats/<id>/seen {}                      the user has it open
@@ -103,7 +104,7 @@ class _Api(BaseHTTPRequestHandler):
 
     def _row(self, cid: str) -> dict[str, Any]:
         head, since = self.server.chats.head(cid), self.server.agent.since(cid)
-        return {"id": cid, "title": head.title, "time": since or head.time, "running": since is not None, "error": head.problem or self.server.agent.error(cid), "unseen": head.unseen}
+        return {"id": cid, "title": head.title, "time": since or head.time, "running": since is not None, "background": bool(self.server.agent.behind(cid)), "error": head.problem or self.server.agent.error(cid), "unseen": head.unseen}
 
     def _side(self, cid: str) -> list[dict[str, Any]]:
         chats = self.server.chats
@@ -122,7 +123,7 @@ class _Api(BaseHTTPRequestHandler):
         except (DamagedError, OSError) as e:
             messages, waiting, error = [], [], str(e)
         messages = [{k: v for k, v in m.items() if k != "kept"} for m in messages]      # not what a provider keeps for itself
-        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "error": error, "connect": agent.to_connect(cid), "stats": chats.stats(cid), "problems": self.server.problems.now()})
+        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "background": agent.behind(cid), "error": error, "connect": agent.to_connect(cid), "stats": chats.stats(cid), "problems": self.server.problems.now()})
 
     def _send_picture(self, cid: str, kind: str, message: int, number: int) -> None:
         try:    # only pictures that a chat mentions

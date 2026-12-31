@@ -41,6 +41,10 @@ class Agent:
     def running(self, cid: str) -> bool:
         return cid in self._turns
 
+    def behind(self, cid: str) -> list[int]:
+        """The pids of its commands that run in the background. The agent goes on when one ends."""
+        return self._shell.behind(cid)
+
     def since(self, cid: str) -> int | None:
         """When a chat began to work, in milliseconds. None if it does not."""
         turn = self._turns.get(cid)
@@ -87,6 +91,7 @@ class Agent:
         turn = self._turns.get(cid)
         if turn:
             turn.stop = True        # the shell sees it, and ends the command
+        self._shell.stop(cid)
 
     def delete(self, cid: str) -> None:
         """Delete a chat and its side chats, also while they work."""
@@ -115,8 +120,8 @@ class Agent:
                 self._start(cid)
         self._shell.report_lost(self._notify)
 
-    def _notify(self, cid: str, text: str, pictures: list[str]) -> None:
-        """A message from the core. It wakes the agent, unless the user stopped the chat."""
+    def _notify(self, cid: str, text: str, pictures: list[str], wake: bool) -> None:
+        """A message from the core. With wake, the agent goes on, unless the user stopped the chat."""
         with self._lock:
             try:
                 history = self._chats.read(cid)
@@ -125,7 +130,7 @@ class Agent:
             if not history:     # the chat was deleted
                 return
             message: dict[str, Any] = {"role": "system", "content": text, **({"images": self._chats.keep_pictures(cid, pictures)} if pictures else {})}
-            if cid not in self._turns and str(history[-1].get("content")).endswith(STOPPED):
+            if cid not in self._turns and (not wake or str(history[-1].get("content")).endswith(STOPPED)):
                 self._chats.append(cid, message)
                 self._chats.append(cid, {"role": "assistant", "content": STOPPED})
                 return

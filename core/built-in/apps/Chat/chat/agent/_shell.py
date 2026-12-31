@@ -18,7 +18,20 @@ from ._turn import Turn
 WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
 TRY = 30            # seconds that the shell gets to answer, besides wait
 
-type Notify = Callable[[str, str, list[str]], None]        # is given the chat, a text and the pictures to show with it
+type Notify = Callable[[str, str, list[str], bool], None]        # is given the chat, a text, the pictures to show with it, and if the agent goes on with it
+
+
+class _Behind:
+    """A command that runs in the background."""
+
+    def __init__(self, proc: subprocess.Popen[bytes], pid: int) -> None:
+        """proc is the shell that waits for it, and pid is what the agent knows it by."""
+        self.proc, self.pid = proc, pid
+        self.stopped = False        # the user pressed stop
+
+    def stop(self) -> None:
+        self.stopped = True
+        self.proc.send_signal(signal.SIGTERM)
 
 
 class Shell:
@@ -27,6 +40,7 @@ class Shell:
     def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs, problems: Problems) -> None:
         """home is where commands run. background is a folder for a note of each command that runs there."""
         self._tools, self._home, self._background, self._programs, self._problems = tools, home, background, programs, problems
+        self._behind: dict[str, list[_Behind]] = {}        # by chat
         self._wrong = ""
         self._broken = 0        # when its own was last changed, if that one does not work
 
@@ -35,7 +49,8 @@ class Shell:
             "name": "shell",
             "description": f"Run a bash command. You are an ordinary user, and can use sudo. Each call is a new shell in {self._home}. If a command takes longer "
                            "than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
-                           "ends, even after you have answered the user, so do not keep checking on it. Several calls in one step run side by side, "
+                           "ends, even after you have answered the user, so do not keep checking on it. Until then the user sees that you "
+                           "are still working, so end one that you do not need any more. Several calls in one step run side by side, "
                            "at the same time. When one needs another to be done first, put both in one command, or make the second call in your next "
                            "step. To see a picture, run `look FILE`.",
             "parameters": {"type": "object", "required": ["command"], "properties": {
@@ -84,13 +99,40 @@ class Shell:
             job = self._background / f"{Path(said['output']).stem}.job"
             job.parent.mkdir(parents=True, exist_ok=True)
             job.write_text(json.dumps({"chat": cid, "pid": said["pid"], "command": command, "output": said["output"]}))
-            threading.Thread(target=_report, args=(cid, proc, said, job, command, notify), daemon=True).start()
+            behind = _Behind(proc, said["pid"])
+            self._behind.setdefault(cid, []).append(behind)
+            threading.Thread(target=self._report, args=(cid, behind, said, job, command, notify), daemon=True).start()
+            if turn.stop:       # the user pressed it just before this was in the list
+                behind.stop()
         else:
             proc.wait()
         result: dict[str, Any] = {"role": "tool", "tool_name": "shell", "content": f"{said['content']}\n[{status}]".strip()}
         if said["images"]:
             result["images"] = said["images"]
         return result
+
+    def behind(self, cid: str) -> list[int]:
+        """The pids of the commands of a chat that run in the background."""
+        return [b.pid for b in self._behind.get(cid, [])]
+
+    def stop(self, cid: str) -> None:
+        """End what a chat runs in the background."""
+        for behind in [*self._behind.get(cid, [])]:
+            behind.stop()
+
+    def _report(self, cid: str, behind: _Behind, said: dict[str, Any], job: Path, command: str, notify: Notify) -> None:
+        last = _Line(behind.proc, status=str, end=str, images=list)
+        while not last.ready(60):
+            pass
+        behind.proc.wait()
+        end = last.value or {"status": "nobody knows how", "end": "", "images": []}
+        job.unlink(missing_ok=True)
+        status = "the user stopped it" if behind.stopped else end["status"]
+        try:
+            notify(cid, f"The command with pid {said['pid']} ended: {status}. It was: {command[:200]}\n"
+                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", end["images"], not behind.stopped)
+        finally:
+            self._behind[cid].remove(behind)        # after that, so that the chat works all the time until the agent goes on
 
     def _pick(self) -> Path:
         tool = self._tools.find("shell")
@@ -112,7 +154,7 @@ class Shell:
         for file in self._background.glob("*.job"):
             for job in read_lines(file):
                 notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
-                                         f"Its output is in {job.get('output')}.", [])
+                                         f"Its output is in {job.get('output')}.", [], True)
             file.unlink()
 
 
@@ -150,14 +192,3 @@ def _listens(proc: subprocess.Popen[bytes]) -> bool:
 
 def _first(proc: subprocess.Popen[bytes]) -> _Line:
     return _Line(proc, running=bool, pid=int, output=str, content=str, status=str, images=list)
-
-
-def _report(cid: str, proc: subprocess.Popen[bytes], said: dict[str, Any], job: Path, command: str, notify: Notify) -> None:
-    last = _Line(proc, status=str, end=str, images=list)
-    while not last.ready(60):
-        pass
-    proc.wait()
-    end = last.value or {"status": "nobody knows how", "end": "", "images": []}
-    job.unlink(missing_ok=True)
-    notify(cid, f"The command with pid {said['pid']} ended: {end['status']}. It was: {command[:200]}\n"
-                f"Its output is in {said['output']}. The end of it:\n{end['end']}", end["images"])

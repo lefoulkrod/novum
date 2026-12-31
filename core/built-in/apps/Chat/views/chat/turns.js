@@ -12,15 +12,22 @@ export function soFar(text) {
 // What the last line of a result says, if the user should know it
 const how = line => /^\[(exit code (?!0\b)|the shell )/.test(line) ? "failed" : /^\[still running/.test(line) ? "in the background" : /^\[(not run|the user pressed stop)/.test(line) ? "not run" : "";
 
-// The steps of a turn in parts: up to what the user added, and from there. Each is {added, steps, took}
+// The steps of a turn in parts. One ends where the user added something, or with an answer after which a command in the background woke the agent. Each is
+// {added, steps, answer, took}. The answer of the last one is that of the turn.
 export function partsOf(t) {
-  const all = [{ steps: [], from: t.times[0], to: t.times[0] }];
+  const part = (from, more) => ({ steps: [], answer: [], from, to: from, ...more }), all = [part(t.times[0])];
   for (const s of t.steps) {
-    if (s.kind === "added") all.push({ added: s, steps: [], from: s.time, to: s.time });
+    if (s.kind === "added") all.push(part(s.time, { added: s }));
+    else if (s.kind === "woken") { const p = all.at(-1); p.answer = endOf(p.steps); all.push(part(s.time)); }
     else { const p = all.at(-1); p.steps.push(s); p.to = s.time ?? p.to; }
   }
   if (!t.running) all.at(-1).to = t.times.at(-1);
   return all.map(p => ({ ...p, took: p.to - p.from || 0 }));
+}
+function endOf(steps) {        // takes what it said last off the steps
+  let n = steps.length;
+  while (n && steps[n - 1].kind === "said") n--;
+  return steps.splice(n);
 }
 export function lasted(ms, short) {
   const s = Math.max(1, Math.round(ms / 1000)), [n, unit, brief] = s < 60 ? [s, "second", "s"] : s < 3600 ? [Math.round(s / 60), "minute", "min"] : [Math.round(s / 3600), "hour", "h"];
@@ -28,14 +35,14 @@ export function lasted(ms, short) {
 }
 
 // A turn is one thing the user asked, and all that the agent did and said about it, up to its answer. What the user adds while it works is one of its steps, of the
-// kind added. A message from novum that wakes the agent starts a turn too, without a head.
+// kind added. When a command in the background ends after the answer, the agent goes on in the same turn.
 export function turnsOf(chat, from) {
-  const all = []; let t, calls = [];
+  const all = [], behind = new Map(); let t, calls = [];      // behind: the commands in the background, by their pid
   const { draft } = chat;        // what the agent is writing now is shown like a message
   [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking, tool_calls: draft.calls.map(c => ({ name: c.name, arguments: soFar(c.arguments) })) }] : [])].forEach((m, i) => {
     if (i < from) return;
     const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
-    if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
+    if (!t || t.over && m.role === "user") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
     if (m.time) t.times.push(m.time);
     if (m.role === "user") {
       const text = String(m.content ?? ""), said = { text, pictures, files: chats.files(m), told: m.from_side ? [m.from_side] : [] };
@@ -48,10 +55,19 @@ export function turnsOf(chat, from) {
       let s = calls.shift();
       if (!s) t.steps.push(s = { kind: "output", title: "", parts: [], pictures: [], key: i });
       s.parts.push(["Result", m.content]); s.pictures.push(...pictures); s.done = true; s.time = m.time;
-      s.how = how(String(m.content ?? "").trim().split("\n").at(-1)); s.took = m.time - s.began || 0;
+      const end = String(m.content ?? "").trim().split("\n").at(-1), pid = end.match(/^\[still running, pid (\d+)/)?.[1];
+      s.how = how(end); s.took = m.time - s.began || 0;
+      if (pid) behind.set(pid, s);
       return;
     }
-    if (m.role === "system") { t.steps.push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s", time: m.time }); return; }
+    if (m.role === "system") {
+      const [, pid, end] = String(m.content).match(/^The command with pid (\d+) ended: (.*?)\. It was: /) ?? [], s = behind.get(pid);
+      if (t.over && !t.stopped) t.steps.push({ kind: "woken", key: i + "w", time: m.time });
+      t.over = false;
+      if (s) { behind.delete(pid); t.steps.push({ ...s, parts: [["Result", m.content]], pictures, how: end === "exit code 0" ? "" : end === "the user stopped it" ? "stopped" : "failed", took: m.time - s.began || 0, key: i + "e", time: m.time }); return; }
+      t.steps.push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s", time: m.time });
+      return;
+    }
     const whole = String(m.content ?? ""), cut = whole.endsWith(STOPPED), text = cut ? whole.slice(0, -STOPPED.length).trimEnd() : whole;       // the user can stop it in the middle of an answer
     if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", time: m.time, running: i === chat.messages.length && !text && !draft.calls.length });
     if (cut) t.stopped = true;
@@ -65,21 +81,23 @@ export function turnsOf(chat, from) {
     t.over = !calls.length;
   });
   if (chat.running && t) { t.running = true; for (const s of calls) s.running = !s.done; }
+  for (const pid of chat.background) { const s = behind.get(String(pid)); if (s) s.running = true; }
+  if (t) t.waits = !t.running && chat.background.length > 0;      // it has answered, and goes on when a command in the background ends
   if (draft?.again && t) t.steps.push({ kind: "again", title: first(draft.again), parts: [["", draft.again]], pictures: [], key: "again", running: true });
   for (const x of all) {        // the answer is what it said last. What it said on the way is one of the steps.
-    let n = x.steps.length;
-    while (n && x.steps[n - 1].kind === "said") n--;
-    x.answer = x.steps.splice(n);
+    x.answer = endOf(x.steps);
     const last = x.steps.findLastIndex(s => s.kind === "said");
     x.failed = !x.over && !x.running && !x.stopped;
-    if (!x.answer.length && !x.running && last > x.steps.findLastIndex(s => s.kind === "added")) x.answer = x.steps.splice(last, 1);
+    if (!x.answer.length && !x.running && last > x.steps.findLastIndex(s => s.kind === "added" || s.kind === "woken")) x.answer = x.steps.splice(last, 1);
+    x.before = partsOf(x).flatMap(p => p.answer);       // the answers before it in the same turn
     x.writing = !!draft && x.running && x.answer.length > 0;
   }
   return all;
 }
 
 export const titleOf = t => first(t.name ?? t.steps[0]?.title);
-export const said = t => t.answer.map(s => s.text).join("\n\n").replace(/^ {0,3}(```+|~~~+) *answers[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gim, "").trimEnd();       // without the buttons under it
+const words = all => all.map(s => s.text).join("\n\n").replace(/^ {0,3}(```+|~~~+) *answers[\s\S]*?(^ {0,3}\1.*$|$(?![\s\S]))/gim, "").trimEnd();       // without the buttons under it
+export const said = t => words([...t.before, ...t.answer]);
 export function textOf(s) {         // what the agent said, with the pictures that are in it
   const text = markdown(s.text);
   for (const box of text.querySelectorAll(".shown")) {
@@ -92,7 +110,7 @@ export function textOf(s) {         // what the agent said, with the pictures th
   return text;
 }
 export const picture = p => Object.assign(el("img"), { src: p.src, alt: "Picture shown to the agent: " + p.path, title: p.path });
-export const copyAnswer = t => copy("Copy the answer", () => said(t), true);
+export const copyAnswer = t => copy("Copy the answer", () => words(t.answer), true);
 export function asked(t, openSide) {         // what a turn is about, for the top
   const text = el("div", "text", t.head === undefined ? first(t.steps[0]?.title) : t.head.trim() || titleOf(t));
   text.classList.toggle("long", text.textContent.length > 130);
@@ -113,7 +131,7 @@ function told(side, openSide) {       // what the agent was told of a side quest
   return d;
 }
 export const sent = t => [...t.pictures.map(p => { const img = picture(p); img.onclick = () => img.classList.toggle("all"); return img; }), ...t.files.map(f => fileBox(fileName(f)))];
-export const answerOf = t => t.answer.flatMap(s => [textOf(s), ...s.pictures.map(picture)]);
+export const answerOf = t => [...t.before, ...t.answer].flatMap(s => [textOf(s), ...s.pictures.map(picture)]);
 
 export const asks = m => first(m.content) || (m.files ?? []).map(fileName).join(", ") || (m.from_side ? fromSide(m.from_side.asked) : "");       // a message of the user in one line. It can have only files, or only what came out of a side question
 export const fromSide = asked => `From the side: ${first(asked)}`;

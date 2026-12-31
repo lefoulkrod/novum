@@ -75,10 +75,13 @@ def test_long():
 def test_background():
     say("bg", ["echo begun; until [ -e /tmp/bg ]; do sleep 0.1; done; echo ended; false | true", 1], "echo meanwhile")
     first = outputs("bg")
+    behind = chat("bg")["background"]
+    check("the chat has it until it ends", len(behind) == 1 and f"pid {behind[0]}," in first[0] and [c["background"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "bg"] == [True], behind)
     inside("touch /tmp/bg")
     check("a long command goes on in the background", "begun" in first[0] and "still running, pid" in first[0] and "meanwhile" in first[1], first)
     check("the agent is woken when it ends", until(lambda: [m["role"] for m in chat("bg")["messages"]][-2:] == ["system", "assistant"]), chat("bg")["messages"])
     note = finish("bg")["messages"][-2]["content"]
+    check("then the chat has it no more", until(lambda: chat("bg")["background"] == []), chat("bg")["background"])
     check("and told how it ended", "exit code 0, but parts of the pipe ended with 1 | 0" in note and "ended" in note and "begun" in note, note)
 
 
@@ -93,16 +96,18 @@ def test_default_wait():
 
 
 def test_halt():
-    say("halt", ["until [ -e /tmp/go ]; do sleep 0.1; done", 0], ["sleep 60", 600])
+    say("halt", ["sleep 61", 0], ["sleep 60", 600])
     until(lambda: inside("pgrep -xf 'sleep 60'").strip())
     web("/apps/Chat/api/chats/halt/stop", {})
-    until(lambda: not chat("halt")["running"])
-    inside("touch /tmp/go")
-    until(lambda: any("ended" in m["content"] for m in chat("halt")["messages"] if m["role"] == "system"))
+    check("stop ends what runs, also in the background", until(lambda: not chat("halt")["running"] and not chat("halt")["background"]) and not inside("pgrep -xf 'sleep 6[01]'").strip())
     m = finish("halt")["messages"]
-    check("a stopped chat is told but not woken", m[-2]["role"] == "system" and m[-1]["content"] == "[stopped by the user]", m)
+    check("a stopped chat is told but not woken", "the user stopped it" in str([x["content"] for x in m if x["role"] == "system"]) and m[-1]["content"] == "[stopped by the user]", m)
+    say("haltlater", ["sleep 62", 0])
+    finish("haltlater")
+    web("/apps/Chat/api/chats/haltlater/stop", {})
+    check("also when the agent has answered", until(lambda: not chat("haltlater")["background"]) and [x["role"] for x in finish("haltlater")["messages"]][-3:] == ["assistant", "system", "assistant"], chat("haltlater")["messages"])
     say("haltroot", ["echo begun; sudo sleep 64", 600])
     until(lambda: inside("pgrep -xf 'sleep 64'").strip())
     web("/apps/Chat/api/chats/haltroot/stop", {})
     check("stop also ends what runs with sudo", until(lambda: not chat("haltroot")["running"], 5) and not inside("pgrep -xf 'sleep 64'").strip())
-    check("no leftovers from finished commands", not [f for f in inside("cat /home/agent/apps/Chat/data/background/*").splitlines() if "/tmp/go" in f])
+    check("no leftovers from finished commands", not [f for f in inside("cat /home/agent/apps/Chat/data/background/*").splitlines() if "sleep 6" in f])
