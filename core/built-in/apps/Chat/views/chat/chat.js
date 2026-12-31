@@ -3,7 +3,7 @@ import { NONE, pane } from "./pane.js";
 import { $, el, icon, press, tight } from "./parts.js";
 import { picker } from "./picker.js";
 import { thinking } from "./thinking.js";
-import { answerOf, asked, copyAnswer, said, sent, sideText, titleOf } from "./turns.js";
+import { added, answerOf, asked, copyAnswer, said, sent, sideText, titleOf } from "./turns.js";
 
 const IDEAS = ["Make me a shopping list", "Show me this week's weather", "Make it look warm and cozy"];
 
@@ -33,7 +33,7 @@ function drawBeside(all) {
   const close = press("quiet", icon("x"), "", closeBeside), after = el("div", "after");
   close.title = close.ariaLabel = "Close what is beside the chat";
   after.append(copyAnswer(t));
-  put("asked", ...asked(t, showSide)); put("bar", close); put("sent", ...sent(t)); put("answer", ...answerOf(t), after);
+  put("asked", ...asked(t, showSide)); put("bar", close); put("sent", ...sent(t)); put("answer", ...t.steps.filter(s => s.kind === "added").map(s => added(s, showSide)), ...answerOf(t), after);
 }
 
 // The side questions of the open chat. Each is a chat of its own that goes on from this one, so the agent knows what "this" is.
