@@ -1,5 +1,6 @@
 """Tests the providers that work like OpenAI, as programs: what they print, and what they send to a service that is strict."""
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -8,7 +9,7 @@ from harness import check, connecting, inside, secrets
 FOLDER, NEW = "/core/built-in/providers", ("openai", "xai")
 MODELS = {"deepseek": ["deepseek-flash"], "google": ["gemini-9-flash", "gemini-8-flash"], "groq": ["llama-9-instruct"], "mistral": ["m-latest"], "openai": ["gpt-9", "gpt-8"],
           "openrouter": ["a/one", "b/two", "c/draws"], "other": ["local"], "xai": ["grok-9", "grok-8"]}
-SHELL = {"type": "function", "function": {"name": "shell", "description": "Runs a command", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}}
+SHELL = {"name": "shell", "description": "Runs a command", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}
 
 
 def run(name, *args, given="", key="key"):
@@ -20,9 +21,13 @@ def run(name, *args, given="", key="key"):
     return lines.strip().splitlines(), code, errors
 
 
-def ask(name, messages, model="fake", key="key"):
+def printed_by(name, messages, model="fake", key="key"):
     lines, code, errors = run(name, model, given=json.dumps({"messages": [{"role": "system", "content": f"chat of {name}"}, *messages], "tools": [SHELL]}), key=key)
-    printed = [json.loads(line) for line in lines]
+    return [json.loads(line) for line in lines], code, errors
+
+
+def ask(name, messages, model="fake", key="key"):
+    printed, code, errors = printed_by(name, messages, model, key)
     return printed[:-1] if code == "0" else printed, printed[-1]["message"] if code == "0" else {}, errors
 
 
@@ -37,12 +42,13 @@ def provider(name):
     check(f"{name} says what a model takes", (about["limit"] or name == "other") and (about["sees"] or name in ("groq", "other")), about)
 
     inside("printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/see.png")
-    chat: list[dict[str, Any]] = [says("before"), {"role": "assistant", "content": "I look", "thinking": "of another model", "tool_calls": [{"id": "toolu_1", "function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]},
+    chat: list[dict[str, Any]] = [says("before"), {"role": "assistant", "content": "I look", "thinking": "of another model", "tool_calls": [{"id": "toolu_1", "name": "a.b", "arguments": "text"}, {}]},
             {"role": "tool", "tool_call_id": "toolu_1", "content": "first"}, says(json.dumps(["echo one", "echo two"]))]
     pieces, message, errors = ask(name, chat)
-    check(f"{name} goes on with a chat of another model", [c["function"] for c in message.get("tool_calls", [])] == [{"name": "shell", "arguments": {"command": "echo one"}}], errors or message)
+    check(f"{name} goes on with a chat of another model", [{k: c[k] for k in ("name", "arguments")} for c in message.get("tool_calls", [])] == [{"name": "shell", "arguments": {"command": "echo one"}}], errors or message)
     chat += [message, {"role": "tool", "tool_call_id": message["tool_calls"][0]["id"], "content": "one", "images": ["/tmp/see.png"]}, {"role": "system", "content": "a note"}]
-    _, message, errors = ask(name, chat)
+    pieces, message, errors = ask(name, chat)
+    check(f"{name} shows a command while the model writes it", [p["calling"] for p in pieces if "calling" in p] == ["shell"] and json.loads("".join(p.get("arguments", "") for p in pieces)) == {"command": "echo two"}, pieces)
     chat += [message, {"role": "tool", "tool_call_id": message["tool_calls"][0]["id"], "content": "two"}, {"role": "system", "content": "a note"}]
     pieces, message, errors = ask(name, chat)
     check(f"{name} answers", message.get("content") == f"{name} is done" and (message.get("thinking") or name == "google"), errors or message)
@@ -57,12 +63,14 @@ def provider(name):
     chat[4]["content"] = "edited"
     check(f"a chat with {name} that somebody edited still works", ask(name, [*chat, message, says("next")])[1].get("content") == f"{name} is done" and "edited" in json.dumps(sent_to(name)[-1]))
 
-    pieces, message, errors = ask(name, [says("BREAK")])
-    check(f"{name} is asked again when the answer breaks", {"again": True} in pieces and message.get("content") == f"{name} is done", errors or [pieces, message])
-    _, message, errors = ask(name, [says("CUT")])
-    check(f"{name} says that an answer was cut off, and runs no half command", "[cut off here: " in message.get("content", "") and not message.get("tool_calls"), errors or message)
-    _, message, errors = ask(name, [says("REFUSE")])
-    check(f"{name} says it when the model refuses", "refuses" in errors or "content_filter" in message.get("content", ""), errors or message)
+    printed, code, errors = printed_by(name, [says("BREAK")])
+    check(f"{name} ends when the answer breaks, and says that it can work in a moment", code == "5" and errors and not any("message" in p for p in printed), (printed, code, errors))
+    printed, code, errors = printed_by(name, [says("CUT")])
+    check(f"{name} says that an answer was cut off, and leaves out half a command", code == "0" and printed[-1]["cut"] in ("length", "max_output_tokens") and not printed[-1]["message"].get("tool_calls"), errors or printed)
+    usage = printed[-1]["usage"]
+    check(f"{name} says what the answer took, also in the words of the service", {k: v for k, v in usage.items() if k != "service"} == {"in": 100, "cached": 80, "out": 10} and 100 in usage["service"].values(), usage)
+    printed, code, errors = printed_by(name, [says("REFUSE")])
+    check(f"{name} says it when the model refuses", (code == "3" and "refuses" in errors) or printed[-1].get("cut") == "content_filter", errors or printed)
     _, message, errors = ask(name, [says("look"), {"role": "assistant", "content": "yes"}, {**says("here"), "images": ["/tmp/see.png"]}], "plain")
     check(f"{name} has a model that takes less, and that works too", message.get("content") == f"{name} is done" and "plain cannot see pictures: /tmp/see.png" in json.dumps(sent_to(name)[-1]), errors)
     wrong = [r["wrong"] for r in sent_to(name) if r["wrong"]]
@@ -70,13 +78,34 @@ def provider(name):
 
     _, _, errors = ask(name, [says("hello")], key="bad")
     check(f"{name} says it when the key is wrong", "does not accept the key" in errors.splitlines()[0] if name != "other" else not errors, errors)
-    _, _, errors = ask(name, [says("hello")], key="poor")
-    check(f"{name} says it when the money is gone, at once", "no credit left" in errors.splitlines()[0], errors)
+    _, code, errors = printed_by(name, [says("hello")], key="poor")
+    check(f"{name} says it when the money is gone, which does not go away", code == "1" and "no credit left" in errors.splitlines()[0], (code, errors))
 
 
 def test_providers():
     with ThreadPoolExecutor(len(MODELS)) as pool:
         list(pool.map(provider, MODELS))
+
+
+def test_remembered():
+    """What a service read once, it finds unchanged at the next step, also when a note that was at the end is gone."""
+    def call(n):
+        return [{"role": "assistant", "content": "", "tool_calls": [{"id": f"call{n:05}", "name": "shell", "arguments": {"command": f"echo {n}"}}]}, {"role": "tool", "tool_call_id": f"call{n:05}", "content": f"{n}"}]
+    def plain(said):
+        """Without the marks that say what to remember."""
+        return json.loads(re.sub(r', "cache_control": {"type": "ephemeral"}', "", json.dumps(said)))
+    start, note = [says("remember"), *call(1)], {"role": "system", "content": "a note that is gone the next time"}
+    for name, model, key in (("openai", "fake", "prompt_cache_key"), ("xai", "fake", "prompt_cache_key"), ("mistral", "fake", "prompt_cache_key"), ("openrouter", "anthropic/fake", "session_id")):
+        for messages in ([*start, note], [*start, *call(2)]):
+            _, message, errors = ask(name, messages, model)
+            check(f"{name} answers when there is something to remember", message, errors)
+        first, second = (r["body"] for r in sent_to(name)[-2:])
+        check(f"{name} is told which chat it is", first[key] == second[key] and 16 < len(first[key]) < 65, (first, second))
+        before, after = (r.get("input") or r["messages"] for r in (first, second))
+        if name in ("openai", "openrouter"):
+            check(f"{name} finds all but the note as it was", len(before) > 3 and "a note" in json.dumps(before[-1]) and plain(before[:-1]) == plain(after[:len(before) - 1]), (before, after))
+        if name == "openrouter":
+            check("Claude at openrouter is told to remember all but the note", ["cache_control" in json.dumps(m) for m in before] == [True, False, False, True, False], before)
 
 
 def test_efforts():

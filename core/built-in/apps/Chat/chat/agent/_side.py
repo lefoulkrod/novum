@@ -5,7 +5,7 @@ from chat.chats import Chats
 
 LONGEST = 12_000        # letters of what was said in a side chat, that the other chat is told. The last answer is always whole
 COMMANDS = 30
-SIDE = """This is a side chat. It goes on from {file}, with all that was said there until now.{about}
+SIDE = """This is a side chat, and its file is {own}. It goes on from {file}, with all that was said there until now.{about}
 
 The user asks one thing here, in the next message. Answer only that, and keep it short. The other chat goes on with its own work, so do not carry on with it here. \
 The user can send it what comes out of this."""
@@ -13,7 +13,7 @@ The user can send it what comes out of this."""
 
 def side_note(chats: Chats, cid: str) -> str:
     """What the agent is told where a side chat begins."""
-    return SIDE.format(file=chats.file(chats.start(cid)["from"]), about=_about(chats, cid))
+    return SIDE.format(own=chats.file(cid), file=chats.file(chats.start(cid)["from"]), about=_about(chats, cid))
 
 
 def from_side(chats: Chats, cid: str, side: str, text: str) -> dict[str, Any]:

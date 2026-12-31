@@ -8,7 +8,6 @@ import http.client
 import json
 import re
 import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -29,7 +28,7 @@ WHY = {401: "Anthropic does not accept your key. Replace it in Model providers."
        413: "This chat has become too large for Anthropic. Start a new one.",
        429: "You reached a limit of your Anthropic account. Wait a few minutes, or raise the limit there."}
 CACHE = {"cache_control": {"type": "ephemeral"}}
-REFUSED, NOT_CONNECTED = 3, 4         # exit codes
+REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
 
 
 def read():
@@ -86,30 +85,17 @@ def about(model):
 def ask(model, messages, tools, effort):
     system = messages[0]["content"] if messages and messages[0]["role"] == "system" else ""
     body = {"model": model, "max_tokens": LONGEST, "stream": True, "messages": translated(with_pictures(messages[1:] if system else messages)),
-            "tools": [{"name": t["function"]["name"], "description": t["function"]["description"], "input_schema": t["function"]["parameters"]} for t in tools],
+            "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"], "eager_input_streaming": True} for t in tools],      # or a long command would come all at once
             # Thinking belongs to the messages before it. If those changed, because the agent or a plugin may edit a chat, it is left out instead of refused.
             "thinking": {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}}
     if effort:
         body["output_config"] = {"effort": effort}
     if system:
         body["system"] = [{"type": "text", "text": system, **CACHE}]
-    attempt = 0
-    while True:
-        try:
-            start = time.time()
-            with send("/v1/messages", body, 300) as r:
-                blocks, end, used = read(r)
-            return {"message": message(blocks, end), "time": start, "seconds": round(time.time() - start, 1), "tokens_out": used.get("output_tokens") or 0,
-                    "tokens_in": sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))}
-        except urllib.error.HTTPError as e:
-            if (e.code not in (408, 409, 429) and e.code < 500) or attempt == 3:
-                stop(e)
-        except (OSError, http.client.HTTPException) as e:
-            if attempt == 3:
-                sys.exit(f"{AWAY}\n{e}")
-        show(again=True)
-        time.sleep(5 * 2 ** attempt)
-        attempt += 1
+    with send("/v1/messages", body, 300) as r:
+        blocks, end, used = read(r)
+    return {**message(blocks, end), "usage": {"in": sum(used.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                                              "cached": used.get("cache_read_input_tokens") or 0, "out": used.get("output_tokens") or 0, "service": used}}
 
 
 def show(**piece):
@@ -126,7 +112,8 @@ def stop(error):
     why = WHY.get(error.code) or ("Anthropic has a problem or is busy. Try again in a few minutes." if error.code >= 500 else
                                   f"Anthropic does not accept this: {' '.join(text.split())[:300]}")
     print(f"{why}\nAnthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
-    sys.exit(REFUSED if error.code in (400, 413) else NOT_CONNECTED if error.code == 401 else 1)
+    temporary = (error.code in (408, 409, 429) or error.code >= 500) and error.headers.get("x-should-retry") != "false"
+    sys.exit(TEMPORARY if temporary else {400: REFUSED, 413: REFUSED, 401: NOT_CONNECTED}.get(error.code, 1))
 
 
 def read(stream):
@@ -141,10 +128,13 @@ def read(stream):
         elif part["type"] == "content_block_start":
             blocks.append(part["content_block"])
             given.append("")
+            if part["content_block"]["type"] == "tool_use":
+                show(calling=part["content_block"]["name"])
         elif part["type"] == "content_block_delta":
             block, delta = blocks[part["index"]], part["delta"]
             if delta["type"] == "input_json_delta":
                 given[part["index"]] += delta["partial_json"]
+                show(arguments=delta["partial_json"])
             else:       # {"type": "text_delta", "text": "..."}, and the same for thinking and signature
                 field = delta["type"].removesuffix("_delta")
                 if field in ("text", "thinking") and delta.get(field):
@@ -158,11 +148,20 @@ def read(stream):
         elif part["type"] == "message_stop":
             for block, text in zip(blocks, given, strict=True):
                 if text and end == "tool_use":      # otherwise it may be cut off
-                    block["input"] = json.loads(text)
+                    block["input"] = arguments(text)
             return blocks, end, used
         elif part["type"] == "error":
             raise OSError(part["error"]["message"])
     raise OSError("the answer was cut off")
+
+
+def arguments(text):
+    """What the model wrote for a tool. Nobody checked it on the way, so it can be no JSON. Then the model gets it back as it was."""
+    try:
+        found = json.loads(text)
+    except ValueError:
+        found = None
+    return found if isinstance(found, dict) else {"INVALID_JSON": text}
 
 
 def message(blocks, end):
@@ -170,10 +169,8 @@ def message(blocks, end):
         print("Claude refuses to answer this. Say it in another way, or pick another model", file=sys.stderr)
         sys.exit(REFUSED)
     if end in ("tool_use", "end_turn"):
-        return {"role": "assistant", **said(blocks), "kept": {NAME: blocks}}
-    cut = [b for b in blocks if b["type"] != "tool_use"]        # half a command must not run
-    text = said(cut)
-    return {"role": "assistant", **text, "content": f"{text['content']}\n\n[cut off here: {end}]".strip()}
+        return {"message": {"role": "assistant", **said(blocks), "kept": {NAME: blocks}}}
+    return {"message": {"role": "assistant", **said([b for b in blocks if b["type"] != "tool_use"])}, "cut": end}        # half a command must not run
 
 
 def said(blocks):
@@ -181,7 +178,7 @@ def said(blocks):
     out = {"content": "\n\n".join(b["text"] for b in blocks if b["type"] == "text")}
     if thinking := "\n\n".join(b["thinking"] for b in blocks if b["type"] == "thinking" and b["thinking"]):
         out["thinking"] = thinking
-    if calls := [{"id": b["id"], "function": {"name": b["name"], "arguments": b["input"]}} for b in blocks if b["type"] == "tool_use"]:
+    if calls := [{"id": b["id"], "name": b["name"], "arguments": b["input"]} for b in blocks if b["type"] == "tool_use"]:
         out["tool_calls"] = calls
     return out
 
@@ -216,8 +213,8 @@ def blocks_of(message, turn):
         return kept
     out = [text_block(message["content"])] if str(message.get("content") or "").strip() else []
     for n, call in enumerate(message.get("tool_calls") or []):
-        given = call["function"].get("arguments")
-        name = re.sub(r"[^\w-]", "_", str(call["function"].get("name")), flags=re.ASCII)
+        given = call.get("arguments")
+        name = re.sub(r"[^\w-]", "_", str(call.get("name")), flags=re.ASCII)
         out.append({"type": "tool_use", "id": f"call_{turn}_{n}", "name": name, "input": given if isinstance(given, dict) else {"command": str(given)}})
     return out
 
@@ -298,5 +295,6 @@ try:
     main(sys.argv[1:])
 except urllib.error.HTTPError as e:
     stop(e)
-except OSError as e:
-    sys.exit(f"{AWAY}\n{e}")
+except (OSError, http.client.HTTPException) as e:
+    print(f"{AWAY}\n{e}", file=sys.stderr)
+    sys.exit(TEMPORARY)

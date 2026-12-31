@@ -35,7 +35,9 @@ class _Api(BaseHTTPRequestHandler):
                                                   The text is empty if only the name has them
     GET  /chats/<id>                              {"messages", "waiting", "running", "error", "connect", "stats", "problems"}. connect says if the user has to connect the provider
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
-                                                  what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text"}, or null
+                                                  what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text", "calls", "again"}, or
+                                                 null. calls are the commands so far: [{"name", "arguments"}], where arguments is JSON that may stop anywhere.
+                                                 again says why the model could not answer, while Chat waits to ask it again
     GET  /chats/<id>/sides                        its side chats, the oldest first: [{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]. words are
                                                   what the user asked about, about is the "time" of a message near them, and at is how many messages this chat had then
     GET  /chats/<id>/pictures/<message>/<number>  a picture that the chat mentions

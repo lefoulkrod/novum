@@ -1,6 +1,5 @@
 """Tests which model a chat uses, and the providers Ollama and Claude."""
 import json
-from concurrent.futures import ThreadPoolExecutor
 
 from harness import (
     chat,
@@ -83,11 +82,11 @@ def test_models():
     pick("ollama", "fake", "models")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
-    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "anthropic" not in json.dumps(back[1:]) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
+    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "anthropic" not in json.dumps(back[1:]) and all(c["function"]["name"] == "shell" for m in back for c in m.get("tool_calls", [])) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
 
     pick("anthropic", "claude-new", "models")
     inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
-printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "a.b", "arguments": "text"}}, {"function": {}}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
+printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"name": "a.b", "arguments": "text"}, {}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
     say("models", "true")
     say("edited", "true")
     data, other = finish("models"), finish("edited")
@@ -95,25 +94,28 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     text = json.dumps(claude("models")[-1]["body"])
     check("and the edit counts", "shorter" in text and "echo three" not in text and "result is not known" in text, text[-3000:])
 
-    # To ask again takes a few seconds, so all that is asked again is at the same time
+    # Chat waits a few seconds before it asks again, so the rest is tested in that time
     pick("anthropic", "claude-new")
     for word in ("CUT", "REFUSE", "BREAK"):
         web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
-    def printed(tool, model):
-        asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": "BREAK"}]}
-        return [json.loads(line) for line in inside(f"/core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
-    expected = (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
-                ("anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}]))
-    with ThreadPoolExecutor() as pool:
-        answers = list(pool.map(lambda e: printed(*e[:2]), expected))
-    for (tool, _, pieces), (*before, last) in zip(expected, answers, strict=True):
-        said = {k: "".join(p.get(name, "") for p in before[before.index({"again": True}):]) for k, name in (("content", "text"), ("thinking", "thinking"))}
-        check(f"{tool} prints pieces of the answer as they come, says when it asks again, and ends with the message", before == pieces and {k: last["message"][k] for k in said} == said, [before, last])
+    def printed(tool, model, said):
+        asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": said}]}
+        *lines, code = inside(f"/core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}' 2> /tmp/broke; echo $?").splitlines()
+        return [json.loads(line) for line in lines], code
+    for tool, model, broke, whole in (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}], [{"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
+                                      ("anthropic", "claude-new", [{"thinking": "thought 1"}], [{"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}])):
+        check(f"{tool} ends when the answer breaks, and says that it can work in a moment", printed(tool, model, "BREAK") == (broke, "5"), inside("cat /tmp/broke"))
+        (*before, last), code = printed(tool, model, "BREAK")
+        said = {k: "".join(p.get(name, "") for p in before) for k, name in (("content", "text"), ("thinking", "thinking"))}
+        check(f"{tool} prints pieces of the answer as they come, and ends with the message", before == whole and code == "0" and {k: last["message"][k] for k in said} == said, [before, last])
+        check(f"{tool} says what it took", {k: last["usage"][k] for k in ("in", "cached", "out")} == {"in": 100, "cached": 95 if tool == "anthropic" else 80, "out": 10} and 10 in last["usage"]["service"].values(), last)
+        (*before, last), code = printed(tool, model, '["echo one"]')
+        check(f"{tool} shows a command while the model writes it", [p["calling"] for p in before if "calling" in p] == ["shell"] and json.loads("".join(p.get("arguments", "") for p in before)) == last["message"]["tool_calls"][0]["arguments"] == {"command": "echo one"}, [before, last])
 
     pick("ollama", "blind")
     say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; look /tmp/q.png")
     finish("blind")
-    check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /tmp/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
+    check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /home/agent/apps/Chat/data/files/blind/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
     pick("anthropic", "claude-new")
     data = finish("claudeCUT")
     check("an answer that is cut off says so, and runs no half command", "cut off here: max_tokens" in data["messages"][-1]["content"] and not data["messages"][-1].get("tool_calls"), data["messages"][-1])

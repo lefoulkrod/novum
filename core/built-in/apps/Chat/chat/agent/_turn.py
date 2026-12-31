@@ -17,6 +17,8 @@ class Turn:
         self.mark = 0           # another one after each change, and never the same again
         self._news = threading.Condition()
         self._parts: dict[str, list[str]] = {}      # what the model wrote of its next message so far
+        self._calls: list[tuple[str, list[str]]] = []       # the tools that it calls in there, each with what it wrote for that
+        self._again = ""        # why the model has to be asked again, while that waits
         self._at: int | None = None     # which message of the chat that will be. None if the model is not asked now
         self.changed()
 
@@ -31,19 +33,26 @@ class Turn:
         with self._news:
             self._news.wait_for(lambda: self.mark != after, most)
 
-    def begin(self, at: int | None) -> None:
-        """The model starts its next message from nothing, or with None is done with it."""
+    def begin(self, at: int | None, again: str = "") -> None:
+        """The model starts its next message from nothing, or with None is done with it. again is why, if it waits until it can ask again."""
         with self._news:
-            self._at, self._parts = at, {"thinking": [], "text": []}
+            self._at, self._again, self._parts, self._calls = at, again, {"thinking": [], "text": []}, []
         self.changed()
 
     def add(self, kind: str, piece: str) -> None:
-        """A piece of the thinking or the text."""
+        """A piece of the thinking or the text, the name of a tool that it calls, or a piece of what it writes for that one."""
         with self._news:
-            self._parts[kind].append(piece)
+            if kind == "calling":
+                self._calls.append((piece, []))
+            elif kind != "arguments":
+                self._parts[kind].append(piece)
+            elif self._calls:
+                self._calls[-1][1].append(piece)
         self.changed()
 
     def draft(self) -> dict[str, Any] | None:
-        """What the model wrote of its next message so far: {"at": which message of the chat it will be, "thinking", "text"}. It is not saved."""
+        """What the model wrote of its next message so far: {"at": which message of the chat it will be, "thinking", "text", "calls", "again"}. It is not
+        saved. calls are the tools that it calls, as {"name", "arguments"}, where arguments is the text of an object that may not be whole yet."""
         with self._news:
-            return None if self._at is None else {"at": self._at, **{k: "".join(v) for k, v in self._parts.items()}}
+            return None if self._at is None else {"at": self._at, **{k: "".join(v) for k, v in self._parts.items()},
+                                                  "calls": [{"name": name, "arguments": "".join(text)} for name, text in self._calls], "again": self._again}

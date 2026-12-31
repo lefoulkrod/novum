@@ -30,17 +30,17 @@ class Step:
         self._keep(cid, turn, message)
         if calls := message.get("tool_calls") or []:
             with ThreadPoolExecutor(len(calls)) as pool:        # side by side. The results are kept in the order of the calls, because not every model names them
-                for call, result in zip(calls, pool.map(lambda c: self._do(cid, turn, c["function"]), calls), strict=True):
+                for call, result in zip(calls, pool.map(lambda c: self._do(cid, turn, c), calls), strict=True):
                     self._keep(cid, turn, {**result, "tool_call_id": call.get("id")})
         if not turn.gone:
             self._run_plugins("after", cid)
 
-    def _do(self, cid: str, turn: Turn, function: dict[str, Any]) -> dict[str, Any]:
+    def _do(self, cid: str, turn: Turn, call: dict[str, Any]) -> dict[str, Any]:
         """Run one call. Gives what the model is told."""
-        args = function.get("arguments") or {}
+        args = call.get("arguments") or {}
         if turn.stop:
             text = "[the user pressed stop, this was not run]"
-        elif function.get("name") != "shell" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
+        elif call.get("name") != "shell" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
             text = "[not run: the only tool is shell, with a command]"
         else:
             return self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
@@ -49,7 +49,7 @@ class Step:
     def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
         with turn.writing:
             if not turn.gone:
-                self._chats.append(cid, message)
+                self._chats.append(cid, {**message, "images": self._chats.keep_pictures(cid, message["images"])} if message.get("images") else message)
         turn.begin(None)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
@@ -58,7 +58,7 @@ class Step:
 
     def _ask(self, cid: str, turn: Turn) -> dict[str, Any]:
         said = self._run_plugins("before", cid)     # first, because it may edit the chat
-        chat, briefing = self._chats.file(cid), self._briefing
+        chat, briefing = self._chats.file(self._chats.origin(cid)), self._briefing      # a side chat begins just like the other one, so that the model does not have to read all of that again
         core, full = briefing.core(chat), briefing.full(chat)
         said += briefing.now()
         history = [_for_model(m) for m in self._chats.read(cid)]
@@ -83,7 +83,7 @@ class Step:
     def _send(self, cid: str, turn: Turn, at: int, messages: list[dict[str, Any]]) -> dict[str, Any]:
         """at is which message of the chat the answer will be."""
         turn.begin(at)
-        message, cost = self._model.ask(cid, messages, [self._shell.definition()], lambda: turn.begin(at), turn.add, lambda: turn.stop)
+        message, cost = self._model.ask(cid, messages, [self._shell.definition()], lambda why: turn.begin(at, why), turn.add, lambda: turn.stop)
         self._chats.log_step(cid, cost)
         return message
 

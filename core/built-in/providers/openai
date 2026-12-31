@@ -5,12 +5,12 @@ The name of this file says which service: the others in this folder, such as ope
 have the older one, Chat Completions, each with something of its own. This file translates novum's format to both.
 It keeps the key in /home/agent/providers, in a file with its own name, such as openai.json, and the address of the service if it is not the usual one."""
 import base64
+import hashlib
 import http.client
 import json
 import re
 import secrets
 import sys
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -33,12 +33,15 @@ RESPONSES = NAME in ("openai", "xai")
 FILE = Path("/home/agent/providers", f"{NAME}.json")
 BIGGEST = 4_500_000             # bytes of a picture
 KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
-REFUSED, NOT_CONNECTED = 3, 4         # exit codes
+REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
 # OpenAI does not say how much its models take. The first that fits counts
 LIMITS = {r"gpt-([6-9]|\d\d|5\.[4-9])": 922_000, r"gpt-5": 272_000, r"gpt-4\.1": 1_000_000, r"gpt-4o": 128_000, r"o\d": 200_000}
 # Names of models that are not for a chat
 NO_CHAT = r"audio|embed|guard|image|imagine|moderation|orpheus|realtime|robotics|speech|transcri|tts|video|whisper|groq/compound" + (r"|instruct|live|search|translat" if NAME in ("openai", "google") else "")
 NO_MONEY = r"insufficient_quota|credit_balance|spend_limit|usage_limit|billing|credits"
+# Where a chat that goes on finds what the service remembers of it
+KEYS = {"openai": "prompt_cache_key", "xai": "prompt_cache_key", "mistral": "prompt_cache_key", "openrouter": "session_id"}
+MARKED = r"~?(anthropic|qwen|alibaba)/"     # models of OpenRouter that only remember up to a mark
 AGAIN = r"tool_use_failed"      # the model wrote a command badly, so it can try again
 
 
@@ -96,14 +99,14 @@ def reason(text):
 def plain(status, text, model=""):
     """The failure for the user, with what they can do, and what the service said."""
     said, codes = reason(text)
-    name, all_said, code = who(), f"{codes} {said}".lower(), REFUSED if status in (400, 413, 422) else 1
+    name, all_said, code = who(), f"{codes} {said}".lower(), REFUSED if status in (400, 413, 422) else TEMPORARY if status in (408, 409, 429) or status >= 500 else 1
     if status == 401 or "api key" in all_said:
         code = NOT_CONNECTED
         why = f"{name} does not accept the key. Replace it in Model providers." if SERVICE["key"] else f"{name} wants a key, or does not accept the one it got."
     elif status == 403:
         why = f"{name} does not allow this."
     elif status == 402 or (status == 429 and re.search(NO_MONEY, all_said)):
-        why = f"There is no credit left at {name}. Add some on its website."
+        why, code = f"There is no credit left at {name}. Add some on its website.", 1
     elif status == 429:
         why = f"{name} gets too many questions right now. Try again in a minute."
     elif status == 404 and model:
@@ -114,11 +117,13 @@ def plain(status, text, model=""):
         why = f"{name} has a problem right now. Try again later."
     else:
         why = f"{name} does not accept this: {' '.join(said.split())[:300]}"
+    if re.search(AGAIN, all_said):
+        code = TEMPORARY
     return FailedError(why, f"{name} returned {status}: {said[:1000]}", code)
 
 
 def lost(error):
-    return FailedError(f"{who()} does not answer. Try again." if SERVICE["url"] else f"Nothing answers at {URL}. Check that it is running.", str(getattr(error, "reason", error)))
+    return FailedError(f"{who()} does not answer. Try again." if SERVICE["url"] else f"Nothing answers at {URL}. Check that it is running.", str(getattr(error, "reason", error)), TEMPORARY)
 
 
 # ---- the models ----
@@ -215,16 +220,14 @@ def ask(model, messages, tools, effort):
     if effort and NAME != "openrouter":
         raise FailedError(f"{model} cannot be asked to think like this: {effort}. {who()} does not say what it can.", code=REFUSED)
     more = {"reasoning": {"effort": "none" if effort == "off" else effort}} if effort else {}
+    more |= {KEYS[NAME]: start_of(messages)} if NAME in KEYS else {}
     make, read = (responses_body, read_responses) if RESPONSES else (chat_body, read_chat)
-    body, attempt, pictures = {**make(model, messages, tools, True), **more}, 0, any(paths(m) for m in messages)
+    body, pictures = {**make(model, messages, tools, True), **more}, any(paths(m) for m in messages)
     while True:
-        failure, wait = None, 5 * 2 ** attempt
         try:
-            start = time.time()
             with send("/responses" if RESPONSES else "/chat/completions", body, 900) as r:
-                message, used = read(r, model)
-            return {"message": message, "time": start, "seconds": round(time.time() - start, 1),
-                    "tokens_in": used.get("input_tokens") or used.get("prompt_tokens") or 0, "tokens_out": used.get("output_tokens") or used.get("completion_tokens") or 0}
+                answer, used = read(r, model)
+            return {**answer, "usage": usage(used)}
         except urllib.error.HTTPError as e:
             text = e.read().decode(errors="replace")
             failure, codes = plain(e.code, text, model), " ".join(reason(text)).lower()
@@ -233,16 +236,23 @@ def ask(model, messages, tools, effort):
             if pictures and e.code in (400, 404, 415, 422, 500) and re.search(r"image|picture|vision|multimodal|modalit|content", codes):
                 body, pictures = {**make(model, messages, tools, False), **more}, False
                 continue
-            if (e.code not in (408, 409, 429) and e.code < 500 and not re.search(AGAIN, codes)) or re.search(NO_MONEY, codes) or e.headers.get("x-should-retry") == "false":
-                raise failure from e
-            wait = min(int(e.headers["Retry-After"]), 60) if str(e.headers.get("Retry-After")).isdigit() else wait
-        except (OSError, http.client.HTTPException) as e:
-            failure = lost(e)
-        if attempt == 3:
-            raise failure
-        show(again=True)
-        time.sleep(wait)
-        attempt += 1
+            if e.headers.get("x-should-retry") == "false" and failure.code == TEMPORARY:
+                failure.code = 1
+            raise failure from e
+
+
+def start_of(messages):
+    """A name for how a chat begins. It stays the same while the chat goes on, and a side chat has it too, so the service looks where it remembers that."""
+    system, rest = split_system(messages)
+    return hashlib.sha256(json.dumps([system, rest[0].get("content") if rest else ""]).encode()).hexdigest()[:32]
+
+
+def usage(used):
+    """The services have different words for it. What one does not say is left out."""
+    more = used.get("input_tokens_details") or used.get("prompt_tokens_details") or {}
+    out = {"in": used.get("input_tokens", used.get("prompt_tokens")), "cached": more.get("cached_tokens", used.get("prompt_cache_hit_tokens")),
+           "out": used.get("output_tokens", used.get("completion_tokens")), "service": used or None}
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def without(body, codes):
@@ -261,7 +271,7 @@ def without(body, codes):
 
 def turns(model, messages, pictures):
     """Each message of a model, with what came after it: (message, calls, results, rest). calls is [(id as it is sent, call)]. results is [(id, text)], one for
-    each call in the same order, because a service refuses a call without a result. rest is what else was said, as [(text, pictures)]."""
+    each call in the same order, because a service refuses a call without a result. rest is what else was said, as [(text, pictures, if it is a note)]."""
     found = [(None, [])]
     for m in with_pictures(messages, SERVICE.get("pictures", 10) if pictures else 0, f"{model} cannot see pictures" if not pictures else "too long ago"):
         if m["role"] == "assistant":
@@ -276,16 +286,16 @@ def turns(model, messages, pictures):
             call = next((i for i, c in zip(ids, stored, strict=False) if c.get("id") == m.get("tool_call_id") and i not in results), None) if m["role"] == "tool" else None
             text = f"<system-message>\n{m.get('content') or ''}\n</system-message>" if m["role"] == "system" else str(m.get("content") or "")
             if call is None:
-                rest.append((text, m["pictures"]))
+                rest.append((text, m["pictures"], m["role"] == "system"))
                 continue
             results[call] = text
             if m["pictures"]:       # not every service takes them in a result
-                rest.append((f"<system-message>\nWhat you looked at: {', '.join(paths(m))}\n</system-message>", m["pictures"]))
+                rest.append((f"<system-message>\nWhat you looked at: {', '.join(paths(m))}\n</system-message>", m["pictures"], True))
         answers = [(i, results.get(i, "[the result is not known]")) for i in ids]
-        if answers and rest and not any(p for _, p in rest) and all(m["role"] != "user" for m in heard):       # only notes. Some services take no message of the user after a result
-            answers[-1] = (answers[-1][0], "\n\n".join([answers[-1][1], *(t for t, _ in rest)]))
+        if not (NAME == "openai" or marked(model)) and answers and rest and not any(p for _, p, _ in rest) and all(m["role"] != "user" for m in heard):       # only notes. Some services take no message of the user after a result
+            answers[-1] = (answers[-1][0], "\n\n".join([answers[-1][1], *(t for t, _, _ in rest)]))
             rest = []
-        yield mine, list(zip(ids, stored, strict=False)), answers, [(t, p) for t, p in rest if t.strip() or p]
+        yield mine, list(zip(ids, stored, strict=False)), answers, [r for r in rest if r[0].strip() or r[1]]
 
 
 def kept(message, model):
@@ -304,8 +314,8 @@ def kept_ids(message, model):
 
 def given(call):
     """The name and the arguments of a call. Somebody can have changed them."""
-    values = call["function"].get("arguments")
-    return re.sub(r"[^\w-]", "_", str(call["function"].get("name")), flags=re.ASCII), json.dumps(values if isinstance(values, dict) else {"command": str(values)})
+    values = call.get("arguments")
+    return re.sub(r"[^\w-]", "_", str(call.get("name")), flags=re.ASCII), json.dumps(values if isinstance(values, dict) else {"command": str(values)})
 
 
 def arguments(text):
@@ -323,7 +333,7 @@ def split_system(messages):
 
 def cut(message, why):
     """The end is missing. Half a command must not run, and what the service wants back is not whole."""
-    return {"role": "assistant", **{k: v for k, v in message.items() if k == "thinking"}, "content": f"{message['content']}\n\n[cut off here: {why}]".strip()}
+    return {"message": {"role": "assistant", "content": message["content"], **{k: v for k, v in message.items() if k == "thinking"}}, "cut": why}
 
 
 # ---- the Responses API ----
@@ -338,9 +348,11 @@ def responses_body(model, messages, tools, pictures):
             items += [{"role": "assistant", "content": mine["content"]}] if str(mine.get("content") or "").strip() else []
             items += [{"type": "function_call", "call_id": i, "name": given(c)[0], "arguments": given(c)[1]} for i, c in calls]
         items += [{"type": "function_call_output", "call_id": i, "output": text} for i, text in results]
-        items += [{"role": "user", "content": [*([{"type": "input_text", "text": text}] if text.strip() else []), *({"type": "input_image", "image_url": p, "detail": "auto"} for p in shown)]} for text, shown in rest]
+        # OpenAI remembers all up to the last message that is not of a developer. A note at the end can be gone the next time, so it must not be part of that.
+        items += [{"role": "developer" if note and not shown and NAME == "openai" else "user",
+                   "content": [*([{"type": "input_text", "text": text}] if text.strip() else []), *({"type": "input_image", "image_url": p, "detail": "auto"} for p in shown)]} for text, shown, note in rest]
     return {"model": model, "input": items, "stream": True, "store": False, **({"instructions": system} if system else {}),
-            "tools": [{"type": "function", "strict": False, **{k: t["function"].get(k) for k in ("name", "description", "parameters")}} for t in tools],
+            "tools": [{"type": "function", "strict": False, **t} for t in tools],
             "include": ["reasoning.encrypted_content"], "reasoning": {"summary": "auto"}}      # without storing it, the thinking has to come along
 
 
@@ -361,6 +373,10 @@ def read_responses(stream, model):
             field, part = "thinking" if "reasoning" in kind else "text", [event.get(k) for k in ("output_index", "content_index", "summary_index")]
             show(**{field: "\n\n" * (last.get(field, part) != part) + new})        # an empty line between two parts, as below
             last[field] = part
+        elif kind == "response.output_item.added" and event["item"]["type"] == "function_call":
+            show(calling=event["item"]["name"])
+        elif kind == "response.function_call_arguments.delta":
+            show(arguments=new)
         elif kind == "response.output_item.done":
             items.append(event["item"])
         elif kind in ("response.completed", "response.incomplete"):
@@ -368,10 +384,8 @@ def read_responses(stream, model):
             items = items or end.get("output") or []
             message = said_responses(items)
             if kind == "response.incomplete":
-                message = cut(message, (end.get("incomplete_details") or {}).get("reason") or "it did not say why")
-            else:
-                message = {"role": "assistant", **message, "kept": {NAME: {"model": model, "items": items}}}
-            return message, end.get("usage") or {}
+                return cut(message, (end.get("incomplete_details") or {}).get("reason") or "it did not say why"), end.get("usage") or {}
+            return {"message": {"role": "assistant", **message, "kept": {NAME: {"model": model, "items": items}}}}, end.get("usage") or {}
         elif kind in ("response.failed", "error"):
             error = (event.get("response") or {}).get("error") or event.get("error") or event
             code, text = str(error.get("code") or ""), str(error.get("message") or "")
@@ -386,7 +400,7 @@ def said_responses(items):
     out = {"content": "\n\n".join(p.get("text") or p.get("refusal") or "" for i in items if i["type"] == "message" for p in i["content"])}
     if thinking := "\n\n".join(p["text"] for i in items if i["type"] == "reasoning" for p in [*(i.get("summary") or []), *(i.get("content") or [])] if p.get("text")):
         out["thinking"] = thinking
-    if calls := [{"id": i["call_id"], "function": {"name": i["name"], "arguments": arguments(i["arguments"])}} for i in items if i["type"] == "function_call"]:
+    if calls := [{"id": i["call_id"], "name": i["name"], "arguments": arguments(i["arguments"])} for i in items if i["type"] == "function_call"]:
         out["tool_calls"] = calls
     return out
 
@@ -410,11 +424,30 @@ def chat_body(model, messages, tools, pictures):
             if made["content"].strip() or calls:
                 out.append(made)
         out += [{"role": "tool", "tool_call_id": i, "content": text} for i, text in results]
-        for text, shown in rest:
+        for text, shown, _ in rest:
             parts = [*([{"type": "text", "text": text}] if text.strip() else []), *({"type": "image_url", "image_url": {"url": p}} for p in shown)]
             out.append({"role": "user", "content": parts if shown else text})
-    return {"model": model, "messages": out, "stream": True, **({"tools": tools} if tools else {}),
+    if marked(model):
+        mark(out)
+    return {"model": model, "messages": out, "stream": True, **({"tools": [{"type": "function", "function": t} for t in tools]} if tools else {}),
             **({"stream_options": {"include_usage": True}} if NAME != "mistral" else {})}      # Mistral always says it
+
+
+def marked(model):
+    return NAME == "openrouter" and bool(re.match(MARKED, model))
+
+
+def mark(messages):
+    """Remember the start, and all until here for the next step. Not the notes at the end, because a plugin can say something else each time."""
+    last = next((m for m in reversed(messages) if not str(m["content"]).startswith("<system-message>")), messages[-1])
+    for m in [m for m in messages[:1] if m["role"] == "system"] + [last]:
+        cache = {"cache_control": {"type": "ephemeral"}}
+        if m["role"] == "tool":
+            m.update(cache)
+        elif isinstance(m["content"], str):
+            m["content"] = [{"type": "text", "text": m["content"], **cache}]
+        else:
+            m["content"][-1].update(cache)
 
 
 def read_chat(stream, model):
@@ -438,7 +471,7 @@ def read_chat(stream, model):
         return cut(said, end), used
     if not said["content"] and not said.get("tool_calls") and not said.get("thinking"):
         raise OSError("the answer was empty")
-    return {"role": "assistant", **said, "kept": {NAME: {"model": model, "message": message}}}, used
+    return {"message": {"role": "assistant", **said, "kept": {NAME: {"model": model, "message": message}}}}, used
 
 
 def add(message, new):
@@ -487,10 +520,15 @@ def add_call(calls, new):
         at = {"index": number, "id": own or "", "type": "function", "function": {"name": "", "arguments": ""}}
         calls.append(at)
     function = new.get("function") or {}
+    if function.get("name") and not at["function"]["name"]:
+        show(calling=function["name"])
     at["id"] = at["id"] or own or ""
     at["function"]["name"] = at["function"]["name"] or function.get("name") or ""
     more = function.get("arguments") or ""
-    at["function"]["arguments"] += more if isinstance(more, str) else json.dumps(more)
+    more = more if isinstance(more, str) else json.dumps(more)
+    at["function"]["arguments"] += more
+    if more:
+        show(arguments=more)
     if new.get("extra_content"):        # Google's signature
         at["extra_content"] = new["extra_content"]
 
@@ -505,7 +543,7 @@ def said_chat(message):
         call.pop("index", None)
         call["id"] = call["id"] or secrets.token_hex(5)[:9]
         call["function"]["arguments"] = call["function"]["arguments"] or "{}"
-        out.setdefault("tool_calls", []).append({"id": call["id"], "function": {"name": call["function"]["name"], "arguments": arguments(call["function"]["arguments"])}})
+        out.setdefault("tool_calls", []).append({"id": call["id"], "name": call["function"]["name"], "arguments": arguments(call["function"]["arguments"])})
     for field in ("reasoning_content", "reasoning"):        # only what this service wants back
         if field != SERVICE.get("thinks"):
             message.pop(field, None)

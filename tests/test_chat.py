@@ -202,10 +202,15 @@ def test_read_along():
 [ "$1" = --about ] && echo '{"limit": 1000}' && exit
 [ "$1" = plain ] && echo '{"message": {"role": "assistant", "content": "all at once"}}' && exit
 cat > /dev/null
-echo '{"text": "void"}'; echo '{"again": true}'; echo '{"thinking": "h"}'; echo '{"thinking": "m"}'; echo '{"news": 1}'; echo '{"text": "One "}'; echo '{"text": "two"}'
+[ "$1" = busy ] && [ ! -e /tmp/was-busy ] && touch /tmp/was-busy && echo '{"text": "void"}' && echo 'It is busy.
+503' >&2 && exit 5
+[ "$1" = busy ] && echo '{"message": {"role": "assistant", "content": "not busy now"}}' && exit
+if [ "$1" = calls ]; then echo '{"calling": "shell"}'; echo '{"arguments": "{\\"command\\": \\"echo"}'; until [ -e /tmp/go-on ]; do sleep 0.1; done; fi
+[ "$1" = calls ] && echo '{"message": {"role": "assistant", "content": "I run", "tool_calls": [{"name": "shell", "arguments": {"command": "touch /tmp/half"}}]}, "cut": "length"}' && exit
+echo '{"thinking": "h"}'; echo '{"thinking": "m"}'; echo '{"news": 1}'; echo '{"text": "One "}'; echo '{"text": "two"}'
 if [ "$1" = sleeps ]; then sleep 1919; fi
 until [ -e /tmp/go-on ]; do sleep 0.1; done
-echo '{"message": {"role": "assistant", "content": "One two three", "thinking": "hm"}, "tokens_in": 5, "tokens_out": 3}'
+echo '{"message": {"role": "assistant", "content": "One two three", "thinking": "hm"}, "usage": {"in": 5, "cached": 4, "out": 3, "service": {"cost": 0.1}}}'
 EOF
 chmod +x /home/agent/providers/slowly""")
     def news(cid, after=0):
@@ -213,7 +218,11 @@ chmod +x /home/agent/providers/slowly""")
     def ask_slowly(cid, model):
         inside(f"""echo '{{"provider": "slowly", "model": "{model}"}}' > /home/agent/apps/Chat/data/chats/{cid}.json""")
         web(f"/apps/Chat/api/chats/{cid}", {"text": "count"})
-    whole = {"at": 1, "thinking": "hm", "text": "One two"}
+    whole = {"at": 1, "thinking": "hm", "text": "One two", "calls": [], "again": ""}
+    ask_slowly("busy", "busy")
+    check("when a service is busy, the half answer is gone, and the user can see why it takes longer", until(lambda: (news("busy")["draft"] or {}) == {**whole, "thinking": "", "text": "", "again": "It is busy.\n503"}), news("busy"))
+    ask_slowly("calls", "calls")
+    check("a command can be read while it is written", until(lambda: (news("calls")["draft"] or {}).get("calls") == [{"name": "shell", "arguments": '{"command": "echo'}]), news("calls"))
     ask_slowly("along", "one")
     check("an answer can be read while it is written", until(lambda: news("along")["draft"] == whole), news("along"))
     check("and is not in the chat yet", [m["role"] for m in chat("along")["messages"]] == ["user"], chat("along"))
@@ -223,6 +232,8 @@ chmod +x /home/agent/providers/slowly""")
     check("who waits is told when there is more", said["mark"] != mark and 0.5 < time.time() - began < 9, (said, time.time() - began))
     data = finish("along")
     check("the last line of the provider is the message", (data["messages"][-1]["content"], data["messages"][-1]["thinking"], len(data["messages"])) == ("One two three", "hm", 2) and news("along") == {"running": False, "mark": 0, "draft": None}, data)
+    check("what it took is counted", {k: v for k, v in data["stats"].items() if k != "seconds"} == {"steps": 1, "tokens_in": 5, "tokens_cached": 4, "tokens_out": 3} and '"service": {"cost": 0.1}' in inside("cat /home/agent/apps/Chat/data/steps.jsonl"), data["stats"])
+    check("an answer that was cut off says so, and nothing of it is run", [m["content"] for m in finish("calls")["messages"][1:]] == ["I run\n\n[cut off here: length]"] and not inside("ls /tmp/half 2> /dev/null"), chat("calls"))
     ask_slowly("halfway", "sleeps")
     until(lambda: news("halfway")["draft"] == whole)
     web("/apps/Chat/api/chats/halfway/stop", {})
@@ -230,6 +241,7 @@ chmod +x /home/agent/providers/slowly""")
     data = chat("halfway")
     check("and what was written stays", [(m["content"], m.get("thinking")) for m in data["messages"][1:]] == [("One two\n\n[stopped by the user]", "hm")] and not data["error"], data)
     ask_slowly("at-once", "plain")
+    check("a busy service is asked again after a moment", finish("busy")["messages"][-1]["content"] == "not busy now" and not chat("busy")["error"], chat("busy"))
     check("a provider can give it all at once", finish("at-once")["messages"][-1]["content"] == "all at once", chat("at-once"))
 
 

@@ -3,12 +3,18 @@ import { copy, el, fileBox, fileName, first, icon, plain, press } from "./parts.
 
 const STOPPED = "[stopped by the user]";
 
+// What the model wrote for a tool so far. It is the text of an object that may stop anywhere.
+export function soFar(text) {
+  const part = name => { const found = text.match(new RegExp(`"${name}"\\s*:\\s*("(?:[^"\\\\]|\\\\(?:u[0-9a-fA-F]{4}|[^u]))*)`)); try { return found ? JSON.parse(found[1] + '"') : undefined; } catch { return undefined; } };
+  return { command: part("command") ?? "", why: part("why") };
+}
+
 // A turn is one thing the user asked, and all that the agent did and said about it, up to its answer. What the user adds while it works is part of the same turn.
 // A message from novum that wakes the agent starts a turn too.
 export function turnsOf(chat, from) {
   const all = []; let t, calls = [];
   const { draft } = chat;        // what the agent is writing now is shown like a message
-  [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking }] : [])].forEach((m, i) => {
+  [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking, tool_calls: draft.calls.map(c => ({ name: c.name, arguments: soFar(c.arguments) })) }] : [])].forEach((m, i) => {
     if (i < from) return;
     const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
     if (!t || t.over && m.role !== "assistant" && m.role !== "tool") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
@@ -22,18 +28,19 @@ export function turnsOf(chat, from) {
     }
     if (m.role === "system") { t.steps.push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s" }); return; }
     const whole = String(m.content ?? ""), cut = whole.endsWith(STOPPED), text = cut ? whole.slice(0, -STOPPED.length).trimEnd() : whole;       // the user can stop it in the middle of an answer
-    if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", running: i === chat.messages.length && !text });
+    if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", running: i === chat.messages.length && !text && !draft.calls.length });
     if (cut) t.stopped = true;
     if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, key: i + "a" });
     calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
-      const cmd = String(c?.function?.arguments?.command ?? JSON.stringify(c?.function ?? c));
-      const why = c?.function?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
-      return { kind: "command", title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], pictures: [], key: i + "c" + n };
+      const cmd = String(c?.arguments?.command ?? JSON.stringify(c));
+      const why = c?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
+      return { kind: "command", title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], pictures: [], key: i + "c" + n, written: i === chat.messages.length ? cmd : null };
     });
     t.steps.push(...calls);
     t.over = !calls.length;
   });
   if (chat.running && t) { t.running = true; for (const s of calls) s.running = !s.done; }
+  if (draft?.again && t) t.steps.push({ kind: "again", title: first(draft.again), parts: [["", draft.again]], pictures: [], key: "again", running: true });
   for (const x of all) {        // the answer is what it said last. What it said on the way is one of the steps.
     let n = x.steps.length;
     while (n && x.steps[n - 1].kind === "said") n--;

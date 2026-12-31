@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from chat.chats import Chats, DamagedError
-from chat.model import Model, NoAnswerError, NotConnectedError, RefusedError
+from chat.model import Model, NotConnectedError, ProviderError
 from chat.plugins import Plugins
 from chat.problems import Problems
 
@@ -117,7 +117,6 @@ class Agent:
 
     def _notify(self, cid: str, text: str, pictures: list[str]) -> None:
         """A message from the core. It wakes the agent, unless the user stopped the chat."""
-        message: dict[str, Any] = {"role": "system", "content": text, **({"images": pictures} if pictures else {})}
         with self._lock:
             try:
                 history = self._chats.read(cid)
@@ -125,6 +124,7 @@ class Agent:
                 return
             if not history:     # the chat was deleted
                 return
+            message: dict[str, Any] = {"role": "system", "content": text, **({"images": self._chats.keep_pictures(cid, pictures)} if pictures else {})}
             if cid not in self._turns and str(history[-1].get("content")).endswith(STOPPED):
                 self._chats.append(cid, message)
                 self._chats.append(cid, {"role": "assistant", "content": STOPPED})
@@ -168,7 +168,7 @@ class Agent:
         except Exception as e:
             if turn.gone:
                 return
-            known = isinstance(e, NoAnswerError | NotConnectedError | RefusedError | DamagedError)
+            known = isinstance(e, ProviderError | DamagedError)
             wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
             if not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")

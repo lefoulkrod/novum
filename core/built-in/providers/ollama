@@ -4,11 +4,11 @@
 /core/help/providers.md says what goes in and what comes out. This file only translates that to Ollama's /api/chat.
 It keeps its address in /home/agent/providers/ollama.json, with a key if the address wants one, such as https://ollama.com."""
 import base64
+import contextlib
 import http.client
 import json
 import re
 import sys
-import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -17,8 +17,8 @@ from urllib.parse import urlsplit
 
 FILE = Path("/home/agent/providers", f"{Path(sys.argv[0]).name}.json")
 USUAL = "http://host.docker.internal:11434"     # Ollama on the computer that novum runs on
-PICTURES = 10       # how many of the latest pictures are sent
-REFUSED, NOT_CONNECTED = 3, 4         # exit codes
+PICTURES, STEP = 10, 5      # with more pictures than this, the oldest are left out, some at a time, because Ollama has to read all again that comes after a change
+REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
 AWAY = "Ollama does not answer. Check that it is running, and that it was started with OLLAMA_HOST=0.0.0.0."
 WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model providers, or run `ollama signin` on the computer that it runs on.",
        402: "Your Ollama account may not use this model. Pick another one.",
@@ -26,7 +26,7 @@ WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model pro
        404: "Ollama does not have this model. Pick another one, or get it with the command: ollama pull",
        413: "This chat has become too large for Ollama. Start a new one.",
        429: "You reached a limit of Ollama. Wait a while, or pick another model."}
-FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id", "images")       # what Ollama knows of a message
+FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id")       # what Ollama knows of a message, besides the pictures
 EFFORTS = {True: "on", False: "off"}        # a model without levels can only think or not
 
 
@@ -98,27 +98,16 @@ def about(model):
 
 
 def ask(model, messages, tools, effort):
-    body = {"model": model, "stream": True, "tools": tools, "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
+    body = {"model": model, "stream": True, "tools": [{"type": "function", "function": t} for t in tools],
+            "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
     if effort:
         check(model, effort)
         body["think"] = next((k for k, v in EFFORTS.items() if v == effort), effort)
-    attempt = 0
-    while True:
-        try:
-            start = time.time()
-            with send("/api/chat", body, 900) as r:
-                message, end = read(r)
-            return {"message": message, "time": start, "seconds": round(time.time() - start, 1),
-                    "tokens_in": end.get("prompt_eval_count", 0), "tokens_out": end.get("eval_count", 0)}
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 502, 503) or attempt == 3:
-                stop(e)
-        except (OSError, http.client.HTTPException) as e:
-            if attempt == 3:
-                sys.exit(f"{AWAY}\n{URL}: {getattr(e, 'reason', e)}")
-        show(again=True)
-        time.sleep(5 * 2 ** attempt)
-        attempt += 1
+    with send("/api/chat", body, 900) as r:
+        message, end = read(r)
+    usage = {"in": end.get("prompt_eval_count"), "cached": end.get("prompt_eval_cached_count"), "out": end.get("eval_count"),
+             "service": {k: v for k, v in end.items() if k.endswith(("_count", "_duration"))}}
+    return {"message": message, **({"cut": "length"} if end.get("done_reason") == "length" else {}), "usage": {k: v for k, v in usage.items() if v is not None}}
 
 
 def check(model, effort):
@@ -151,8 +140,11 @@ def read(stream):
             if new.get(field):
                 show(**{kind: new[field]})
                 message[field] = message.get(field, "") + new[field]
-        if new.get("tool_calls"):
-            message["tool_calls"] = message.get("tool_calls", []) + new["tool_calls"]
+        for call in new.get("tool_calls") or []:        # each comes in one piece
+            name, arguments = call["function"].get("name"), call["function"].get("arguments")
+            show(calling=name)
+            show(arguments=json.dumps(arguments))
+            message.setdefault("tool_calls", []).append({**({"id": call["id"]} if call.get("id") else {}), "name": name, "arguments": arguments})
         if part.get("done"):
             return message, part
     raise OSError("the answer was cut off")
@@ -167,41 +159,42 @@ def stop(error):
         pass
     why = WHY.get(error.code) or f"Ollama {'could not run this model' if error.code >= 500 else 'does not accept this'}: {' '.join(text.split())[:300]}"
     print(f"{why}\nOllama returned {error.code}: {text[:1000]}", file=sys.stderr)
-    sys.exit(REFUSED if error.code in (400, 413, 500) else NOT_CONNECTED if error.code == 401 else 1)
+    sys.exit({400: REFUSED, 413: REFUSED, 401: NOT_CONNECTED, 429: TEMPORARY}.get(error.code, TEMPORARY if error.code >= 500 else 1))
 
 
 def with_pictures(model, messages):
-    """Load the latest pictures."""
-    left, why = PICTURES, "it is gone, or too long ago"
-    if any(m.get("images") for m in messages):
-        try:
-            if not about(model)["sees"]:
-                left, why = 0, f"{model} cannot see pictures"
-        except (OSError, ValueError):
-            pass
+    """Load the latest pictures, and give Ollama's own form of each message."""
+    count, sees = sum(len(paths(m)) for m in messages), True
+    if count:
+        with contextlib.suppress(OSError, ValueError, http.client.HTTPException):
+            sees = about(model)["sees"]
+    skip = max(0, -(-(count - PICTURES) // STEP)) * STEP if sees else count
     out = []
-    for m in reversed(messages):
-        m = {k: m[k] for k in FIELDS if k in m}
-        paths, data = m.pop("images", None) or [], []
-        for p in map(str, paths if isinstance(paths, list) else [paths]):
-            if left > 0 and p.startswith("/") and Path(p).is_file():
+    for m in messages:
+        data, own = [], {k: m[k] for k in FIELDS if k in m}
+        for p in paths(m):
+            skip -= 1
+            if skip < 0 and p.startswith("/") and Path(p).is_file():
                 data.append(base64.b64encode(Path(p).read_bytes()).decode())
-                left -= 1
             else:
-                m["content"] = f"{m.get('content') or ''}\n[picture not shown, {why}: {p}]"
-        if data:
-            m["images"] = data
-        out.append(m)
-    return out[::-1]
+                own["content"] = f"{own.get('content') or ''}\n[picture not shown, {'it is gone, or too long ago' if sees else f'{model} cannot see pictures'}: {p}]"
+        if m.get("tool_calls"):
+            own["tool_calls"] = [{**({"id": c["id"]} if c.get("id") else {}), "function": {"name": c.get("name"), "arguments": c.get("arguments")}} for c in m["tool_calls"]]
+        out.append({**own, **({"images": data} if data else {})})
+    return out
+
+
+def paths(message):
+    images = message.get("images") or []
+    return [str(p) for p in (images if isinstance(images, list) else [images])]
 
 
 def pictures_apart(messages):
     """Not every model takes a picture in the result of a tool, so it goes in a message of its own."""
     out = []
     for m in messages:
-        if m["role"] == "tool" and (paths := m.get("images")):
-            names = ", ".join(map(str, paths if isinstance(paths, list) else [paths]))
-            out += [{k: v for k, v in m.items() if k != "images"}, {"role": "system", "content": f"What you looked at: {names}", "images": paths}]
+        if m["role"] == "tool" and paths(m):
+            out += [{k: v for k, v in m.items() if k != "images"}, {"role": "system", "content": f"What you looked at: {', '.join(paths(m))}", "images": paths(m)}]
         else:
             out.append(m)
     return out
@@ -257,6 +250,7 @@ try:
 except urllib.error.HTTPError as e:
     stop(e)
 except (OSError, http.client.HTTPException) as e:
-    sys.exit(f"{AWAY}\n{URL}: {getattr(e, 'reason', e)}")
+    print(f"{AWAY}\n{URL}: {getattr(e, 'reason', e)}", file=sys.stderr)
+    sys.exit(TEMPORARY)
 except (ValueError, LookupError, TypeError) as e:
     sys.exit(f"What answers at {URL} is not Ollama.\n{type(e).__name__}: {e}")

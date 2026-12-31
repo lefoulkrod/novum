@@ -31,7 +31,7 @@ class Shell:
         self._broken = 0        # when its own was last changed, if that one does not work
 
     def definition(self) -> dict[str, Any]:
-        return {"type": "function", "function": {
+        return {
             "name": "shell",
             "description": f"Run a bash command. You are an ordinary user, and can use sudo. Each call is a new shell in {self._home}. If a command takes longer "
                            "than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
@@ -44,7 +44,7 @@ class Shell:
                                                          "for example: Check the free disk space"},
                 "wait": {"type": "number", "description": f"Seconds to wait for it. {WAIT} if left out. Use 0 for something that "
                                                           f"keeps running, and more when you can do nothing until it is done."}}},
-        }}
+        }
 
     def run(self, cid: str, turn: Turn, command: str, wait: Any, notify: Notify) -> dict[str, Any]:
         """Run a command. Gives what the model is told. It can run several at the same time.
