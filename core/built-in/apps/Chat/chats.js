@@ -74,6 +74,10 @@ const chats = (() => {
     }, use),
     picture: (message, number, chat = open()) =>      // the address of a picture: which message in the chat, and which of its images
       novum.address(`chats/${chat}/pictures/${message}/${number}`),
+    shown: (message, number, chat = open()) =>        // the same for a picture in what the agent said: which of the "shows" of that message
+      novum.address(`chats/${chat}/shows/${message}/${number}`),
+    view: async view =>                               // opens a view, such as Shopping/main. false if it is not there any more
+      (await novum.api("views/" + view.split("/").map(encodeURIComponent).join("/"))).there && novum.show(view),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
       (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
     stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat

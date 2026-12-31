@@ -1,6 +1,6 @@
-import { inline, markdown } from "./markdown.js";
+import { inline } from "./markdown.js";
 import { $, el, fileBox, first, growAll, icon, press } from "./parts.js";
-import { asked, asks, copyAnswer, fromSide, picture, sent, titleOf, turnsOf } from "./turns.js";
+import { asked, asks, copyAnswer, fromSide, picture, sent, textOf, titleOf, turnsOf } from "./turns.js";
 import { way } from "./way.js";
 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
@@ -47,7 +47,7 @@ export function pane(root, more) {
     sum.append(el("span", "kind", s.running && s.kind === "thinking" ? "Thinking" : KINDS[s.kind]), el("span", "title", s.title));
     sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
     d.append(sum);
-    if (s.text) d.append(markdown(s.text));
+    if (s.text) d.append(textOf(s));
     for (const [label, body] of s.parts) { const p = el("pre", "", body); if (label) p.dataset.label = label; d.append(p); }
     d.append(...s.pictures.map(picture));
     return d;
@@ -74,10 +74,15 @@ export function pane(root, more) {
   }
   function answer(t, i) {      // until there is an answer, what it said last on the way, which the user may still be reading
     const old = !t.answer.length && t.running, out = (old ? [t.steps.findLast(s => s.kind === "said")].filter(Boolean) : t.answer).flatMap(s => {
-      const text = markdown(s.text);
+      const text = textOf(s);
       text.className += old ? " last" : " fade"; text.dataset.key = `${chat.id} ${i} ${s.key}`;
       return [text, ...(old ? [] : s.pictures.map(picture))];
     });
+    const next = all.slice(i + 1).find(x => x.asks.length)?.asks[0].trim(), can = !t.running && !next;       // the buttons to answer with, until the user has answered
+    for (const text of old ? [] : out) for (const set of text.querySelectorAll(".answers")) {
+      set.dataset.key = `${can} ${next}`;
+      for (const b of set.children) { b.disabled = !can; b.classList.toggle("picked", b.textContent === next); b.onclick = () => { send(b.textContent, [], null); box.focus(); }; }
+    }
     if (t.answer.length && !t.writing) {
       const after = el("div", "after");
       after.append(copyAnswer(t), ...more.after());
@@ -116,7 +121,7 @@ export function pane(root, more) {
     put("asked", [i, t?.asks, t?.told, t && titleOf(t)], () => t ? asked(t, more.openSide) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped, t?.answer.length], () => t ? did(t, i) : []);
-    put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
+    put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
       ...(here ? [failed(here)] : [])]);
     put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), chat.error, all.at(-1)?.stopped], () => at === null ? [] : latestNews(chat.error));
     turns.draw(all, i);

@@ -1,12 +1,15 @@
-import { $, copy, el } from "./parts.js";
+import { $, copy, el, icon, press } from "./parts.js";
 
 // Markdown, the parts a model writes. It is made as elements and never as HTML, so nothing in a message can run.
-// A picture becomes a link: one that loads by itself could carry what the agent knows to another computer.
+// A picture on the web becomes a link: one that loads by itself could carry what the agent knows to another computer. One on the agent's computer is a place
+// for it, which turns.js fills. [Name](novum:App/view) opens a view, and a block of code called answers has a button for each line. prompt.md tells the agent.
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`]*$/, HEAD = /^ {0,3}(#{1,6})\s+(.*?)(\s+#+)?\s*$/, RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/,
   QUOTE = /^ {0,3}> ?/, ITEM = /^( *)([-*+]|\d{1,9}[.)])( +|$)(.*)/, TASK = /^\[([ xX])\] +/;
 const INLINE = new RegExp([
   /\\(?<sign>[!-\/:-@\[-`{-~])/,                                    // \* is a star and nothing more
   /(?<ticks>`+)(?!`)(?<code>[\s\S]*?[^`])\k<ticks>(?!`)/,
+  /!\[(?<shows>[^\]]*)\]\(\s*<?(?<path>(?:file:\/\/)?[^<>()\n:"]+\.(?:png|jpe?g|gif|webp|svg|avif))>?(?:\s+"[^"]*")?\s*\)/,       // the same as SHOWN in chats/_chats.py
+  /\[(?<opens>[^\[\]]+)\]\(\s*<?novum:(?<view>[^<>()\n]+?)>?\s*\)/,
   /!?\[(?<label>(?:\\.|[^\[\]\\])*)\]\(\s*<?(?<to>[^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+"[^"]*")?\s*\)/,
   /<(?<angle>(?:https?:\/\/|mailto:)[^\s<>]+)>/,
   /(?<bare>\bhttps?:\/\/[^\s<>]*[^\s<>.,;:!?"'()\[\]*_~`])/,
@@ -23,12 +26,30 @@ function link(to, label, linked) {      // without a label the address is the te
   if (ok) Object.assign(a, { href: to, target: "_blank", rel: "noopener noreferrer" });
   return label === undefined ? a : inline(label || to, a, true);
 }
+function opener(name, to, card) {       // opens a view, unless it was deleted
+  let view = to.replace(/^\/+/, "");
+  try { view = decodeURIComponent(view); } catch { /* it has a % of its own */ }
+  if (!view.includes("/")) view += "/main";
+  const say = el("small", "", card ? "Open" : ""), b = press(card ? "opens card" : "opens", card ? icon("app") : "", [el("b", "", name), say], async () => {
+    if (await chats.view(view) === false) { b.disabled = true; say.textContent = card ? "Not there any more" : " (not there any more)"; }
+  });
+  b.title = `Open ${name}`;
+  return b;
+}
+function place(path, about) {
+  const box = el("figure", "shown");
+  box.dataset.path = path; box.append(el("figcaption", "", about || path.split("/").pop()));
+  return box;
+}
+const CARD = /^\s*\[([^\[\]]+)\]\(\s*<?novum:([^<>()\n]+?)>?\s*\)\s*$/;
 export function inline(text, into, linked) {
   let at = 0;
   for (const m of text.matchAll(INLINE)) {
     const g = m.groups, to = g.to ?? g.angle ?? g.bare, strong = g.bold ?? g.bold2, inner = strong ?? g.struck ?? g.slant ?? g.slant2;
     into.append(text.slice(at, m.index), g.sign ?? (g.br ? "\n"
       : g.code !== undefined ? el("code", "", g.code.replace(/^ ([\s\S]*\S[\s\S]*) $/, "$1"))
+      : g.path !== undefined ? place(g.path, g.shows)
+      : g.view !== undefined ? opener(g.opens, g.view)
       : to !== undefined ? link(to, g.label, linked)
       : inline(inner, el(strong !== undefined ? "strong" : g.struck !== undefined ? "s" : "em"), linked)));
     at = m.index + m[0].length;
@@ -48,6 +69,11 @@ function blocks(lines, into, level = 0) {      // past 20 levels, quotes and lis
       const body = [], shut = new RegExp(`^ {0,3}${m[1][0]}{${m[1].length},}\\s*$`), pre = el("pre"), box = into.appendChild(el("div", "code"));
       for (i++; i < lines.length && !shut.test(lines[i]); i++) body.push(lines[i]);
       i++;
+      if (m[2].toLowerCase() === "answers") {      // the chat they are in turns them on
+        const all = body.map(l => l.replace(/^\s*([-*+]|\d+[.)])\s+/, "").trim()).filter(Boolean).map(l => Object.assign(press("", "", l), { disabled: true }));
+        box.className = "answers"; box.append(...all);
+        continue;
+      }
       if (m[2]) pre.dataset.label = m[2];
       pre.append(el("code", "", body.join("\n")));
       box.append(pre, copy("Copy the code", b => $("code", b.parentElement).textContent));      // what it shows then, because the model may still be writing it
@@ -78,7 +104,9 @@ function blocks(lines, into, level = 0) {      // past 20 levels, quotes and lis
     } else {
       const text = [line.trim()];
       for (i++; i < lines.length && lines[i].trim() && !starts(i); i++) text.push(lines[i].trim());
-      inline(text.join("\n"), into.appendChild(el("p")));
+      const cards = text.map(l => l.match(CARD));
+      if (cards.every(Boolean)) into.append(...cards.map(c => opener(c[1], c[2], true)));       // on a line of its own
+      else inline(text.join("\n"), into.appendChild(el("p")));
     }
   }
   return into;

@@ -1,6 +1,6 @@
 """What the tests put in the place of services: programs that run in containers, and write down what they are sent."""
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
-# A command can be [command, wait, why], and {"together": [...]} is several in one step. It thinks before it answers BREAK, and breaks on the way the first time.
+# A command can be [command, wait, why], and {"together": [...]} is several in one step. What comes after SAY is its answer. It thinks before it answers BREAK, and breaks on the way the first time.
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +29,7 @@ class H(BaseHTTPRequestHandler):
                 elif m["role"] == "tool": ran += 1
                 elif m["role"] == "user": ran = 0 if "You are novum itself" in body["messages"][0]["content"] else ran
             m = {"role": "assistant", "content": "done"}
+            if body["messages"][-1]["content"].startswith("SAY "): m["content"] = body["messages"][-1]["content"][4:]
             if "You are novum itself" in body["messages"][0]["content"]:
                 try: todo, m["content"] = repair(body["messages"])
                 except (OSError, StopIteration): self.send_response(401); self.end_headers(); self.wfile.write(b"no"); return      # it is not asked again at once

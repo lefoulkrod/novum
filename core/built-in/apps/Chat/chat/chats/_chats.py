@@ -8,12 +8,15 @@ import time
 from io import BufferedIOBase
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import unquote
 
 from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
 
 from ._recent import Mark, Recent, mark
 
+# A picture of this computer in what the agent says, as markdown. The view looks for the same, in views/chat/markdown.js
+SHOWN = r"""(?i)!\[[^\]]*\]\(\s*<?((?:file://)?[^<>()\n:"]+\.(?:png|jpe?g|gif|webp|svg|avif))>?(?:\s+"[^"]*")?\s*\)"""
 COSTS = ("tokens_in", "tokens_cached", "tokens_out", "seconds")
 
 
@@ -43,11 +46,13 @@ class Chats:
     asks about, and "about" is the time of a message in the turn where they are. Without that first line, a side chat is one like any other. A system message
     with "side": "<id of the other chat>" is where the user begins. What is known about the other chat counts for it too.
 
+    "shows" of the agent's message is {<path>: <copy>}, for the pictures of this computer that are in its text.
+
     A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known", "note"}. note is what the model gets of it."""
 
-    def __init__(self, folder: Path, sent: Path, log: Path, problems: Problems) -> None:
-        """sent is the folder for the files that the user sends, and log the file for what each step cost."""
-        self._folder, self._sent, self._log, self._problems = folder, sent, log, problems
+    def __init__(self, folder: Path, sent: Path, log: Path, home: Path, problems: Problems) -> None:
+        """sent is the folder for the files that the user sends, log the file for what each step cost, and home where a path of the agent begins."""
+        self._folder, self._sent, self._log, self._home, self._problems = folder, sent, log, home, problems
         self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
         self._writing = threading.Lock()
         self._last = 0                          # the time of the last message that was added
@@ -200,6 +205,16 @@ class Chats:
                     path = self.add_file(cid, Path(path).name, file, Path(path).stat().st_size)
             kept.append(path)
         return kept
+
+    def keep_shown(self, cid: str, text: str) -> dict[str, str]:
+        """The same for the pictures in what the agent says: {<path as it is in the text>: <copy>}. One that is not there is left out."""
+        found = {}
+        for path in dict.fromkeys(re.findall(SHOWN, text)):
+            file = self._home / unquote(path.removeprefix("file://")).removeprefix("~/")
+            with contextlib.suppress(OSError, ValueError):
+                if file.is_file():
+                    found[path] = self.keep_pictures(cid, [str(file)])[0]
+        return found
 
     def has_file(self, cid: str, path: str) -> bool:
         """If it is one that the user sent in this chat."""
