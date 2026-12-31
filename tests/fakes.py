@@ -51,9 +51,10 @@ CLAUDE = r"""
 import hashlib, json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 broken = []
+def known(headers): return (headers["X-Api-Key"] or "").startswith("novum-claude-")       # the fake token of the secret with that name
 def wrong(body, headers):
     seen, waits = set(), []
-    if headers["X-Api-Key"] != "key" or headers["anthropic-version"] != "2026-10-21": return "headers"
+    if headers["anthropic-version"] != "2026-10-21": return "headers"
     if body["thinking"].get("block_binding") and "thinking-binding-controls-2026-08-01" not in headers["anthropic-beta"]: return "block_binding: Extra inputs are not permitted"
     if body.get("output_config", {"effort": "low"}) not in ({"effort": "low"}, {"effort": "high"}): return "output_config: this model does not support it"
     if len([b for m in body["messages"] for b in m["content"] if "cache_control" in b]) + 1 > 4: return "too much cache_control"
@@ -74,11 +75,12 @@ class H(BaseHTTPRequestHandler):
         self.send_response(status); self.send_header("Content-Type", kind); self.end_headers(); self.wfile.write(out.encode())
     def do_GET(self):
         def model(name, adaptive=True): return {"id": name, "lifecycle": "active", "max_input_tokens": 200000, "capabilities": {"image_input": {"supported": True}, "effort": {"supported": True, "low": {"supported": True}, "high": {"supported": True}, "max": {"supported": False}}, "thinking": {"types": {"adaptive": {"supported": adaptive}}}}}
-        if self.headers["X-Api-Key"] != "key": self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
+        if not known(self.headers): self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
         elif self.path.startswith("/v1/models?"): self.answer(200, json.dumps({"data": [model("claude-new"), model("claude-small"), model("claude-old", False)]}))
         else: self.answer(200, json.dumps(model(self.path.split("/")[-1])))
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if not known(self.headers): return self.answer(401, '{"error": {"message": "invalid x-api-key"}}')
         why = wrong(body, self.headers)
         open("/tmp/claude.jsonl", "a").write(json.dumps({"body": body, "wrong": why}) + "\n")
         if why: return self.answer(400, json.dumps({"error": {"message": why}}))

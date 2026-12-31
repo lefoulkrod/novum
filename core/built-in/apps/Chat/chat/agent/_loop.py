@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from chat.chats import Chats, DamagedError
-from chat.model import Model, NoAnswerError, RefusedError
+from chat.model import Model, NoAnswerError, NotConnectedError, RefusedError
 from chat.plugins import Plugins
 from chat.problems import Problems
 
@@ -36,6 +36,7 @@ class Agent:
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
         self._errors: dict[str, str] = {}       # chat id -> why it failed the last time. The first line is for the user, the rest is what exactly went wrong
+        self._not_connected: set[str] = set()       # those of them where the user has to connect the provider
 
     def running(self, cid: str) -> bool:
         return cid in self._turns
@@ -55,6 +56,10 @@ class Agent:
 
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
+
+    def to_connect(self, cid: str) -> bool:
+        """If it failed because the user has to connect the provider."""
+        return cid in self._errors and cid in self._not_connected
 
     def say(self, cid: str, text: str, files: Sequence[str] = (), images: Sequence[str] = (), side: str | None = None) -> None:
         """A message from the user. files is what they sent with it, and images those pictures that the model is shown. With side, one of the side chats
@@ -163,11 +168,12 @@ class Agent:
         except Exception as e:
             if turn.gone:
                 return
-            known = isinstance(e, NoAnswerError | RefusedError | DamagedError)
+            known = isinstance(e, NoAnswerError | NotConnectedError | RefusedError | DamagedError)
             wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
             if not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:
                 self._errors[cid] = wrong
+                (self._not_connected.add if isinstance(e, NotConnectedError) else self._not_connected.discard)(cid)
                 self._turns.pop(cid, None)
             turn.changed()

@@ -13,7 +13,18 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import parse_qs, urlparse
 
-from harness import IMAGE, NAME, PORT, VIEWS, check, compose, inside, until, web
+from harness import (
+    IMAGE,
+    NAME,
+    PORT,
+    VIEWS,
+    check,
+    compose,
+    inside,
+    secrets,
+    until,
+    web,
+)
 from playwright.sync_api import Page, expect, sync_playwright
 
 SIGN_IN, WINDOW = PORT + 10, PORT + 11
@@ -24,11 +35,6 @@ SAVED = [{"name": "old", "hosts": ["api.test:443"], "header": "X-Api-Key", "fake
          {"name": "older", "hosts": ["api.test:443", "wrong.test:8443"], "fake": "novum-older-ABC", "key": "real-key-older"},
          {"name": "mailbox", "hosts": ["other.test:443"], "fake": "novum-mailbox-ABC", "key": "real-access-old", "sign_in": {
              "token_url": "https://api.test/token/down", "client_id": "app-id", "client_secret": "app-secret", "refresh": "real-refresh-down", "expires": "2099-01-02T03:04:05.6Z"}}]
-
-
-def secrets(*args, answers=""):
-    r = subprocess.run(["docker", "exec", "-i", f"{NAME}-secrets", "/secrets", *args], input=answers, capture_output=True, text=True, check=False)
-    return r.stdout + r.stderr
 
 
 def fake_token(text):
@@ -94,7 +100,7 @@ def test_fake_tokens():
         curl -sSk -H 'Authorization: Bearer {fake}' https://other.test/other
         curl -sSk -H 'Authorization: Bearer {fake}' https://api.test:8443/port
         curl -sSkL --location-trusted -H 'Authorization: Bearer {fake}' https://api.test/moved
-        ANTHROPIC_BASE_URL=https://api.test /core/built-in/providers/anthropic --list
+        echo '{{"address": "https://api.test", "token": "{other}"}}' | /core/built-in/providers/anthropic --connect
         curl -sS -H 'Authorization: Bearer mine' https://api.test/own
         curl -sS --http1.1 -H 'Authorization: Bearer {fake}' https://api.test/old
         sudo curl -sS -H 'Authorization: Bearer {fake}' https://api.test/sudo
@@ -103,7 +109,7 @@ def test_fake_tokens():
     sent = {p: logins(p) for p in ("/bearer", "/word", "/alone", "/header", "/own", "/old", "/python", "/sudo")}
     check("the service gets the real key", sent == {"/bearer": ["Bearer real-key-1"], "/word": ["token real-key-1"], "/alone": ["real-key-1"], "/header": ["real-key-2"], "/own": ["Bearer mine"],
                                                     "/old": ["Bearer real-key-1"], "/python": ["Bearer real-key-1"], "/sudo": ["Bearer real-key-1"]}, (sent, out))
-    check("also from the tool that asks Claude, which finds its key by itself", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
+    check("also from the provider for Claude, which was given the fake token", [r["headers"].get("X-Api-Key") for r in received("/v1/models?limit=1000")] == ["real-key-2"], (received("/v1/models?limit=1000"), out))
     basic = [base64.b64decode(value[6:]) for p in ("/basic", "/user") for value in logins(p)]
     check("also as the password or the name of a login", basic == [b"x-access-token:real-key-1", b"real-key-1:"], basic)
     both = [(r["headers"].get("Authorization"), r["headers"].get("X-Api-Key")) for r in received("/both")]

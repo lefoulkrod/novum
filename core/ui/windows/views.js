@@ -10,7 +10,6 @@ const viewsAt = v => `${location.protocol}//${v.built_in ? location.hostname : h
 export const frames = new Map();                            // the iframe of each view
 let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
 try { shared = JSON.parse(sessionStorage.shared); } catch { /* nothing was kept */ }
-export const forget = () => { shared = {}; delete sessionStorage.shared; };        // it is of another novum, which was at this address before
 let tokens = "";        // what the look and style.css set, which the views get too
 const seen = {};        // versions of views that were seen once, and are loaded when they are seen again
 

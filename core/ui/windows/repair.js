@@ -1,8 +1,8 @@
 // ---- the box that says what novum is repairing, or that the page is not connected to it ----
 
 import { $, el, icon, post } from "./common.js";
-import { openSetup } from "./setup.js";
 import { refresh } from "./sync.js";
+import { go } from "./views.js";
 
 // It is there only when a repair takes long, or needs the user. core/repair decides that, and gives the title and what happened. says is what the agent wrote.
 const box = $("#repair");
@@ -55,7 +55,7 @@ function draw() {
   parts.says.textContent = now.says || "Finding out what is wrong.";
   parts.asked.textContent = now.asked; parts.asked.hidden = !now.asked;
   parts.answers.replaceChildren(...now.answers.map((text, i) => el("button", i ? "" : "primary", { type: "button", textContent: text, onclick: () => act("say", { text }) })),
-    ...(now.model ? [el("button", "primary", { type: "button", textContent: "Choose a model", onclick: openSetup })] : []));
+    ...(now.model ? [el("button", "primary", { type: "button", textContent: "Choose a model", onclick: () => go("Providers/main") })] : []));
   parts.wrong.textContent = now.wrong; parts.wrong.hidden = !more;
   form.hidden = !more || !now.talk;
   parts.more.hidden = !now.wrong && !now.talk;

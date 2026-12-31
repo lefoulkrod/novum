@@ -5,6 +5,7 @@ and all groups run at the same time.
   ./dev test models repair      only these groups. They are at the end of this file
   ./dev test keep ...           leave the containers running
 """
+import json
 import signal
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from harness import (
     GROUPS,
     IMAGE,
     NAME,
+    PLACES,
     blank,
     check,
     compose,
@@ -47,7 +49,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "secrets": [(secrets.test_fake_tokens, chat.test_help), (secrets.test_secrets_page, secrets.test_hosts, secrets.test_any_text, secrets.test_carried), (secrets.test_sign_in,), (secrets.test_renewed,), (secrets.test_saved,), (secrets.test_no_leak,), (secrets.test_rebuilt,)],
     "window": [(secrets.test_window, apps.test_failing_install), (secrets.test_no_leak,)],
     "restart": [(container.test_restart, secrets.test_silent_secrets)],
-    "models": [(models.test_models,), (providers.test_providers, providers.test_connect), (providers.test_efforts,)],
+    "models": [(models.test_models,), (providers.test_providers,), (providers.test_efforts,), (providers.test_connect,)],
     "own": [(own.test_told,), (own.test_own_programs,), (own.test_own_shell,), (own.test_damaged,)],
     "repair": [(repair.test_repair,)],
     "question": [(repair.test_question,)],
@@ -73,6 +75,7 @@ def run_group(keep):
             subprocess.run(["docker", "exec", "-i", NAME, "sh", "-c", f"cat > /tmp/{name}.py"], input=code, text=True, check=True)
             subprocess.run(["docker", "exec", "-d", NAME, "/novum/bin/python3", f"/tmp/{name}.py"], check=True)
         assert until(lambda: web("/apps/Chat/api/chats")[0] == 200, 60), "the core did not start"
+        inside("mkdir -p /home/agent/providers; " + "; ".join(f"""echo '{json.dumps({"address": a})}' > /home/agent/providers/{name}.json""" for name, a in PLACES.items()))
         if GROUP != "setup":
             inside("""echo '{"provider": "ollama", "model": "fake"}' | tee /home/agent/model.json > /home/agent/apps/repair/data/model.json""")
         assert until(lambda: "fake" in inside("curl -s http://127.0.0.1:9999/")), "the fake model did not start"

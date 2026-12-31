@@ -32,7 +32,7 @@ const chats = (() => {
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
     find: words => call("?find=" + encodeURIComponent(words)),        // [{id, text}]: the chats where that was said, and a piece of it. It can be in a side chat of it
     seen: chat => call(`/${chat}/seen`, {}),          // the user looks at it, so it is not unseen any more
-    follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, error, problems, stats}
+    follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, error, connect, problems, stats}
       let chat = none, draft = null, seen = false, turn = 0;        // While the agent writes a message, there is a draft too: {thinking, text}, so far
       const show = () => use(chat.running && draft?.at === chat.messages.length ? { ...chat, draft } : chat);
       const listen = async id => {                    // asks what is new, and gets the answer when there is something
@@ -87,7 +87,7 @@ const chats = (() => {
       const id = open();
       return id === undefined ? id : await novum.api(id ? `chats/${id}/model` : "model");
     }, use),
-    providers: () => novum.api("providers"),            // [{id, name, ready}]: what the user calls each, and if it is connected. novum.setup() lets the user connect one
+    providers: () => novum.api("providers"),            // [{id, name, ready}]: what the user calls each, and if it is connected. The view Providers/main lets the user connect one
     models: provider => novum.api("model/" + encodeURIComponent(provider)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
     efforts: (provider, model) => novum.api(`model/${encodeURIComponent(provider)}?efforts=${encodeURIComponent(model)}`),       // how much it can be asked to think, such as ["low", "high"]
     pick: async (provider, model, chat = open(), effort = "") => {        // another one answers in that chat from the next step, and in new ones. Without an effort, it thinks as much as it does by itself

@@ -3,14 +3,12 @@
 
 The name of this file says which service: the others in this folder, such as openrouter, are links to it. OpenAI and xAI have the Responses API. The rest
 have the older one, Chat Completions, each with something of its own. This file translates novum's format to both.
-The key is $OPENAI_API_KEY, with the name of the service in it, or the fake token that `secrets` lists."""
+It keeps the key in /home/agent/providers, in a file with its own name, such as openai.json, and the address of the service if it is not the usual one."""
 import base64
 import http.client
 import json
-import os
 import re
 import secrets
-import subprocess
 import sys
 import time
 import urllib.error
@@ -19,7 +17,6 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 NAME = Path(sys.argv[0]).name       # also the key under which its own data is kept in a message
-ADDRESSES = Path("/home/agent/addresses.json")      # where the services are that the user has the address of
 # key: the page where the user makes one. thinks: the field that has the thinking, and has to come back with it. pictures: how many the service takes.
 SERVICES = {
     "deepseek": {"name": "DeepSeek", "about": "", "url": "https://api.deepseek.com", "key": "https://platform.deepseek.com/api_keys", "thinks": "reasoning_content"},
@@ -33,9 +30,10 @@ SERVICES = {
 }
 SERVICE = SERVICES.get(NAME) or sys.exit(f"{NAME} is no service that this program knows. It knows {', '.join(SERVICES)}. Add yours to SERVICES in it")
 RESPONSES = NAME in ("openai", "xai")
+FILE = Path("/home/agent/providers", f"{NAME}.json")
 BIGGEST = 4_500_000             # bytes of a picture
 KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
-REFUSED = 3
+REFUSED, NOT_CONNECTED = 3, 4         # exit codes
 # OpenAI does not say how much its models take. The first that fits counts
 LIMITS = {r"gpt-([6-9]|\d\d|5\.[4-9])": 922_000, r"gpt-5": 272_000, r"gpt-4\.1": 1_000_000, r"gpt-4o": 128_000, r"o\d": 200_000}
 # Names of models that are not for a chat
@@ -52,34 +50,26 @@ class FailedError(Exception):
         self.said, self.code = said, code
 
 
-def saved_address():
+def read():
+    """{"token", "address"}, as --connect kept them. When that runs, what it is given counts too, and null takes one away."""
     try:
-        return json.loads(ADDRESSES.read_text()).get(NAME) or ""
-    except (OSError, ValueError, AttributeError):
-        return ""
+        config = dict(json.loads(FILE.read_text()))
+    except (OSError, ValueError, TypeError):
+        config = {}
+    if sys.argv[1:] == ["--connect"]:
+        config.update(json.load(sys.stdin))
+    return {k: v.strip() for k, v in config.items() if isinstance(v, str) and v.strip()}
 
 
-URL = (os.environ.get(f"{NAME.upper()}_BASE_URL") or SERVICE["url"] or saved_address()).rstrip("/")
-
-
-def secret(url):
-    """The key for this address, as `secrets` lists it, and the name it has there."""
-    if own := os.environ.get(f"{NAME.upper()}_API_KEY"):
-        return own, NAME
-    listed = subprocess.run(["/core/tools/secrets", "--json"], capture_output=True, text=True, check=False)
-    found = [k for k in json.loads(listed.stdout or "[]") if urlsplit(url).netloc in k["hosts"]]
-    if not found and listed.returncode:
-        raise FailedError("The secrets do not work right now.", listed.stderr.strip())
-    return (found[0]["fake"], found[0]["name"]) if found else ("", NAME)
+CONFIG = read()
+URL, KEY = (CONFIG.get("address") or SERVICE["url"]).rstrip("/"), CONFIG.get("token")
+URL += "/v1" if NAME == "other" and URL and not urlsplit(URL).path else ""      # people leave this out
 
 
 def send(path, body=None, wait=15):
-    if not URL:
-        raise FailedError("There is no address yet. Set it in Model providers.")
-    key, _ = secret(URL)
-    if not key and SERVICE["key"]:
-        raise FailedError(f"There is no key for {SERVICE['name']} yet. Add one in Model providers.")
-    headers = {"Content-Type": "application/json", "User-Agent": "agent/1", **({"Authorization": f"Bearer {key}"} if key else {})}      # some refuse the name that Python gives
+    if not (KEY if SERVICE["url"] else URL):
+        raise FailedError(f"{SERVICE['name']} is not connected yet. Connect it in Model providers.", code=NOT_CONNECTED)
+    headers = {"Content-Type": "application/json", "User-Agent": "agent/1", **({"Authorization": f"Bearer {KEY}"} if KEY else {})}      # some refuse the name that Python gives
     return urllib.request.urlopen(urllib.request.Request(URL + path, None if body is None else json.dumps(body).encode(), headers), timeout=wait)
 
 
@@ -106,8 +96,9 @@ def reason(text):
 def plain(status, text, model=""):
     """The failure for the user, with what they can do, and what the service said."""
     said, codes = reason(text)
-    name, all_said = who(), f"{codes} {said}".lower()
+    name, all_said, code = who(), f"{codes} {said}".lower(), REFUSED if status in (400, 413, 422) else 1
     if status == 401 or "api key" in all_said:
+        code = NOT_CONNECTED
         why = f"{name} does not accept the key. Replace it in Model providers." if SERVICE["key"] else f"{name} wants a key, or does not accept the one it got."
     elif status == 403:
         why = f"{name} does not allow this."
@@ -123,7 +114,7 @@ def plain(status, text, model=""):
         why = f"{name} has a problem right now. Try again later."
     else:
         why = f"{name} does not accept this: {' '.join(said.split())[:300]}"
-    return FailedError(why, f"{name} returned {status}: {said[:1000]}", REFUSED if status in (400, 413, 422) and "api key" not in all_said else 1)
+    return FailedError(why, f"{name} returned {status}: {said[:1000]}", code)
 
 
 def lost(error):
@@ -196,34 +187,22 @@ def about(model):
 
 # ---- the setup ----
 
-def setup(address=""):
-    """What the setup screen needs to know."""
-    url = address or URL
-    try:
-        key, name = secret(url) if url else ("", NAME)
-    except FailedError:
-        key, name = "", NAME
-    out = {"name": SERVICE["name"], "about": SERVICE["about"], "ready": bool(URL and (key or not SERVICE["key"])),
-           "key": {"name": name, "saved": bool(key), "host": urlsplit(url).netloc, "header": "Authorization", "page": SERVICE["key"]}}
+def setup():
+    """What the user calls it, what it needs, and if it has that."""
+    secret = {"host": urlsplit(URL).netloc, "header": "Authorization", "page": SERVICE["key"]}
+    out = {"name": SERVICE["name"], "about": SERVICE["about"], "ready": bool(KEY if SERVICE["url"] else URL), "secret": secret}
     if not SERVICE["url"]:
-        out["address"] = {"now": URL, "example": "http://192.168.1.20:1234/v1", "about": "For LM Studio, vLLM and the like."}
+        return {**out, "address": {"now": URL, "example": "http://192.168.1.20:1234/v1", "about": "For LM Studio, vLLM and the like."}}
     return out
 
 
-def connect(address):
-    """Saves the address if a service answers there."""
-    address = address.strip().rstrip("/")
-    if not re.match(r"https?://[^/\s]+", address):
+def connect():
+    """Keeps the token and the address if they work."""
+    if URL and not re.match(r"https?://[^/\s]+", URL):
         raise FailedError("That is not an address. It starts with http:// or https://.")
-    address += "" if urlsplit(address).path else "/v1"      # people leave this out
-    tried = subprocess.run([sys.argv[0], "--list"], env={**os.environ, f"{NAME.upper()}_BASE_URL": address}, capture_output=True, text=True, check=False)
-    if tried.returncode:
-        raise FailedError(tried.stderr.strip())
-    try:
-        known = json.loads(ADDRESSES.read_text())
-    except (OSError, ValueError):
-        known = {}
-    ADDRESSES.write_text(json.dumps({**known, NAME: address}, indent=2) + "\n")
+    models()
+    FILE.parent.mkdir(exist_ok=True)
+    FILE.write_text(json.dumps(CONFIG, indent=2) + "\n")
 
 
 # ---- the question ----
@@ -233,7 +212,9 @@ def show(**piece):
 
 
 def ask(model, messages, tools, effort):
-    more = {"reasoning": {"effort": "none" if effort == "off" else effort}} if effort and NAME == "openrouter" else {}
+    if effort and NAME != "openrouter":
+        raise FailedError(f"{model} cannot be asked to think like this: {effort}. {who()} does not say what it can.", code=REFUSED)
+    more = {"reasoning": {"effort": "none" if effort == "off" else effort}} if effort else {}
     make, read = (responses_body, read_responses) if RESPONSES else (chat_body, read_chat)
     body, attempt, pictures = {**make(model, messages, tools, True), **more}, 0, any(paths(m) for m in messages)
     while True:
@@ -247,7 +228,7 @@ def ask(model, messages, tools, effort):
         except urllib.error.HTTPError as e:
             text = e.read().decode(errors="replace")
             failure, codes = plain(e.code, text, model), " ".join(reason(text)).lower()
-            if e.code in (400, 422) and without(body, codes):
+            if e.code in (400, 422) and not effort and without(body, codes):
                 continue
             if pictures and e.code in (400, 404, 415, 422, 500) and re.search(r"image|picture|vision|multimodal|modalit|content", codes):
                 body, pictures = {**make(model, messages, tools, False), **more}, False
@@ -572,17 +553,17 @@ def picture(path):
 def main(args):
     if args == ["--list"]:
         print("\n".join(models()))
-    elif args[:1] == ["--setup"] and len(args) < 3:
-        print(json.dumps(setup(*args[1:])))
-    elif args[:1] == ["--connect"] and len(args) == 2 and not SERVICE["url"]:
-        connect(args[1])
+    elif args == ["--setup"]:
+        print(json.dumps(setup()))
+    elif args == ["--connect"]:
+        connect()
     elif len(args) == 2 and args[0] == "--about":
         print(json.dumps(about(args[1])))
     elif len(args) == 1 and not args[0].startswith("-"):
         asked = json.load(sys.stdin)
         print(json.dumps(ask(args[0], asked["messages"], asked.get("tools") or [], asked.get("effort"))))
     else:
-        sys.exit(f"Use: {NAME} MODEL < CONVERSATION, {NAME} --about MODEL, {NAME} --list, or {NAME} --setup")
+        sys.exit(f"Use: {NAME} MODEL < CONVERSATION, {NAME} --about MODEL, {NAME} --list, {NAME} --setup, or {NAME} --connect < CONFIG")
 
 
 try:

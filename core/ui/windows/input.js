@@ -3,12 +3,12 @@
 import { closeMenu, mac, menu, popup, redraw, save, stage, state } from "./common.js";
 import { commandCenter, launch } from "./command-center.js";
 import { drag, float, stopDrag } from "./drag.js";
+import { openLooks } from "./looks.js";
 import { arrangements } from "./menus.js";
 import { drawn } from "./place.js";
-import { openSetup } from "./setup.js";
 import { enter, wanted } from "./spaces.js";
-import { close, drop, fill, full, has, homeOf, leaves, minimize, others, part, raise, setPlace, show, shown, tile } from "./tree.js";
-import { share, tell } from "./views.js";
+import { close, drop, fill, full, has, homeOf, leaves, minimize, others, part, raise, ready, setPlace, show, shown, tile } from "./tree.js";
+import { go, share, tell } from "./views.js";
 
 // The keys, with Alt and Shift held, or Control and Option on a Mac. They are for the view that the user is in. novum.js passes them on from inside a view.
 // Control and K, or Command and K on a Mac, is the command center.
@@ -55,12 +55,17 @@ addEventListener("message", e => {
   if (!f || e.data?.novum !== 1) return;
   f.said = true;
   if (typeof e.data.share === "string") share(e.data.share, e.data.value);
+  else if (e.data.close) {
+    if (state.layout.fill === f.dataset.name) delete state.layout.fill;       // the windows come back, and not the tab beside it
+    close(f.dataset.name);
+    if (typeof e.data.show === "string") go(e.data.show);
+  }
   else if (typeof e.data.show === "string") {
-    const { show: name } = e.data, asks = f.dataset.name;
-    if (homeOf(asks) || homeOf(name)) { state.front = name; show(name); }
+    const { show: name, fill: whole } = e.data, asks = f.dataset.name;
+    if (homeOf(asks) || homeOf(name)) { state.front = name; show(name); if (whole && ready(name)) fill(name); }
     else { wanted.add(others().some(s => has(s, name)) ? name : asks); redraw(); }      // it is in another space: that gets a dot, and the user stays where they are
   }
-  else if (e.data.setup) openSetup();
+  else if (e.data.looks) openLooks();
   else if (e.data.key === "KeyK") launch();
   else if (KEYS.test(e.data.key)) { state.current = f.dataset.name; key(e.data.key); }
   else tell(f);

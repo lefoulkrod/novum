@@ -5,10 +5,12 @@ from concurrent.futures import ThreadPoolExecutor
 from harness import (
     chat,
     check,
+    connecting,
     finish,
     inside,
     requests,
     say,
+    secrets,
     until,
     web,
 )
@@ -39,8 +41,11 @@ def test_models():
     known = {p["id"]: (p["name"], p["ready"]) for p in json.loads(web("/apps/Chat/api/providers")[1])}
     check("the providers say what they are called and if they are connected", len(known) == 10 and known["ollama"] == ("Ollama", True) and known["xai"] == ("xAI", False), known)
     check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))       # and not those that can use no tools
-    check("one that cannot says why", "There is no key" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
-    inside("mkdir -p /home/agent/keys; echo key > /home/agent/keys/anthropic; mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
+    check("one that cannot says why", "not connected yet" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
+    secrets("add", "--header", "X-Api-Key", "claude", "127.0.0.1:9998", answers="real-key\n")
+    inside("mkdir -p /home/agent/apps/Chat/data/plugins/limit; printf '#!/bin/sh\\necho $TOKENS_USED of $TOKENS_LIMIT > /tmp/limit\\n' > /home/agent/apps/Chat/data/plugins/limit/after; chmod +x /home/agent/apps/Chat/data/plugins/limit/after")
+    said = connecting("connect", "anthropic")
+    check("a provider is given the token of its secret", said == {"problem": None}, said)
     check("only models that work are listed", models("anthropic")["models"] == ["claude-new", "claude-small"], models("anthropic"))
     check("a model that is not there cannot be picked", pick("none", "x") == 400 and pick("ollama", "") == 400 and pick("ollama", 5) == 400)
 
@@ -96,7 +101,7 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
         web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
     def printed(tool, model):
         asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": "BREAK"}]}
-        return [json.loads(line) for line in inside(f"ANTHROPIC_API_KEY=key /core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
+        return [json.loads(line) for line in inside(f"/core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}'").splitlines()]
     expected = (("ollama", "fake", [{"thinking": "hm"}, {"text": "do"}, {"again": True}, {"thinking": "hm"}, {"text": "do"}, {"text": "ne"}]),
                 ("anthropic", "claude-new", [{"thinking": "thought 1"}, {"again": True}, {"thinking": "thought 1"}, {"text": "claude is"}, {"text": " done"}]))
     with ThreadPoolExecutor() as pool:
@@ -117,9 +122,10 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     wrong = [r["wrong"] for r in map(json.loads, inside("cat /tmp/claude.jsonl").splitlines()) if r["wrong"]]
     check("Claude is never sent what it does not take", not wrong, wrong)
 
-    inside("echo bad > /home/agent/keys/anthropic")
+    inside("sed -i s/novum-claude/novum-bad/ /home/agent/providers/anthropic.json")
     web("/apps/Chat/api/chats/badkey", {"text": "hello"})
-    check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or "") or "headers" in (chat("badkey")["error"] or ""), chat("badkey"))
+    check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or ""), chat("badkey"))
+    check("and that they can connect it", chat("badkey")["connect"] and not chat("models")["connect"], chat("badkey"))
     check("the picker says so too", "invalid x-api-key" in models("anthropic")["problem"], models("anthropic"))
 
     inside("""cat > /home/agent/providers/parrot <<'X'
@@ -138,4 +144,4 @@ chmod +x /home/agent/providers/parrot; echo '{"provider": "parrot", "model": "po
     say("parrot1", "true")
     data = finish("parrot1")
     check("nor when it is gone", (data["error"] or "").startswith("The program parrot is not there any more."), data)
-    inside(f"mv /tmp/model.json {picked}; rm -r /home/agent/keys /home/agent/apps/Chat/data/plugins/limit")
+    inside(f"sed -i s/novum-bad/novum-claude/ /home/agent/providers/anthropic.json; mv /tmp/model.json {picked}; rm -r /home/agent/apps/Chat/data/plugins/limit")

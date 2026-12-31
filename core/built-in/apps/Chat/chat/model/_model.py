@@ -11,11 +11,15 @@ from chat.plugins import Tools
 from chat.problems import Problems
 from chat.programs import Programs
 
-REFUSED = 3     # the exit code of a provider that says that the model will not take these messages. /core/help/providers.md says what it does
+REFUSED, NOT_CONNECTED = 3, 4       # exit codes of a provider. /core/help/providers.md says what it does
 
 
 class RefusedError(Exception):
     """The model will not take these messages. The first line says why to the user, and the rest is what the service said."""
+
+
+class NotConnectedError(Exception):
+    """The user has to connect the provider first, or again. The lines are the same."""
 
 
 class StoppedError(Exception):
@@ -46,7 +50,7 @@ class Model:
             try:
                 said = json.loads(self._run(self._providers.find(name), "--setup"))
                 return {"id": name, "name": str(said["name"]), "ready": bool(said["ready"])}
-            except (NoAnswerError, RefusedError, ValueError, LookupError, TypeError):
+            except (NoAnswerError, NotConnectedError, RefusedError, ValueError, LookupError, TypeError):
                 return {"id": name, "name": name.capitalize(), "ready": True}
 
         with ThreadPoolExecutor(16) as pool:
@@ -80,7 +84,7 @@ class Model:
         """The names of the models of a provider, or why it cannot say."""
         try:
             return {"models": self._run(self._providers.find(provider), "--list").split("\n"), "problem": None}
-        except (NoAnswerError, RefusedError) as e:
+        except (NoAnswerError, NotConnectedError, RefusedError) as e:
             return {"models": [], "problem": str(e)}
 
     def efforts(self, provider: str, model: str) -> list[str]:
@@ -92,7 +96,7 @@ class Model:
         """What a provider says about a model. Nothing if it cannot."""
         try:
             said = json.loads(self._run(self._providers.find(provider), "--about", model))
-        except (NoAnswerError, RefusedError, ValueError):
+        except (NoAnswerError, NotConnectedError, RefusedError, ValueError):
             return {}
         return said if isinstance(said, dict) else {}
 
@@ -195,4 +199,4 @@ def _check(program: Path, code: int, wrong: str) -> None:
     if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
         why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {code}."
     said = f"{why}\n{rest.strip()[-1000:]}".strip()
-    raise RefusedError(said) if code == REFUSED else NoAnswerError(said)
+    raise {REFUSED: RefusedError, NOT_CONNECTED: NotConnectedError}.get(code, NoAnswerError)(said)

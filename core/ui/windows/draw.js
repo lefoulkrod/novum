@@ -3,9 +3,9 @@
 import { $, el, icon, stage, state } from "./common.js";
 import { chooseSpace, launch } from "./command-center.js";
 import { drag, moveBar, startBar, startEdge, startMove } from "./drag.js";
+import { picking } from "./looks.js";
 import { choose, chooseBar } from "./menus.js";
 import { drawn, edgeAt, placeBar, placeView, put } from "./place.js";
-import { settingUp } from "./setup.js";
 import { enter, wanted, wants } from "./spaces.js";
 import { arrange, close, everywhere, fill, full, label, leaves, minimize, openTab, others, pick, show, shown, thin } from "./tree.js";
 import { frameFor, frames, tell } from "./views.js";
@@ -90,7 +90,7 @@ function drawSpaces() {                               // the bar on top has the 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 function morph() {                                    // draw, and let the browser slide what moved to its new place
   // Meanwhile nothing on the page can be clicked. So not when there was nothing before, or when nobody sees it
-  if (!document.startViewTransition || calm.matches || drag || document.hidden || !drawn.groups.length || settingUp()) return draw();
+  if (!document.startViewTransition || calm.matches || drag || document.hidden || !drawn.groups.length || picking()) return draw();
   let done = false;
   document.startViewTransition(() => { done = true; draw(); }).ready.catch(() => {});      // it is skipped when the next one starts
   setTimeout(() => done || draw(), 300);             // a page that is not being painted would wait for this

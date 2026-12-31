@@ -1,0 +1,130 @@
+#!/novum/bin/python3
+"""What the view of Model providers runs. Each prints JSON. A problem is null if there is none, and its first line is for the user.
+
+providers list                     {"picked": {"provider", "model"} or null, "providers": what each says with --setup, and its id, and the name of its secret and if it is saved}
+providers secret HOST HEADER       {"name": of the secret that is for these, or null}
+providers connect NAME [ADDRESS]   {"problem"}. Gives a provider the fake token of its secret, and the address, and the provider keeps them if they work
+providers models NAME              {"models": [name], "problem"}
+providers pick NAME MODEL          {"problem"}. Sends the model a message. If there is an answer, new chats and repair use it
+
+A provider does not know of the secrets, and they do not know of providers. This is what looks at both, and only when the user connects one."""
+import json
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HOME = Path("/home/agent")
+FOLDERS = (HOME / "providers", Path("/core/built-in/providers"))        # one of the agent's runs instead of a built-in one with the same name
+PICKED = (HOME / "model.json", HOME / "apps" / "repair" / "data" / "model.json")       # what new chats begin with, and what repair uses
+LAST = "other"                  # the provider for all the rest comes last. The others are in the order of their names
+QUICK, LONG = 40, 180           # seconds for a provider to say something about itself, and for a model to answer. One on a slow computer has to be loaded first
+USUAL = "Authorization"         # the header that any secret can go in
+# It has a tool, because a model that can use none is of no use to an agent
+TEST = {"messages": [{"role": "user", "content": "This is a test. Say hello in one word."}],
+        "tools": [{"type": "function", "function": {"name": "shell", "description": "Runs a command", "parameters": {
+            "type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}}]}
+
+
+def find(name):
+    return next((f for f in (folder / name for folder in FOLDERS) if f.is_file() and os.access(f, os.X_OK)), None)
+
+
+def run(name, *args, given="", wait=QUICK):
+    """What a provider prints, and why it failed if it did."""
+    program = find(name)
+    if not program:
+        return "", f"There is no {name}."
+    try:
+        done = subprocess.run([program, *args], input=given, capture_output=True, text=True, errors="replace", timeout=wait, check=False)
+    except subprocess.TimeoutExpired:
+        return "", f"There was no answer in {wait} seconds. Try again."
+    except (OSError, ValueError) as e:
+        return "", f"The program {name} does not start.\n{e}"
+    wrong = done.stderr.strip()
+    if done.returncode == 0:
+        return done.stdout.strip(), None
+    return "", f"The program {name} does not work.\n{wrong[-1000:]}" if not wrong or wrong.startswith("Traceback") else wrong[:1000]
+
+
+def setup(name):
+    """What it says of itself. Nothing if it does not. Then it works, but the user cannot connect it here."""
+    try:
+        said = json.loads(run(name, "--setup")[0])
+        return said if said["name"] and all(isinstance(said.get(k) or {}, dict) for k in ("secret", "address")) else {}
+    except (ValueError, LookupError, TypeError):
+        return {}
+
+
+def secrets():
+    listed = subprocess.run(["/core/tools/secrets", "--json"], capture_output=True, text=True, check=False)
+    return json.loads(listed.stdout) if listed.returncode == 0 else []
+
+
+def fits(saved, host, header):
+    """The secret for a host and a header."""
+    return next((s for s in saved if host and host in s["hosts"] and (header or USUAL).lower() in (s["header"].lower(), USUAL.lower())), None)
+
+
+def everything():
+    names = sorted({f.name for folder in FOLDERS for f in folder.glob("[!.]*") if find(f.name)})
+    with ThreadPoolExecutor(16) as pool:
+        saved = pool.submit(secrets)
+        found = [about(name, said, saved.result()) for name, said in zip(names, pool.map(setup, names), strict=True) if said]
+    try:
+        now = json.loads(PICKED[0].read_text())
+        picked = {k: now[k] for k in ("provider", "model")} if now["provider"] and now["model"] else None
+    except (OSError, ValueError, LookupError, TypeError):
+        picked = None
+    return {"picked": picked, "providers": sorted(found, key=lambda p: (p["id"] == LAST, str(p["name"]).lower()))}
+
+
+def about(name, said, saved):
+    if said.get("secret"):
+        own = fits(saved, said["secret"].get("host"), said["secret"].get("header"))
+        said["secret"].update(name=own["name"] if own else name, saved=bool(own))
+    return {**said, "id": name}
+
+
+def connect(name, address=""):
+    said = setup(name)
+    given, secret = {"address": address.strip()} if address else {}, said.get("secret")
+    if secret:
+        own = fits(secrets(), urlsplit(address.strip()).netloc if address else secret.get("host"), secret.get("header"))
+        given["token"] = own["fake"] if own else None      # not the one of the address before
+    return run(name, "--connect", given=json.dumps(given))[1]
+
+
+def models(name):
+    said, problem = run(name, "--list")
+    return {"models": said.splitlines(), "problem": problem}
+
+
+def pick(name, model):
+    problem = run(name, model, given=json.dumps(TEST), wait=LONG)[1]
+    if not problem:
+        for file in PICKED:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            new = file.with_name(f".{file.name}.{time.time_ns()}")      # so that nobody reads half of it
+            new.write_text(json.dumps({"provider": name, "model": model}, indent=2) + "\n")
+            new.replace(file)
+    return problem
+
+
+match sys.argv[1:]:
+    case ["list"]:
+        answer = everything()
+    case ["secret", host, header]:
+        answer = {"name": (fits(secrets(), host, header) or {}).get("name")}
+    case ["connect", name, *address] if len(address) < 2:
+        answer = {"problem": connect(name, *address)}
+    case ["models", name]:
+        answer = models(name)
+    case ["pick", name, model]:
+        answer = {"problem": pick(name, model)}
+    case _:
+        sys.exit(__doc__)
+print(json.dumps(answer))

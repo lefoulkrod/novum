@@ -2,7 +2,7 @@
 
 A provider is an executable program that talks to one service. Whatever runs an agent, like the loop of Chat, uses any of them in the same way, and knows nothing about the service. Your own programs can too. Those that come with novum are in /core/built-in/providers. `openai` is the one to copy for a service with an API like OpenAI's.
 
-One in /home/agent/providers is in the picker of Chat at once. If it has the name of a built-in one and fails, the built-in one is used and you are told. Get the key with `secrets`.
+One in /home/agent/providers is in the picker of Chat at once. If it has the name of a built-in one and fails, the built-in one is used and you are told.
 
 ## What it does
 
@@ -11,9 +11,21 @@ One in /home/agent/providers is in the picker of Chat at once. If it has the nam
 | `NAME --list` | Prints the names of its models, one on each line |
 | `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true, "efforts": ["low", "high"]}`: the most tokens the model takes, or 0 if that is not known, if it can see pictures, or null if that is not known, and how much it can be asked to think. Without `efforts`, or with fewer than two, Chat does not let the user pick |
 | `NAME MODEL < CONVERSATION` | Prints the next message as it comes, and what it cost |
-| `NAME --setup` | Prints what novum needs to show it to the user in Model providers |
+| `NAME --setup` | Prints what it is called, what it needs, and if it has that |
+| `NAME --connect < CONFIG` | Checks what it is given, such as with `--list`, and keeps it if it works |
 
-If it fails, it says why in its errors and ends with an exit code. The first line is for the user, in plain words and with what they can do, such as "Ollama does not answer. Check that it is running." What the service said comes on the lines after it. Chat shows the first line, and the rest when the user asks for it. Code 3 means that the model refuses these messages, so that asking again does not help.
+The first and the third are needed. One without `--about` has no known limit, and one without `--setup` works but is not in Model providers.
+
+If it fails, it says why in its errors and ends with an exit code. The first line is for the user, in plain words and with what they can do, such as "OpenAI does not answer. Try again." What the service said comes on the lines after it. Chat shows the first line, and the rest when the user asks for it.
+
+| Exit code | |
+|---|---|
+| 0 | It worked |
+| 3 | The model refuses these messages, or does not know this `effort`. To ask again does not help |
+| 4 | It is not connected, or its token is not accepted. Chat shows a button for Model providers |
+| 1, or another one | Anything else, such as a service that does not answer or an account without credit |
+
+Once it is connected, you just run it, from any program or a terminal:
 
 ```bash
 echo '{"messages": [{"role": "user", "content": "Say hello"}]}' | /core/built-in/providers/anthropic claude-haiku-5-5
@@ -59,15 +71,31 @@ JSON objects, one on each line, each printed as soon as it is there:
 - `time` is when it began. `tokens_in` counts all that the model read, also what the service had remembered.
 - Some services want data back unchanged in the next step, such as signed thinking. A provider keeps that in the message, in `kept` under its own name, such as `"kept": {"anthropic": [...]}`. It comes back with the message.
 
-## The setup
+## How it is connected
 
-With `--setup`, a provider says how the user connects it in Model providers. Without that it works, but is not there. A view can open Model providers with `novum.setup()`. What the user picks there is in /home/agent/model.json, and new chats use it.
+A provider keeps what it needs in a config file of its own, and runs no other program of novum. Those that come with novum have it in /home/agent/providers under their name, such as `openai.json`:
+
+```json
+{"token": "novum-openai-...", "address": "http://192.168.1.20:1234/v1"}
+```
+
+`token` is the fake one that `secrets` lists. It works like the real one, and stays the same when the user replaces the secret. `address` is only there if the service is not at the usual one.
+
+`NAME --connect` reads such an object. What is not in it stays as it was, and `null` takes it away. If it does not work, the provider fails as usual and keeps what it had:
+
+```bash
+echo '{"address": "http://192.168.1.20:11434"}' | /core/built-in/providers/ollama --connect
+```
+
+`NAME --setup` prints what the user needs for that. It asks nobody, so `ready` only says that the provider was connected, and not that the service answers:
 
 ```json
 {"name": "OpenAI", "about": "GPT", "ready": false,
- "key": {"name": "openai", "saved": false, "host": "api.openai.com", "header": "Authorization", "page": "https://platform.openai.com/api-keys"}}
+ "secret": {"host": "api.openai.com", "header": "Authorization", "page": "https://platform.openai.com/api-keys"}}
 ```
 
-- `name` is what the user sees, and `about` a few words, or nothing. `ready` says if it can be asked now.
-- `key` is for the Secrets window: the name to save the key under, or the one that it has there if it is saved, the only host that it is for, which must be the one that the program calls, and the header that it goes in. `page` is where the user makes a key.
-- If the user has to say where the service is, there is also `address`: `{"now": "...", "example": "http://192.168.1.20:1234/v1", "about": "For LM Studio, vLLM and the like."}`. Then `NAME --connect ADDRESS` checks one and keeps it, or fails with the reason. `NAME --setup ADDRESS` says which key goes with an address before it is kept.
+- `name` is what the user sees, and `about` a few words, or nothing.
+- `secret` is the one that it needs: the only host that it is for, which must be the one that the program calls, and the header that it goes in. `page` is where the user makes one. Leave `secret` out if it needs none.
+- If the user has to say where the service is, there is also `address`: `{"now": "", "example": "http://192.168.1.20:1234/v1", "about": "For LM Studio, vLLM and the like."}`. `now` is the one that it has, and `usual` one to begin with. The secret is then for the host of that address, and the user can leave it out.
+
+Model providers is the app that does this with the user: it asks for the secret, gives its fake token to `--connect`, and lets the user pick a model. A view opens it with `novum.show("Providers/main")`. The rest works without it. The model that new chats begin with is in /home/agent/model.json, and the one that repair uses in /home/agent/apps/repair/data/model.json.

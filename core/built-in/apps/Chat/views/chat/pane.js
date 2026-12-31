@@ -90,7 +90,7 @@ export function pane(root, more) {
       : news && t.answer.length && !t.stopped ? row("ready", icon("check"), t.asks.length ? `The answer to “${titleOf(t)}” is ready` : `New: “${titleOf(t)}”`) : [];
   }
   function failed(error) {
-    const box = el("div", "error"), other = press("retry", "", "Model providers", () => novum.setup()), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
+    const box = el("div", "error"), other = press("retry", "", chat.connect ? "Connect" : "Model providers", () => novum.show("Providers/main")), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
     box.append(retry, other, inline(first(error), el("span")));
     if (about(error)) {
       const more = el("details");

@@ -26,7 +26,7 @@ def test_views():
 echo secret > /home/agent/apps/secret.json''')
     def listed():
         return json.loads(web("/api/views")[1])
-    found = {v["name"]: v for v in listed()["views"] if v["app"] != "Chat"}
+    found = {v["name"]: v for v in listed()["views"] if v["app"] not in ("Chat", "Providers")}
     check("views are listed", found["To do/main"]["page"] == "views/main.html" and not found["To do/main"]["problem"], found)
     check("an app with nothing in it is reported", found["empty"]["problem"] and until(lambda: "it needs" in problems().get("apps/empty", "")), found)
     check("an app can have more views, with titles of their own", {n: (v["title"], v["page"]) for n, v in found.items() if v["app"] == "two"} == {"two/a": ("First & best", "views/a.html"), "two/b": ("two/b", "views/b.html")}, found)

@@ -8,7 +8,6 @@ from server.layout import Layout, Looks
 from server.logs import Logs
 from server.problems import Problems
 from server.programs import Programs
-from server.providers import Providers
 from server.watch import Watch
 
 
@@ -23,7 +22,6 @@ class Site:
     layout: Layout
     looks: Looks
     programs: Programs
-    providers: Providers
     problems: Problems
     logs: Logs
     repairs: Path       # the file that says what is being repaired. See core/repair
@@ -38,7 +36,7 @@ class Site:
         name, file, _ = self.looks.picked()
         look = {"name": name, "picked": self.looks.file.is_file(), "version": f"{name} {file.stat().st_mtime_ns}" if file else None}
         return {"views": self.apps.views(), "layout": place, "first": self.layout.first(), "version": version, "problem": wrong, "style": style, "look": look,
-                "release": self.release, "setup": self.providers.missing(), "problems": self.problems.all(), "repair": self._repair()}
+                "release": self.release, "problems": self.problems.all(), "repair": self._repair()}
 
     def _repair(self) -> dict[str, Any] | None:
         """What the box about repairs shows, if there is one now."""
