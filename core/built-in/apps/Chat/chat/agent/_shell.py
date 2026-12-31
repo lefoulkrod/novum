@@ -35,9 +35,9 @@ class Shell:
             "name": "shell",
             "description": f"Run a bash command. You are an ordinary user, and can use sudo. Each call is a new shell in {self._home}. If a command takes longer "
                            "than wait, it goes on in the background, and you get its pid and output file. You get a message when it "
-                           "ends, even after you have answered the user, so do not keep checking on it. Several calls in one step run one after another, "
-                           "and if one takes longer than its wait, those after it are not run. To run things side by side, start them with & in one "
-                           "command that ends with `wait`, or give each call a wait of 0. To see a picture, run `look FILE`.",
+                           "ends, even after you have answered the user, so do not keep checking on it. Several calls in one step run side by side, "
+                           "at the same time. When one needs another to be done first, put both in one command, or make the second call in your next "
+                           "step. To see a picture, run `look FILE`.",
             "parameters": {"type": "object", "required": ["command"], "properties": {
                 "command": {"type": "string"},
                 "why": {"type": "string", "description": "What it is for, in a few words. The user reads this instead of the command, "
@@ -46,8 +46,8 @@ class Shell:
                                                           f"keeps running, and more when you can do nothing until it is done."}}},
         }}
 
-    def run(self, cid: str, turn: Turn, command: str, wait: Any, notify: Notify) -> tuple[dict[str, Any], bool]:
-        """Run a command. Gives what the model is told, and whether it went to the background without the model asking.
+    def run(self, cid: str, turn: Turn, command: str, wait: Any, notify: Notify) -> dict[str, Any]:
+        """Run a command. Gives what the model is told. It can run several at the same time.
         notify is called when a command in the background ends."""
         try:
             wait = WAIT if wait is None else float(wait)
@@ -59,7 +59,7 @@ class Shell:
         except OSError as e:        # such as when its first line names a program that is not there
             if self._gave_up(tool, str(e)):
                 return self.run(cid, turn, command, wait, notify)
-            return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}, False
+            return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}
         began, first = time.monotonic(), _first(proc)
         hurried = False
         while not first.ready(0.02):
@@ -75,7 +75,7 @@ class Shell:
             self._programs.kill(proc)
             why = f"the shell stopped with exit code {proc.wait()}"
             note = f". This was your own, {tool}. The built-in one runs until you change it" if self._gave_up(tool, why) else ""
-            return {"role": "tool", "tool_name": "shell", "content": f"[{why}, the result is not known{note}]"}, False
+            return {"role": "tool", "tool_name": "shell", "content": f"[{why}, the result is not known{note}]"}
         self._problems.set("shell", self._wrong if self._broken else None)
         status = said["status"]
         if said["running"]:
@@ -90,7 +90,7 @@ class Shell:
         result: dict[str, Any] = {"role": "tool", "tool_name": "shell", "content": f"{said['content']}\n[{status}]".strip()}
         if said["images"]:
             result["images"] = said["images"]
-        return result, said["running"] and wait > 0
+        return result
 
     def _pick(self) -> Path:
         tool = self._tools.find("shell")

@@ -23,13 +23,18 @@ from harness import (
 )
 
 
-def test_order():
-    say("zero", {"together": [["sleep 3333", 0], "echo next"]}, "pkill -xf 'sleep 3333'")
-    o = outputs("zero")
-    check("wait 0 does not hold up the next command", "still running" in o[0] and "next" in o[1], o)
-    say("order", {"together": [["sleep 3; echo x > /tmp/first", 1], "touch /tmp/second"]})
-    o = outputs("order")
-    check("a command does not run while the one before it is unexpectedly still going", "not run" in o[1] and "No such file" in inside("ls /tmp/second"), o)
+def test_side_by_side():
+    say("both", {"together": [["until [ -e /tmp/second ]; do sleep 0.1; done; echo one", 20], "touch /tmp/second; echo two"]})
+    o = outputs("both")
+    check("the commands of one step run side by side, and their results keep the order", o == ["one\n\n[exit code 0]", "two\n\n[exit code 0]"], o)
+    say("longer", {"together": [["sleep 4", 1], "echo next"]})
+    o = outputs("longer")
+    check("one that takes too long does not stop the others", "still running" in o[0] and "next" in o[1], o)
+    say("halted", {"together": [["sleep 71", 600], ["sleep 72", 600]]})
+    until(lambda: len(inside("pgrep -xf 'sleep 7[12]'").split()) == 2)
+    web("/apps/Chat/api/chats/halted/stop", {})
+    o = outputs("halted")
+    check("stop ends all of them", len(o) == 2 and not inside("pgrep -xf 'sleep 7[12]'").strip(), o)
 
 
 def test_edit():
