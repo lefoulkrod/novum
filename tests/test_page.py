@@ -279,7 +279,7 @@ def test_going_on():
         expect(view.locator("#main .answer")).to_contain_text("Three days")
         expect(waits).to_be_visible()
         inside("touch /tmp/goes")
-        expect(view.locator("#main .earlier")).to_have_text("Three days")
+        expect(view.locator("#main .earlier")).to_contain_text("Three days")        # the fake model also repeats what plugins say
         expect(waits).to_be_hidden()
         expect(stop).to_be_hidden()
         expect(view.locator("#main .marks button")).to_have_count(2)
