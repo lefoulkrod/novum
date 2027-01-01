@@ -41,6 +41,18 @@ You can edit a chat, also your own while you work in it. Keep every line, becaus
 
 `ID_side_LETTERS.jsonl` is a question about another chat. Its first line is no message, but `{"from": "ID", "until": TIME, "words", "about"}`: it knows what that chat had until then, the words that it is about, and the time of a message near them. The message with `side` is where its own begin. When the user tells the other chat what came out of it, that message has `from_side`.
 
+## Views
+
+`novum.show("Chat/chat#ID")` opens a chat, and `novum.show("Chat/chat#")` a new one. `Chat/chat#ID/TIME/WORDS` goes to the message that was written at that time and shows where the words are. Encode them with `encodeURIComponent`. With the ID of a side chat, that one is open beside its chat.
+
+Each view can listen to these with `novum.listen`, or send them with `novum.notify`:
+
+| | |
+|---|---|
+| `Chat/opened` | The ID of the chat that is open now, or an empty text for a new one. The view `chat` says it each time that it changes |
+| `Chat/which` | Asks the view `chat` to say that again |
+| `Chat/deleted` | The ID of a chat that was deleted |
+
 ## Plugins
 
 A plugin is a folder in `data/plugins`, with any of these files:

@@ -11,7 +11,7 @@ An app is a folder. Keep all it needs in there, so that it works in another novu
 | Other programs | A view can run them |
 | `data` | What the app saves. Views read and write `.json` files here, and you can too |
 
-/core/ui/novum.js lists all that a view can do: run programs, save data, call the API of the app, ask the user for a secret, tell other views something. /novum.css gives it the look of the page.
+/core/ui/novum.js lists all that a view can do: run programs, save data, call the API of the app, ask the user for a secret, open other views and notify them. /novum.css gives it the look of the page.
 
 ```bash
 mkdir -p /home/agent/apps/Disk/views && cd /home/agent/apps/Disk
@@ -46,6 +46,9 @@ EOF_PAGE
 - A view opens by itself, and loads again when its page or a program of the app changes. A change in `data` does not do that.
 - It runs in the user's browser, on another computer, so it cannot open a port of yours. Everything goes through the app's API.
 - To check one, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. Your look tool shows you a screenshot of it, if your model can see pictures.
+
+- Views of any app open each other with a link: `novum.show("Garden/plant#quince")`. What is after the # says what to show, and is in `location.hash` of that view.
+- `novum.notify("Garden/watered", "quince")` tells the views that are open now, and `novum.listen("Garden/watered", use)` hears it. Nothing keeps it, so save what must stay in `data` or with the API.
 
 ## start
 

@@ -8,8 +8,8 @@ import { join, ready, show } from "./tree.js";
 const host = { localhost: "127.0.0.1", "127.0.0.1": "localhost" }[location.hostname] || location.hostname;
 const viewsAt = v => `${location.protocol}//${v.built_in ? location.hostname : host}:${+location.port + 9}`;     // 4109, if this is 4100
 export const frames = new Map();                            // the iframe of each view
-let shared = {};         // what the views tell each other. The page only passes it on, and keeps it for when it loads again
-try { shared = JSON.parse(sessionStorage.shared); } catch { /* nothing was kept */ }
+let links = {};         // what is after the # in the address of each view, which says what it shows. Kept for when the view or the page loads again
+try { links = { ...JSON.parse(sessionStorage.links) }; } catch { /* nothing was kept */ }
 let tokens = "";        // what the look and style.css set, which the views get too
 const seen = {};        // versions of views that were seen once, and are loaded when they are seen again
 
@@ -17,15 +17,15 @@ function load(v) {
   const f = el("iframe", "", { title: v.title });
   f.dataset.name = v.name;
   f.version = v.changed;
-  const from = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
+  f.at = `${viewsAt(v)}/apps/${encodeURIComponent(v.app)}/${v.page.split("/").map(encodeURIComponent).join("/")}`;
   let tries = 0;
   f.addEventListener("load", () => {
     if (f.contentWindow) tell(f);     // novum.js also asks, but a view may do without it
-    if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = from; }, 2000);       // those of novum use it, so it did not load
+    if (v.built_in) setTimeout(() => { if (!f.said && f.isConnected && tries++ < 5) f.src = `${f.at}?${tries}${links[v.name] ?? ""}`; }, 2000);       // those of novum use it, so it did not load
   });
   f.sandbox = "allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox allow-same-origin";
   f.allow = "clipboard-write";        // so that a button in a view can copy
-  f.src = from;
+  f.src = f.at + (links[v.name] ?? "");
   return f;
 }
 export function frameFor(name) {
@@ -53,13 +53,21 @@ export function reload() {                                  // true if it has to
   }
   return soon;
 }
-export const tell = (f, more) => f.contentWindow?.postMessage({ novum: 1, shared, tokens, open: f.open, ...more }, "*");      // open: if it is on the page now, and not in a tab behind another one
-const tellAll = () => { for (const f of stage.querySelectorAll("iframe")) tell(f); };
-export function restyle(now) { tokens = now; tellAll(); }
-export function share(key, value) {
-  shared = { ...shared, [key]: value };
-  try { sessionStorage.shared = JSON.stringify(shared); } catch { /* it is only lost when the page loads again */ }
-  tellAll();
+export const tell = (f, more) => f.contentWindow?.postMessage({ novum: 1, tokens, open: f.open, ...more }, "*");      // open: if it is on the page now, and not in a tab behind another one
+const all = () => stage.querySelectorAll("iframe");
+export function restyle(now) { tokens = now; for (const f of all()) tell(f); }
+export function notify(from, name, value) { for (const f of all()) if (f !== from) tell(f, { notify: name, value }); }
+export function keep(name, link) {
+  links[name] = link;
+  try { sessionStorage.links = JSON.stringify(links); } catch { /* it is only lost when the page loads again */ }
+}
+export function follow(to) {                          // to is a view, such as Garden/plant#quince. Gives it the link, and gives back its name
+  const name = state.views.find(v => to.startsWith(v.name + "#"))?.name;
+  if (!name) return to;
+  keep(name, to.slice(name.length));
+  const f = frames.get(name);
+  for (const one of [f, f?.next]) one?.contentWindow?.location.replace(one.at + links[name]);      // it does not load again, because only what is after the # is different
+  return name;
 }
 export function go(name, mate) {                      // to a view, opened if it was not, or as a tab beside mate
   state.front = state.current = state.found = name;

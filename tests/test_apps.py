@@ -169,7 +169,8 @@ printf '#!/bin/sh\\necho I am Logs-install; exec sleep 6666\\n' > Logs-install/s
 printf '#!/bin/sh\\nseq 300000; echo the end; sleep 4; echo more; exec sleep 6666\\n' > novum/start
 chmod +x Logs/* Logs-install/* novum/*''')
     subprocess.run(["docker", "exec", "-i", "-u", "agent", NAME, "sh", "-c", f"cat > /home/agent/apps/{long}/start; chmod +x /home/agent/apps/{long}/start"], input=APP, text=True, check=True)
-    check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start"))), novum_log("apps/Logs/start"))
+    # Its install waits for those of test_install, which run at the same time, and only then is it started three times
+    check("the log says when something broke", until(lambda: any("failed 3 times" in line and "cannot open secret" in line for line in novum_log("apps/Logs/start")), 40), novum_log("apps/Logs/start"))
     inside("cd /home/agent/apps/Logs; echo x > secret; touch start")
     check("and when it was repaired", until(lambda: re.fullmatch(r"FIXED \d+ in apps/Logs/start", novum_log("apps/Logs/start")[-1]) and "apps/Logs/start" not in problems()), novum_log("apps/Logs/start"))
     logs = until(lambda: "needs of the app" in (found := inside("cd /run/novum/logs; head -n 2 Logs-install*.log")) and "I am Logs-install" in found)

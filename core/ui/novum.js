@@ -1,10 +1,9 @@
 // For views: <script src="/novum.js"></script>. The views that ship use only this too. You can do without it: it only calls the addresses below,
 // and gets a message
-// {novum: 1, tokens: "<the tokens that the look and /home/agent/style.css set>", shared: {<what views told each other>}, open: <if it is on the page now>} from the page.
+// {novum: 1, tokens: "<the tokens that the look and /home/agent/style.css set>", open: <if it is on the page now>} from the page.
 const novum = (() => {
   const app = decodeURIComponent(location.pathname.split("/")[2] ?? "");      // the address is /apps/<app>/...
-  let shared = null;                                  // not known yet
-  const looks = [];
+  const looks = [], listening = [];
   const tokens = document.head.appendChild(document.createElement("style"));     // the tokens that the look and /home/agent/style.css set, as in the page
   const at = (file, folder = "") => `/apps/${encodeURIComponent(app)}/${folder}${encodeURIComponent(file)}`;
   const json = (value, more) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value), ...more });
@@ -73,10 +72,9 @@ const novum = (() => {
     page = e.origin;
     if (typeof e.data.open === "boolean") { open = e.data.open; see(); }
     if (typeof e.data.tokens === "string" && e.data.tokens !== tokens.textContent) tokens.textContent = e.data.tokens;
-    if (!e.data.shared || JSON.stringify(e.data.shared) === JSON.stringify(shared)) return;
-    shared = e.data.shared;
-    looks.forEach(look => look());
+    if (typeof e.data.notify === "string") for (const [name, use] of listening) if (name === e.data.notify) use(e.data.value);
   });
+  addEventListener("hashchange", () => { tell({ link: location.hash }); looks.forEach(look => look()); });      // the page keeps it for when this view loads again
   // The page's keys work inside a view too: Control and K for its command center, or Command and K on a Mac. And for its windows Alt and Shift,
   // or Control and Option on a Mac, with an arrow, W, F or T. A view that uses one of these itself keeps it, if it calls preventDefault.
   const mac = /Mac|iP(hone|ad)/.test(navigator.platform);
@@ -137,14 +135,17 @@ const novum = (() => {
     address: path => `/apps/${encodeURIComponent(app)}/api/${path}`,       // for a picture, fetch, or new WebSocket(...)
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
-    // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.
-    // With this, a chat that the user clicks in History opens in Chat, at the message they searched for. See open and place in /core/built-in/apps/Chat/chats.js.
-    share: (key, value) => { shared = { ...shared, [key]: value }; tell({ share: key, value }); looks.forEach(look => look()); },
-    shared: key => shared ? shared[key] ?? null : undefined,      // null if nobody shared it, undefined if that is not known yet. novum.follow looks again at once when something is shared
+    // Other views, of any app
+    // Opens a view, or brings it to the front: novum.show("Garden/plant"). With { fill: true } it is the whole page until it is closed. It can have a link, which says
+    // what to show: novum.show("Garden/plant#quince"). That view has it in location.hash, as on any website: novum.follow(() => location.hash, draw) draws it now, and at each new one.
+    show: (view, more) => tell({ show: view, ...more }),
+    // novum.notify("Garden/watered", "quince") tells the other views that are open now in this browser tab. Those that called novum.listen("Garden/watered", use)
+    // get use("quince"). Nothing keeps it. Start the name with that of your app.
+    notify: (name, value) => tell({ notify: name, value }),
+    listen: (name, use) => void listening.push([name, use]),
 
     // The page
     view,                                             // the name of this view in the layout
-    show: (view, more) => tell({ show: view, ...more }),       // opens a view, or brings it to the front. With { fill: true } it is the whole page until it is closed
     close: next => tell({ close: 1, show: next }),    // closes this view, and goes to another one if you name it
     looks: () => tell({ looks: 1 }),                  // lets the user pick a look for the page and all views
     // Opens the Secrets window, where the user adds a secret, or another one if there is one with that name: novum.secrets({ name: "github", host: "api.github.com",
