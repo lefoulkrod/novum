@@ -18,7 +18,7 @@ from ._turn import Turn
 WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
 TRY = 30            # seconds that the shell gets to answer, besides wait
 
-type Notify = Callable[[str, str, dict[str, Any], bool], None]        # is given the chat, a text, which command ended as {"pid", "status"}, and if the agent goes on with it
+type Notify = Callable[[str, str, dict[str, Any], bool], None]        # is given the chat, a text, which command ended as {"command", "status"}, and if the agent goes on with it
 
 
 class _Behind:
