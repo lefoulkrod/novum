@@ -372,14 +372,14 @@ def test_quote():
         expect(view.locator("#main .asked .text")).to_have_text("Why?")
         expect(view.locator("#main .asked .quote")).to_have_text("Soup keeps")
         expect(view.locator("#main .quoted")).to_be_empty()
-        until(lambda: len(chat("quote")["messages"]) == 4)
+        until(lambda: len(chat("quote")["messages"]) == 5)
         view.locator("#main .asked .quote").click()
         expect(view.locator("#main .asked .text")).to_have_text("SAY Soup keeps three days")
         browser.close()
-    asked = finish("quote")["messages"][2]
+    note, asked = finish("quote")["messages"][2:4]
     check("the message has only what the user wrote, and the quote beside it", asked["content"] == "Why?" and (asked["quote"]["words"], asked["quote"]["time"]) == ("Soup keeps", time), asked)
-    sent = next(m["content"] for m in reversed(requests("quote")[-1]) if "Why?" in m["content"])
-    check("the model is told that it is a quote, and from where", sent.startswith("<system-message>\nThe user quotes this, from your answer to “SAY Soup keeps three days”:\n> Soup keeps\n</system-message>\n\nWhy?"), sent)
+    sent = [m["content"] for m in requests("quote")[-1][-2:]]
+    check("the model is told that it is a quote, and from where", sent == ["<system-message>\nIn the next message, the user quotes this, from your answer to “SAY Soup keeps three days”:\n> Soup keeps\n</system-message>", "Why?"] and note["for"] == "model", sent)
 
 
 def test_blank():

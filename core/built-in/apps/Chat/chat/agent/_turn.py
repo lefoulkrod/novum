@@ -2,7 +2,10 @@ import threading
 import time
 from typing import Any
 
-STOPPED = "[stopped by the user]"
+
+def stop_note() -> dict[str, Any]:
+    """What the chat has where the user pressed stop. After it, there is nothing to go on with."""
+    return {"role": "system", "content": "The user pressed stop here.", "for": "model", "stopped": True}
 
 
 class Turn:

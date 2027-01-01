@@ -61,7 +61,7 @@ printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec 
     until(lambda: inside("pgrep -xf 'sleep 63'").strip() and inside("pgrep -xf 'sleep 61'").strip())
     web("/apps/Chat/api/chats/stopped/stop", {})
     check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 63'").strip())
-    inside("""echo '{"role": "user", "content": "sent before the restart"}' > /home/agent/apps/Chat/data/chats/cut.waiting""")
+    inside("""echo '{"role": "user", "content": "sent before the restart", "for": "both"}' > /home/agent/apps/Chat/data/chats/cut.waiting""")
     pid = inside("pgrep -f apps/Chat/main.py").split()[0]
     inside(f"sudo pkill -f core/server/main.py; kill -9 {pid}")
     time.sleep(1)
@@ -71,7 +71,7 @@ printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec 
     check("work goes on after a restart", any("after restart" in s and "exit code" in s for s in said) and any("this command was interrupted" in s for s in said), said)
     check("a waiting message survives a restart", "sent before the restart" in said, said)
     check("the agent is told that a restart interrupted a background command", any("was interrupted. It may still be running. It was: sleep 62" in m["content"] for m in finish("behind")["messages"]), chat("behind"))
-    check("a stopped chat stays stopped", chat("stopped")["messages"][-1]["content"] == "[stopped by the user]" and not chat("stopped")["running"])
+    check("a stopped chat stays stopped", chat("stopped")["messages"][-1].get("stopped") and not chat("stopped")["running"])
     check("what is installed is not installed again", until(lambda: inside("pgrep -xf 'sleep 3333'").strip()) and inside("cat /tmp/before") == inside("cat /tmp/installs | wc -l"), inside("cat /tmp/installs"))
     check("one copy of each start program runs after a restart", until(lambda: len(inside("pgrep -xf 'sleep 2222'").split()) == 1), inside("pgrep -af 'sleep 2222'"))
 
