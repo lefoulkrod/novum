@@ -4,6 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from harness import (
+    PORT,
     back,
     chat,
     check,
@@ -15,6 +16,7 @@ from harness import (
     until,
     web,
 )
+from playwright.sync_api import expect, sync_playwright
 
 COPY = "cp -r /core/built-in/apps/Chat/. /home/agent/apps/Chat/"
 DELETE = "cd /home/agent/apps/Chat && find . -mindepth 1 -maxdepth 1 ! -name data -exec rm -r {} +"
@@ -86,6 +88,60 @@ chmod +x /home/agent/providers/ollama""")
     check("the page has its views at once", until(lambda: views()["Chat/chat"]["title"] == "Mine", 3), views())
     inside(DELETE)
     check("and the built-in ones when it is deleted", until(lambda: views()["Chat/chat"]["title"] == "Chat", 3) and back(), views())
+
+
+def test_built_in_again():
+    """The user can go back to the built-in apps, and to the agent's own versions again."""
+    def now():
+        return json.loads(web("/api/views")[1])
+
+    def titles():
+        return {v["name"]: v["title"] for v in now()["views"]}
+
+    def runs(path):
+        return until(lambda: path in inside("ps -eo args | grep [C]hat/main.py || true"), 15) and back()
+
+    def pick(page, what):
+        page.keyboard.press("Control+k")
+        expect(page.get_by_label("Search", exact=True)).to_be_focused()
+        page.keyboard.insert_text(what)
+        row = page.locator("#results .row")
+        expect(row).to_have_count(1)
+        said = row.inner_text()
+        page.keyboard.press("Enter")
+        return said
+    web("/api/layout/reset", {})
+    say("kept", "true")
+    finish("kept")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        tabs = page.locator("#stage .tab")
+        expect(tabs.filter(has_text="Chat")).to_have_count(1)
+        page.keyboard.press("Control+k")
+        expect(page.locator("#results .row").first).to_be_visible()
+        check("without versions of the agent's there is nothing to go back from", page.locator("#results").get_by_text("built-in").count() == 0)
+        page.keyboard.press("Escape")
+        inside(f"{COPY}; cd /home/agent/apps; sed -i 's/<title>Chat/<title>Mine/' Chat/views/chat.html; mkdir -p Providers; cp -r /core/built-in/apps/Providers/. Providers/; echo '<title>Lost</title>' > Providers/views/main.html")
+        expect(tabs.filter(has_text="Mine")).to_have_count(1)
+        check("its own Chat runs", runs("/home/agent/apps/Chat"))
+        layout = now()["layout"]
+        said = pick(page, "built-in")
+        check("one click says what it brings back", said.startswith("Use the built-in Chat and Model providers") and "Your agent's are kept" in said, said)
+        expect(tabs.filter(has_text="Chat")).to_have_count(1)
+        check("then the built-in ones run, with what Chat saved", runs("/core/built-in/apps/Chat") and titles()["Providers/main"] == "Model providers" and chat("kept")["messages"][-1]["content"] == "done", titles())
+        check("those of the agent are still there", "Mine" in inside("cat /home/agent/apps/Chat/views/chat.html"))
+        said = pick(page, "again")
+        expect(tabs.filter(has_text="Mine")).to_have_count(1)
+        check("and run again after another click", said.startswith("Use your agent's Chat and Model providers again") and runs("/home/agent/apps/Chat") and titles()["Providers/main"] == "Lost" and now()["layout"] == layout, said)
+        page.goto(f"http://localhost:{PORT}/?built-in")
+        expect(tabs.filter(has_text="Chat")).to_have_count(1)
+        check("there is an address for when the page hangs", runs("/core/built-in/apps/Chat") and now()["versions"] == {"names": {"Chat": "Chat", "Providers": "Model providers"}, "off": True} and page.url.endswith("/"), page.url)
+        browser.close()
+    web("/api/only-built-in", {"yes": False})
+    inside(f"{DELETE}; rm -r /home/agent/apps/Providers")
+    check("nothing is left of it", runs("/core/built-in/apps/Chat") and now()["versions"] == {"names": {}, "off": False}, now()["versions"])
 
 
 def test_own_shell():

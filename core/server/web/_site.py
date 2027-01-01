@@ -36,7 +36,15 @@ class Site:
         name, file, _ = self.looks.picked()
         look = {"name": name, "picked": self.looks.file.is_file(), "version": f"{name} {file.stat().st_mtime_ns}" if file else None}
         return {"views": self.apps.views(), "layout": place, "first": self.layout.first(), "version": version, "problem": wrong, "style": style, "look": look,
-                "release": self.release, "problems": self.problems.all(), "repair": self._repair()}
+                "release": self.release, "problems": self.problems.all(), "repair": self._repair(),
+                "versions": {"names": self.apps.versions(), "off": self.apps.only_built_in()}}
+
+    def use_only_built_in(self, yes: bool) -> None:
+        """Run the built-in apps instead of the agent's own versions of them, or those again. What was wrong with the one is not wrong with the other."""
+        self.apps.use_only_built_in(yes)
+        for name in self.apps.versions():
+            self.problems.forget(name)
+            self.logs.write(name, "the user switched to the built-in version" if yes else "the user switched back to the agent's own version")
 
     def _repair(self) -> dict[str, Any] | None:
         """What the box about repairs shows, if there is one now."""

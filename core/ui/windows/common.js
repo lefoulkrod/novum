@@ -21,6 +21,7 @@ export const state = {
   layout: null,         // the space that is on the page: a tree
   first: null,          // the space that novum starts with
   views: [],            // what /api/views said last
+  versions: { names: {}, off: false },      // the built-in apps that the agent has its own version of, and if the built-in ones run anyway
   front: null,          // the view that a phone shows
   current: null,        // the view that the user is in. The keys are for this one
   found: null,          // the view that the command center went to, for a moment

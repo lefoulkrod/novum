@@ -58,7 +58,7 @@ def main() -> None:
     for folder in (APPS, TOOLS, LOOKS):
         make_agent_folder(folder, problems)
     tools = [TOOLS, BUILT_IN / "tools"]
-    apps = Apps(BUILT_IN / "apps", APPS, REPAIR, tools, watch)
+    apps = Apps(BUILT_IN / "apps", APPS, REPAIR, HOME / "only-built-in", tools, watch)
     repairs = apps.data(REPAIR.name)
     make_folder(repairs)
     make_folder(SHARED)
@@ -69,7 +69,7 @@ def main() -> None:
     looks = Looks(HOME / "look.json", UI / "novum.css", "slate", UI / "looks", LOOKS)
     layout = Layout(HOME / "layout.json", HOME / "style.css", looks.file, UI / "layout.json", apps)
     site = Site(UI, release(), apps, installs, runner, layout, looks, programs, problems, logs, repairs / "now.json", watch)
-    for folder in (HOME, RUN, LOOKS, repairs):       # the layout and the style, the problems, the agent's looks, and what is being repaired
+    for folder in (HOME, RUN, LOOKS, repairs):       # the layout, the style and the switch for the built-in apps, the problems, the agent's looks, and what is being repaired
         watch.add(folder)
 
     def look() -> None:
