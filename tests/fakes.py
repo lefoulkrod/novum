@@ -96,7 +96,7 @@ class H(BaseHTTPRequestHandler):
                     if said.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(said)[0], 0
                 elif b["type"] == "tool_result": ran += 1
         thought, blocks, end = f"thought {len(body['messages'])}", [], "end_turn"
-        if ran < len(todo): end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps({"command": todo[ran]}))]
+        if ran < len(todo): do = {"path": todo[ran]["look"]} if isinstance(todo[ran], dict) else {"command": todo[ran]}; end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "look" if "path" in do else "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps(do))]
         else: blocks = [("text", {"text": ""}, "text_delta", "text", "claude is done")]
         if "CUT" in said: end = "max_tokens"; blocks.append(("tool_use", {"id": "toolu_cut", "name": "shell", "input": {}}, "input_json_delta", "partial_json", '{"command": "touch /tmp/cu'))
         if "REFUSE" in said: end, blocks = "refusal", []

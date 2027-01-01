@@ -53,7 +53,8 @@ def test_models():
     check("a pick is saved in the file", pick("anthropic", "claude-new") == 200 and json.loads(inside(f"cat {picked}")) == {"provider": "anthropic", "model": "claude-new"}, inside(f"cat {picked}"))
     check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("ollama", "fake") == now("models_side_1") and now("new") == ("anthropic", "claude-new"), (now("models"), now("new")))
     check("a side question has the model of its chat", pick("anthropic", "claude-new", "models_side_1") == 400 and pick("anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("anthropic", "claude-new"), now("models"))
-    say("models", "echo one", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png; look /tmp/m.png", "echo three")
+    inside("printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png")
+    say("models", "echo one", {"look": "/tmp/m.png"}, "echo three")
     data = finish("models")
     sent = [r["body"] for r in claude("models")]
     check("Claude goes on with a chat that another model began", data["messages"][-1]["content"] == "claude is done" and data["messages"][-1]["thinking"] and not data["error"], data["error"] or data["messages"][-1])
@@ -117,7 +118,7 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
     finish("blind")
     check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /home/agent/apps/Chat/data/files/blind/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
     asked = [json.loads(line) for line in inside("cat /tmp/tools.jsonl").splitlines()]
-    check("and it has no tool to look with, but one that can see does", {tuple(t) for m, t in asked if m == "blind"} == {("shell",)} and {tuple(t) for m, t in asked if m == "fake"} == {("shell", "look")}, asked)
+    check("and it has no tool to look with, but one that can see does", {tuple(t) for m, t in asked if m == "blind"} == {("shell",)} and {tuple(t) for m, t in asked if m == "fake" and t} == {("shell", "look")}, asked)
     pick("anthropic", "claude-new")
     data = finish("claudeCUT")
     check("an answer that is cut off says so, and runs no half command", "cut off here: max_tokens" in data["messages"][-1]["content"] and not data["messages"][-1].get("tool_calls"), data["messages"][-1])

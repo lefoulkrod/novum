@@ -237,7 +237,10 @@ def test_answers():
 
 def test_steps():
     """What the agent did, with what the user added on the way."""
-    say("steps", ["exit 3", 5, "Try the door"], ["sleep 4", 20, "Wait for it"], ["echo in", 5, "Go in"], "printf '\\211PNG\\r\\n\\032\\n' > /tmp/room.png", {"look": "/tmp/room.png"}, {"look": "/tmp/attic.png"})
+    inside("printf '\\211PNG\\r\\n\\032\\n' > /tmp/room.png")
+    say("looks", {"look": "/tmp/room.png"}, {"look": "/tmp/attic.png"})
+    finish("looks")
+    say("steps", ["exit 3", 5, "Try the door"], ["sleep 4", 20, "Wait for it"], ["echo in", 5, "Go in"])
     until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs
     web("/apps/Chat/api/chats/steps", {"text": "Close it after you"})
     finish("steps")
@@ -249,13 +252,14 @@ def test_steps():
         page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("Try the door").first.click()
         did = view.locator("#main .did")
         expect(did.locator(".added")).to_have_text("Close it after you")
-        expect(did.locator("> details > summary")).to_have_text([re.compile(r"Worked for \d+ seconds?2 steps"), re.compile(r"Worked for \d+ seconds?4 steps")])
+        expect(did.locator("> details > summary")).to_have_text([re.compile(r"Worked for \d+ seconds?2 steps"), re.compile(r"Worked for \d+ seconds?1 step")])
         did.locator("> details > summary").first.click()
         expect(did.locator(".step.command:visible summary")).to_have_text(["Try the doorfailed", "Wait for itin the background"])
         did.get_by_text("Try the door").click()
         expect(did.get_by_text("[exit code 3]")).to_be_visible()
         check("the steps are in two parts, before and after what the user added", True)
-        did.locator("> details > summary").last.click()
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("/tmp/attic.png").first.click()
+        did.locator("> details > summary").click()
         looks = did.locator(".step", has_text="Look at")
         expect(looks.locator("summary")).to_have_text(["Look at room.png", "Look at attic.pngfailed"])
         looks.first.click()
