@@ -9,7 +9,7 @@ cat <<END
 At the last step, this chat was $full% full. Make room before you go on. Run this with a summary of your own, and no other command beside it:
 
 sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' $CHAT_FILE
-jq -Rsc '{"role": "system", "for": "both", "content": .}' >> $CHAT_FILE <<'EOF'
+python3 -c 'import json, sys; print(json.dumps({"role": "system", "for": "both", "content": sys.stdin.read()}))' >> $CHAT_FILE <<'EOF'
 SUMMARY
 EOF
 

@@ -43,7 +43,7 @@ A model takes only so much. This makes room in a chat that is nearly full or too
 
 ```bash
 sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' FILE
-jq -Rsc '{"role": "system", "for": "both", "content": .}' >> FILE <<'EOF'
+python3 -c 'import json, sys; print(json.dumps({"role": "system", "for": "both", "content": sys.stdin.read()}))' >> FILE <<'EOF'
 SUMMARY
 EOF
 ```
