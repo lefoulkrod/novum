@@ -13,6 +13,7 @@ from urllib.parse import unquote
 from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
 
+from ._message import attached, is_for, is_from_others, mistake
 from ._recent import Mark, Recent, mark
 
 # A picture of this computer in what the agent says, as markdown. The view looks for the same, in views/chat/markdown.js
@@ -63,17 +64,17 @@ class Chats:
     def read(self, cid: str) -> list[dict[str, Any]]:
         """All that the agent knows in a chat. In a side chat, that begins with the other one."""
         own, start = self._own(cid), self.start(cid)
-        return [*_until(self.read(start["from"]), start["until"]), *own] if start else own
+        return [*_until(self.read(start["side_of"]), start["until"]), *own] if start else own
 
     def start(self, cid: str) -> dict[str, Any]:
         """Where a side chat goes on from. Any other has nothing here."""
-        first = next(iter(self._recent.lines(self.file(cid), "from")), {})
-        return first if isinstance(first.get("from"), str) and isinstance(first.get("until"), int | float) else {}
+        first = next(iter(self._recent.lines(self.file(cid), "side_of")), {})
+        return first if isinstance(first.get("side_of"), str) and isinstance(first.get("until"), int | float) else {}
 
     def origin(self, cid: str) -> str:
         """The chat that a side chat goes on from, and that one from, and so on. Any other is its own."""
         while start := self.start(cid):
-            cid = start["from"]
+            cid = start["side_of"]
         return cid
 
     def _own(self, cid: str) -> list[dict[str, Any]]:
@@ -81,7 +82,7 @@ class Chats:
         key = f"chats/{cid}"
         try:
             messages = self._recent.lines(self.file(cid), "role")
-            wrong = next((w for w in map(_mistake, messages) if w), None)
+            wrong = next((w for w in map(mistake, messages) if w), None)
         except OSError as e:
             messages, wrong = [], str(e)
         if wrong:
@@ -106,22 +107,22 @@ class Chats:
     def go_on(self, source: str, history: list[dict[str, Any]], cid: str, words: str, about: float | None) -> None:
         """Start a side chat that goes on from another one, after history. words are what the user asks about, and about is the time of a message near them."""
         until = max((m["time"] for m in history if _timed(m)), default=0)
-        append_line(self.file(cid), {"from": source, "until": until, **({"words": words} if words else {}), **({"about": about} if about else {})})
+        append_line(self.file(cid), {"side_of": source, "until": until, **({"words": words} if words else {}), **({"about": about} if about else {})})
 
     def talk(self, cid: str) -> list[dict[str, Any]]:
         """What the user asked in a side chat, each with its answer: {"asked", "files", "answer", "commands"}. An answer is empty until it is there."""
         own, talk = self._own(cid), list[dict[str, Any]]()
-        for m in own[max((n for n, m in enumerate(own) if "side" in m), default=-1) + 1:]:
-            if m.get("stopped") and talk and not talk[-1]["answer"]:
+        for m in own[max((n for n, m in enumerate(own) if m.get("event") == "side"), default=-1) + 1:]:
+            if m.get("event") == "stopped" and talk and not talk[-1]["answer"]:
                 talk[-1]["answer"] = "[stopped by the user]"
             if not is_for(m, "user"):
                 continue
             text = str(m.get("content") or "").strip()
             if m["role"] == "user" and (not talk or talk[-1]["answer"]):
-                talk.append({"asked": text, "files": [*(m.get("files") or [])], "answer": "", "commands": []})
+                talk.append({"asked": text, "files": _sent(m), "answer": "", "commands": []})
             elif m["role"] == "user":       # it was sent while the agent was busy with the one before
                 talk[-1]["asked"] += f"\n\n{text}"
-                talk[-1]["files"] += m.get("files") or []
+                talk[-1]["files"] += _sent(m)
             elif m["role"] == "assistant" and talk:
                 calls = m.get("tool_calls") or []
                 talk[-1]["commands"] += [c["arguments"] for c in calls if c.get("name") != "look" and isinstance(c.get("arguments"), dict)]
@@ -146,16 +147,14 @@ class Chats:
         for m in waiting:
             if m is not message:
                 append_line(self._waiting_file(cid), m)
-        for path in {*(message.get("files") or []), *(message.get("images") or [])}:
+        for path in {str(path) for a in attached(message) for path in (a.get("file"), a.get("picture"), a.get("small")) if path}:
             if self.has_file(cid, path):
                 Path(path).unlink()
 
     def take_waiting(self, cid: str) -> None:
-        """Move the waiting messages into the chat, each after what the model is told with it."""
+        """Move the waiting messages into the chat."""
         for m in self.waiting(cid):
-            for note in m.get("notes") or []:
-                self.append(cid, {"role": "system", "content": note, "for": "model"})
-            self.append(cid, {k: v for k, v in m.items() if k != "notes"})
+            self.append(cid, m)
         self._waiting_file(cid).unlink(missing_ok=True)
 
     def ids(self) -> list[str]:
@@ -208,24 +207,29 @@ class Chats:
             raise
         return str(file)
 
-    def keep_pictures(self, cid: str, paths: list[str]) -> list[str]:
-        """Copies of pictures that the model is shown. A program can write another one to the same path later, and the chat must not change with that."""
-        kept = []
-        for path in map(str, paths):
-            if Path(path).is_file() and not self.has_file(cid, path):       # or else the provider says that it is gone
-                with contextlib.suppress(OSError), Path(path).open("rb") as file:
-                    path = self.add_file(cid, Path(path).name, file, Path(path).stat().st_size)
-            kept.append(path)
-        return kept
+    def with_pictures(self, cid: str, message: dict[str, Any]) -> dict[str, Any]:
+        """The message with copies of the pictures that the model is shown, or that the agent shows. A program can write another one to the same path later,
+        and the chat must not change with that."""
+        if message["role"] == "assistant":
+            came = [{"picture": self._copy(cid, file), "of": path} for path, file in self._shown(str(message.get("content") or ""))]
+        else:
+            came = [{**a, "picture": self._copy(cid, Path(str(a["picture"])))} if "picture" in a else a for a in attached(message)]
+        return {**message, **({"attached": came} if came else {})}
 
-    def keep_shown(self, cid: str, text: str) -> dict[str, str]:
-        """The same for the pictures in what the agent says: {<path as it is in the text>: <copy>}. One that is not there is left out."""
-        found = {}
+    def _copy(self, cid: str, path: Path) -> str:
+        if path.is_file() and not self.has_file(cid, str(path)):        # or else the provider says that it is gone
+            with contextlib.suppress(OSError), path.open("rb") as file:
+                return self.add_file(cid, path.name, file, path.stat().st_size)
+        return str(path)
+
+    def _shown(self, text: str) -> list[tuple[str, Path]]:
+        """The pictures in what the agent says: each path as it is in the text, and its file. One that is not there is left out."""
+        found = []
         for path in dict.fromkeys(re.findall(SHOWN, text)):
             file = self._home / unquote(path.removeprefix("file://")).removeprefix("~/")
             with contextlib.suppress(OSError, ValueError):
                 if file.is_file():
-                    found[path] = self.keep_pictures(cid, [str(file)])[0]
+                    found.append((path, file))
         return found
 
     def has_file(self, cid: str, path: str) -> bool:
@@ -263,9 +267,9 @@ class Chats:
     def _find_head(self, cid: str, now: list[Mark]) -> Head:
         about, every = self.about(cid), self._own(cid) + self.waiting(cid)
         messages = [m for m in every if is_for(m, "user")]
-        first = next((str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in messages if m["role"] == "user"), cid)
+        first = next((str(m.get("content") or ", ".join(Path(f).name for f in _sent(m))) for m in messages if m["role"] == "user" or is_from_others(m)), cid)
         time = max((m["time"] for m in every if _timed(m)), default=_changed(now))
-        said = [(" ".join(str(m["content"]).split()), m["time"] if _timed(m) else None) for m in messages if m["role"] in ("user", "assistant") and m.get("content")]
+        said = [(" ".join(str(m["content"]).split()), m["time"] if _timed(m) else None) for m in messages if (m["role"] in ("user", "assistant") or is_from_others(m)) and m.get("content")]
         return Head(str(about.get("title") or first[:60]), time, bool(about.get("unseen")), said)
 
     def find(self, text: str) -> dict[str, dict[str, Any]]:
@@ -310,6 +314,11 @@ def _piece(message: str, word: str) -> str:
     return ("… " if start else "") + message[start:start + 200]
 
 
+def _sent(message: dict[str, Any]) -> list[str]:
+    """The files that came with it."""
+    return [str(a.get("file") or a["picture"]) for a in attached(message) if "file" in a or "picture" in a]
+
+
 def _timed(message: dict[str, Any]) -> bool:
     return isinstance(message.get("time"), int | float)
 
@@ -317,20 +326,3 @@ def _timed(message: dict[str, Any]) -> bool:
 def _until(messages: list[dict[str, Any]], time: float) -> list[dict[str, Any]]:
     """Those before the first one that was added later. This also works when the agent made the chat shorter, or wrote some of it itself."""
     return messages[:next((n for n, m in enumerate(messages) if _timed(m) and m["time"] > time), len(messages))]
-
-
-def is_for(message: dict[str, Any], who: str) -> bool:
-    """If this is for the "user", or the "model"."""
-    return message.get("for") in ("both", who)
-
-
-def _mistake(message: dict[str, Any]) -> str | None:
-    """What would stop the agent from using a message."""
-    calls = message.get("tool_calls") or []
-    if message["role"] not in ("user", "assistant", "tool", "system"):
-        return f"No message can have the role {str(message['role'])[:50]!r}."
-    if message.get("for") not in ("both", "model", "user"):
-        return f'Every message needs "for", which is "both", "model" or "user". This is not one of them: {str(message.get("for"))[:50]!r}'
-    if not isinstance(calls, list) or not all(isinstance(c, dict) for c in calls):
-        return f"tool_calls must be a list of objects, and this is not: {str(calls)[:200]}"
-    return None

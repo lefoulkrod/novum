@@ -104,7 +104,7 @@ def first_model(page: Page):
     expect(page.locator('#stage iframe[src*="/apps/Providers/"]:visible')).to_have_count(0)
     check("and Model providers is closed", "Providers/main" in json.loads(inside("cat /home/agent/layout.json"))["closed"], inside("cat /home/agent/layout.json"))
     check("one that works is picked", picked() == {"provider": "openai", "model": "gpt-9"}, picked())
-    web("/apps/Chat/api/chats/after", {"text": "hello"})
+    web("/apps/Chat/api/chats/after", {"role": "user", "content": "hello"})
     check("and Chat uses it", finish("after")["messages"][-1]["content"] == "openai is done", chat("after"))
     owner = inside("stat -c %U /home/agent/model.json").strip()
     check("the file is the agent's", owner == "agent", owner)

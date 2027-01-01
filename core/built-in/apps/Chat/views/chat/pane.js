@@ -1,6 +1,6 @@
 import { inline } from "./markdown.js";
 import { $, el, fileBox, first, growAll, icon, press } from "./parts.js";
-import { added, asked, asks, copyAnswer, fromSide, lasted, partsOf, picture, sent, textOf, titleOf, turnsOf } from "./turns.js";
+import { added, asked, asks, cameWith, copyAnswer, fromSide, lasted, partsOf, picture, sent, textOf, titleOf, turnsOf } from "./turns.js";
 import { way } from "./way.js";
 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
@@ -16,7 +16,7 @@ export function pane(root, more) {
   const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "queue", "stop", "stats", "below"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
   const part = name => parts[name];
   const field = $(".field", root), quoting = $(".quoted", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
-  let files = [], sending = false, aside = null, quote = null;        // what is sent with the next message: files as {file, box}, quote as {words, time, said}, and a side question as {id, asked, box}
+  let files = [], sending = false, aside = null, quote = null;        // what is sent with the next message: files as {file, box}, quote as {quote, time, said}, and a side question as {id, asked, box}
   let wanted = null, chat = NONE, all = [], at = null, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
   const places = new Map(), turns = way($(".stage", root), go, more.beside, more.asides);       // places: where the user was in each turn
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
@@ -92,7 +92,14 @@ export function pane(root, more) {
       tail.append(row);
       if (s.written?.includes("\n")) tail.append(el("pre", "", s.written.split("\n").slice(-LINES).join("\n")));      // a long one, such as a file, can be read while it is written
     }
-    return [...out, tail];
+    return [...(t.hidden ? [hidden(i)] : []), ...out, tail];
+  }
+  function hidden(i) {         // the agent made room, and sees its summary in place of what it did here
+    const d = el("details", "room"), sum = el("summary");
+    d.dataset.key = `${chat.id} ${i}:room`; d.open = opened.has(d.dataset.key);
+    sum.innerHTML = icon("note"); sum.append(el("span", "kind", "The agent has only a summary of this")); sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
+    d.append(sum, el("pre", "", all.findLast(t => t.room)?.room ?? ""));
+    return d;
   }
   function answer(t, i) {      // until there is an answer, what it said last on the way, which the user may still be reading
     const old = !t.answer.length && t.running, out = (old ? [partsOf(t).at(-1).steps.findLast(s => s.kind === "said")].filter(Boolean) : t.answer).flatMap(s => {
@@ -119,13 +126,13 @@ export function pane(root, more) {
       : news && t.answer.length && !t.stopped ? row("ready", icon("check"), `The answer to “${titleOf(t)}” is ready`) : [];
   }
   function queued(m) {         // what the agent has not read yet can be changed, or taken back
-    const row = el("div"), text = el("span", "", asks(m)), tool = (drawing, label, then) => {
+    const { pictures, files, quotes, sides } = cameWith(m), row = el("div"), text = el("span", "", asks(m)), tool = (drawing, label, then) => {
       const b = press("quiet", icon(drawing), "", async () => { b.disabled = true; try { await chats.back(m.time, chat.id); } catch { return; } then(); box.focus(); });      // if it is too late, it shows in the turn
       b.title = b.ariaLabel = label;
       return b;
     };
     text.title = m.content;
-    row.append(text, ...(m.files || m.from_side ? [] : [tool("edit", "Change this message", () => { box.value = [m.content, box.value].filter(Boolean).join("\n\n"); fit(); if (m.quote) cite(m.quote); })]), tool("x", "Take this message back", () => {}));
+    row.append(text, ...([...pictures, ...files, ...sides].length ? [] : [tool("edit", "Change this message", () => { box.value = [m.content, box.value].filter(Boolean).join("\n\n"); fit(); if (quotes.length) cite(quotes[0]); })]), tool("x", "Take this message back", () => {}));
     return row;
   }
   function failed(error) {
@@ -148,9 +155,9 @@ export function pane(root, more) {
     if (on !== undefined && on !== i) places.set(on, scroll.scrollTop);
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [!t, more.barKey()], () => t ? more.bar() : []);
-    put("asked", [i, t?.head, t?.told, t?.quote, t && titleOf(t)], () => t ? asked(t, more.openSide, toQuote) : []);
+    put("asked", [i, t?.head, t?.by, t?.sides, t?.quotes, t && titleOf(t)], () => t ? asked(t, more.openSide, toQuote) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
-    put("did", [i, t?.steps, t?.running, t?.stopped, t?.failed, t?.answer.length, t?.times.at(-1)], () => t ? did(t, i) : []);
+    put("did", [i, t?.steps, t?.running, t?.stopped, t?.failed, t?.hidden && all.findLast(x => x.room)?.room, t?.answer.length, t?.times.at(-1)], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, t?.waits, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
       ...(here ? [failed(here)] : [])]);
     put("news", [at === null, news, all.at(-1)?.running, t && titleOf(all.at(-1)), chat.error, all.at(-1)?.stopped], () => at === null ? [] : latestNews(chat.error));
@@ -184,10 +191,10 @@ export function pane(root, more) {
   async function send(text, sent, side, about = null) {
     const back = at, name = first(text) || sent.map(f => f.file.name).join(", ") || fromSide(side.asked);
     at = null; turns.show(false);
-    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, quote: about, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], before: [], answer: [], running: true } };      // a clean screen at once
+    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, quotes: about ? [about] : [], pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), sides: [], times: [], steps: [], before: [], answer: [], running: true } };      // a clean screen at once
     draw();
     sending = sent.length > 0; field.classList.toggle("sending", sending);
-    try { await more.send(text, sent.map(f => f.file), side?.id, about ?? undefined); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); if (about && !quote) cite(about); } part("stats").textContent = "That was not sent. Try again."; }
+    try { await more.send(text, sent.map(f => f.file), [...(side ? [{ chat: side.id }] : []), ...(about ? [about] : [])]); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); if (about && !quote) cite(about); } part("stats").textContent = "That was not sent. Try again."; }
     sending = false; field.classList.remove("sending");
   }
   function bring(side) {       // what came out of a side question goes with the next message
@@ -202,9 +209,9 @@ export function pane(root, more) {
     if (!words) return;
     const x = press("quiet", icon("x"), "", () => { cite(null); box.focus(); });
     x.title = x.ariaLabel = "Leave out the quote";
-    quoting.append(el("span", "", words.words), x);
+    quoting.append(el("span", "", words.quote), x);
   }
-  const toQuote = q => { const n = all.findIndex(t => t.times.includes(q.time)); if (n >= 0) go(n, first(q.words).toLowerCase().replace(/\s+/g, " ")); };
+  const toQuote = q => { const n = all.findIndex(t => t.times.includes(q.time)); if (n >= 0) go(n, first(q.quote).toLowerCase().replace(/\s+/g, " ")); };
   function drop(f) {
     files = files.filter(x => x !== f); f.box.remove();
     if (f.src) URL.revokeObjectURL(f.src);

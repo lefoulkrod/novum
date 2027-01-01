@@ -127,7 +127,7 @@ class Shell:
         status = "the user stopped it" if behind.stopped else end["status"]
         try:
             notify(cid, f"The command with pid {said['pid']} ended: {status}. It was: {command[:200]}\n"
-                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", {"pid": said["pid"], "status": status}, not behind.stopped)
+                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", {"command": said["pid"], "status": status}, not behind.stopped)
         finally:
             self._behind[cid].remove(behind)        # after that, so that the chat works all the time until the agent goes on
 
@@ -151,7 +151,7 @@ class Shell:
         for file in self._background.glob("*.job"):
             for job in read_lines(file)[0]:
                 notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
-                                         f"Its output is in {job.get('output')}.", {"pid": job.get("pid"), "status": "interrupted"}, True)
+                                         f"Its output is in {job.get('output')}.", {"command": job.get("pid"), "status": "interrupted"}, True)
             file.unlink()
 
 

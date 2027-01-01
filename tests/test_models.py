@@ -37,7 +37,7 @@ def test_models():
         return said["provider"], said["model"]
     picked = "/home/agent/model.json"
     inside(f"mv {picked} /tmp/model.json")
-    web("/apps/Chat/api/chats/none", {"text": "hello"})
+    web("/apps/Chat/api/chats/none", {"role": "user", "content": "hello"})
     check("without a model, the user is told to pick one", (finish("none")["error"] or "").startswith("There is no model yet.") and now() == now("none") == (None, None), chat("none"))
     check("and picks it in the chat", pick("ollama", "fake", "none") == 200 and now() == now("none") == ("ollama", "fake"), now())
     web("/apps/Chat/api/chats/none/retry", {})
@@ -78,12 +78,12 @@ def test_models():
     say("models", "true")
     finish("models")
     check("and is sent", claude("models")[-1]["body"].get("output_config") == {"effort": "high"}, claude("models")[-1]["body"])
-    web("/apps/Chat/api/chats/kept", {"text": "hello"})
+    web("/apps/Chat/api/chats/kept", {"role": "user", "content": "hello"})
     finish("kept")
     check("a new chat keeps it when another model is picked, which begins without it", pick("ollama", "fake") == 200 and thinks("kept") == "high" and thinks() == "", (thinks("kept"), thinks()))
     check("an effort is a text", pick("ollama", "fake", effort=5) == 400)
     pick("ollama", "fake", effort="off")
-    web("/apps/Chat/api/chats/quiet", {"text": "hello"})
+    web("/apps/Chat/api/chats/quiet", {"role": "user", "content": "hello"})
     finish("quiet")
     check("Ollama is told not to think", json.loads(inside("tail -n 1 /tmp/thinks.jsonl")) is False)
     pick("ollama", "fake", "models")
@@ -104,7 +104,7 @@ printf '%s\\n' '{"role": "assistant", "for": "both", "content": "an old answer"}
     # Chat waits a few seconds before it asks again, so the rest is tested in that time
     pick("anthropic", "claude-new")
     for word in ("CUT", "REFUSE", "BREAK"):
-        web(f"/apps/Chat/api/chats/claude{word}", {"text": word})
+        web(f"/apps/Chat/api/chats/claude{word}", {"role": "user", "content": word})
     def printed(tool, model, said):
         asked = {"messages": [{"role": "system", "content": "read along"}, {"role": "user", "content": said}]}
         *lines, code = inside(f"/core/built-in/providers/{tool} {model} <<< '{json.dumps(asked)}' 2> /tmp/broke; echo $?").splitlines()
@@ -136,7 +136,7 @@ printf '%s\\n' '{"role": "assistant", "for": "both", "content": "an old answer"}
     check("Claude is never sent what it does not take", not wrong, wrong)
 
     inside("sed -i s/novum-claude/novum-bad/ /home/agent/providers/anthropic.json")
-    web("/apps/Chat/api/chats/badkey", {"text": "hello"})
+    web("/apps/Chat/api/chats/badkey", {"role": "user", "content": "hello"})
     check("a wrong key is an error the user sees, and no other model answers", "invalid x-api-key" in (finish("badkey")["error"] or ""), chat("badkey"))
     check("and that they can connect it", chat("badkey")["connect"] and not chat("models")["connect"], chat("badkey"))
     check("the picker says so too", "invalid x-api-key" in models("anthropic")["problem"], models("anthropic"))
@@ -147,7 +147,7 @@ printf '%s\\n' '{"role": "assistant", "for": "both", "content": "an old answer"}
 case $1 in --list) echo polly;; --about) echo '{"limit": 7}';; *) echo "{\\"message\\": {\\"content\\": \\"$1 wants a cracker\\"}}";; esac
 X
 chmod +x /home/agent/providers/parrot; echo '{"provider": "parrot", "model": "polly"}' > /home/agent/model.json""")
-    web("/apps/Chat/api/chats/parrot1", {"text": "hello"})
+    web("/apps/Chat/api/chats/parrot1", {"role": "user", "content": "hello"})
     check("a tool the agent makes is one program, and is in the picker", finish("parrot1")["messages"][-1]["content"] == "polly wants a cracker" and models("parrot")["models"] == ["polly"], chat("parrot1"))
     inside("printf '#!/bin/sh\\nexit 1\\n' > /home/agent/providers/parrot")
     say("parrot1", "true")

@@ -4,14 +4,14 @@ import json
 import mimetypes
 import re
 import socketserver
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote
 
 from chat.agent import Agent
-from chat.chats import Chats, DamagedError
+from chat.chats import Chats, DamagedError, mistake, sender
 from chat.model import Model
 from chat.problems import Problems
 
@@ -22,8 +22,8 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> None:
-        self.chats, self.agent, self.model, self.problems = chats, agent, model, problems
+    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> None:
+        self.chats, self.agent, self.model, self.apps, self.problems = chats, agent, model, apps, problems
         self._digests: dict[str, tuple[list[dict[str, Any]], list[str]]] = {}
         super().__init__(str(socket), _Api)
 
@@ -40,8 +40,9 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         return known
 
 
-def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> socketserver.BaseServer:
-    return _Server(socket, chats, agent, model, problems)
+def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> socketserver.BaseServer:
+    """apps are the folders with apps."""
+    return _Server(socket, chats, agent, model, apps, problems)
 
 
 class _Api(BaseHTTPRequestHandler):
@@ -115,7 +116,7 @@ class _Api(BaseHTTPRequestHandler):
         except (DamagedError, OSError):
             return []
         return [{"id": cid, "running": self.server.agent.running(cid), "words": str(start.get("words") or ""), "about": start.get("about"),
-                 "at": max((n for n, m in enumerate(all_) if "side" in m), default=0),
+                 "at": max((n for n, m in enumerate(all_) if m.get("event") == "side"), default=0),
                  "talk": [{"asked": t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]), "answer": t["answer"]} for t in talk]}]
 
     def _send_picture(self, file: Path) -> None:
@@ -131,8 +132,8 @@ class _Api(BaseHTTPRequestHandler):
             return self.send({"error": "bad request"}, code=400)
         try:
             act = self._asked(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))
-        except (ValueError, LookupError, TypeError, AttributeError):
-            return self.send({"error": "bad request"}, code=400)
+        except (ValueError, LookupError, TypeError, AttributeError) as e:
+            return self.send({"error": f"This makes no sense. {e}"}, code=400)
         try:
             act()
         except (DamagedError, OSError) as e:
@@ -169,22 +170,39 @@ class _Api(BaseHTTPRequestHandler):
                 return lambda: agent.retry(cid)
             case "delete":
                 return lambda: agent.delete(cid)
-        text, files, images = str(body["text"]), body.get("files") or [], body.get("images") or []
-        if not all(isinstance(f, str) and chats.has_file(cid, f) for f in [*files, *images]):
-            raise LookupError("no such file")
-        source, about, side = body.get("from"), body.get("about") or {}, body.get("side")
-        if side and side not in chats.sides(cid):
-            raise LookupError("no such side chat")
+        message, source, about = self._message(cid, body), body.get("side_of"), body.get("about") or {}
         words, near = str(about.get("words") or ""), about.get("time")
-        quote = body.get("quote") or {}
-        when = quote.get("time")
-        quoted = (str(quote["words"]), when if isinstance(when, int | float) else None, bool(quote.get("said"))) if quote else None
+        if source is not None and not (isinstance(source, str) and re.fullmatch(r"[\w-]+", source) and chats.exists(source)):
+            raise ValueError(f"There is no chat {source}")
 
-        def say() -> None:
-            if isinstance(source, str) and re.fullmatch(r"[\w-]+", source):
+        def send() -> None:
+            if source:
                 agent.branch(source, cid, words, near if isinstance(near, int | float) else None)
-            agent.say(cid, text, files, images, side, quoted)
-        return say
+            agent.send(cid, message)
+        return send
+
+    def _message(self, cid: str, body: dict[str, Any]) -> dict[str, Any]:
+        """A message that somebody sends to a chat."""
+        chats, role = self.server.chats, body.get("role")
+        if role not in ("user", "system"):
+            raise ValueError('"role" is "user" if the user wrote this, and "system" with a "from" if anything else did')
+        message = {"role": role, **({"from": body.get("from")} if role == "system" else {}), "for": body.get("for", "both"), "content": str(body.get("content") or "")}
+        came = body.get("attached") or []
+        if wrong := mistake({**message, "attached": came}):
+            raise ValueError(wrong)
+        if role == "user" and ("from" in body or message["for"] != "both"):
+            raise ValueError('A message from the user has no "from", and is for "both"')
+        if role == "system":
+            kind, name = sender(message)
+            if (kind == "app" and not any((apps / name).is_dir() for apps in self.server.apps if "/" not in name)) or (kind == "chat" and not (re.fullmatch(r"[\w-]+", name) and chats.exists(name))):
+                raise ValueError(f"There is no {kind} {name}")
+        for a in came:
+            if not (("quote" in a or a.get("chat") in chats.sides(cid)) if role == "user" and a.keys() & {"quote", "chat"}
+                    else a.keys() & {"file", "picture"} and all(isinstance(a[k], str) and chats.has_file(cid, a[k]) for k in ("file", "picture", "small") if k in a)):
+                raise ValueError(f"This cannot be attached: {str(a)[:200]}. Send a file first")
+        if not message["content"].strip() and not came:
+            raise ValueError("It has nothing in it")
+        return {**message, **({"attached": came} if came else {})}
 
     def _note(self, cid: str, body: dict[str, Any]) -> Callable[[], None]:
         """What to change about a chat."""

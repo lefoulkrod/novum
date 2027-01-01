@@ -1,5 +1,5 @@
 import { el, icon, press } from "./parts.js";
-import { answerOf, said, sideText, titleOf } from "./turns.js";
+import { answerOf, said, sender, sideText, titleOf } from "./turns.js";
 
 // The way to the other turns of a chat: the marks beside the text, and the timeline with search. go(turn, words) shows one, and beside(turn) opens one beside the chat.
 // asides(turn, turns) gives its side questions, which are counted and searched too.
@@ -32,7 +32,7 @@ export function way(stage, go, beside, asides = () => []) {
   }
   peek.onpointerenter = () => clearTimeout(leaving); peek.onpointerleave = leave;
 
-  const state = t => t.running ? "Working" : t.stopped ? "Stopped" : "No answer";
+  const state = t => t.running ? "Working" : t.stopped ? "Stopped" : t.notice ? "" : "No answer";
   const flat = t => t.flat ??= said(t).replace(/^ *(```|~~~).*$/gm, "").replace(/^\|[-:| ]+\|$/gm, "").replace(/\|/g, " ").replace(/^\s*#+ (.*)$/gm, "$1.").replace(/^\s*[-*>] /gm, "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*`]/g, "").replace(/\s+/g, " ").trim();      // an answer without its signs, in one line
   const aside = n => asides(n, all).map(sideText).join(" ");
   function excerpt(t, words, n_) {       // the start of an answer, or where the words are in it, in what was asked or in a side question
@@ -48,6 +48,7 @@ export function way(stage, go, beside, asides = () => []) {
       if (words && ![titleOf(t), t.asks.join(" ").replace(/\s+/g, " "), flat(t), aside(n)].some(x => x.toLowerCase().includes(words))) return [];
       const row = el("div", "row" + (n === i ? " on" : "")), name = el("div", "name"), count = asides(n, all).length, small = el("small");
       name.append(el("b", "", titleOf(t)));
+      if (t.by) { const [drawing, who] = sender(t.by), by = el("small", "from"); by.innerHTML = icon(drawing); by.append(who); name.append(by); }
       if (count) { small.innerHTML = icon("ask"); small.append(count); small.title = count === 1 ? "1 side question" : `${count} side questions`; name.append(small); }
       row.append(el("i", "", n + 1), press("", "", [name, excerpt(t, words, n)], () => go(n, words)),
         ...(beside && n !== i && t.answer.length ? [press("beside", icon("beside"), "Open beside", () => { show(false); beside(n); })] : []));

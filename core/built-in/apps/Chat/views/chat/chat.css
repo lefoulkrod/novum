@@ -71,6 +71,7 @@ body { display: flex; }
 .row:last-child i::after { display: none; }
 .row > button:not(.beside) { flex: 1; min-width: 0; min-height: 3.375rem; flex-direction: column; align-items: stretch; gap: 1px; padding: var(--space-2) var(--space-3); border-color: transparent; background: none; text-align: left; font-weight: var(--weight-normal); }
 .row .name { display: flex; align-items: center; gap: var(--space-2); }
+.row .name .from { color: var(--color-accent); }
 .row .name small { flex: none; display: flex; align-items: center; gap: 2px; font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .row .name .icon { width: 0.8125rem; height: 0.8125rem; }
 .row :is(b, button > span) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -201,6 +202,10 @@ mark { border-radius: 2px; background: var(--color-accent-soft); color: inherit;
 .step pre { margin: var(--space-1) 0 var(--space-2) var(--space-2); padding: var(--space-3); max-height: 24rem; overflow-y: auto; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft);
   font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .step > img { margin: 0 0 var(--space-2) var(--space-2); }
+.by { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 2px; font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--color-muted); }      /* who sent it, if that was not the user */
+.by b { color: var(--color-accent); font-weight: var(--weight-medium); }
+.by .icon { width: 0.9375rem; height: 0.9375rem; color: var(--color-accent); }
+.room pre { margin: var(--space-1) 0 var(--space-2); padding: var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-soft); font-size: var(--text-xs); line-height: 1.6; white-space: pre-wrap; }
 .added { margin: var(--space-4) 0 var(--space-1); font-size: var(--text-md); }         /* what the user added while it worked */
 .added:first-child { margin-top: 0; }
 .added > .text { font-size: var(--text-lg); font-weight: var(--weight-bold); line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }

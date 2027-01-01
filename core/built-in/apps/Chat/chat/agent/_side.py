@@ -1,7 +1,9 @@
 from pathlib import Path
 from typing import Any
 
-from chat.chats import Chats, is_for
+from chat.chats import Chats, attached
+
+from ._told import asked_before, lines
 
 LONGEST = 12_000        # letters of what was said in a side chat, that the other chat is told. The last answer is always whole
 COMMANDS = 30
@@ -13,13 +15,13 @@ The user can send it what comes out of this."""
 
 def side_note(chats: Chats, cid: str) -> str:
     """What the agent is told where a side chat begins."""
-    return SIDE.format(own=chats.file(cid), file=chats.file(chats.start(cid)["from"]), about=_about(chats, cid))
+    return SIDE.format(own=chats.file(cid), file=chats.file(chats.start(cid)["side_of"]), about=_about(chats, cid))
 
 
-def from_side(chats: Chats, cid: str, side: str, text: str) -> tuple[dict[str, Any], str]:
-    """What a message of the user says about one of the side chats of a chat, and what the model is told. Only what is new, if it was told of that before."""
+def from_side(chats: Chats, cid: str, side: str, text: str) -> dict[str, Any]:
+    """What comes with a message of the user that brings what came out of a side chat. Only what is new, if the model was told of that one before."""
     talk = chats.talk(side)
-    known = max((int(m["from_side"].get("known") or 0) for m in [*chats.read(cid), *chats.waiting(cid)] if isinstance(m.get("from_side"), dict) and m["from_side"].get("id") == side), default=0)
+    known = max((int(a.get("known") or 0) for m in [*chats.read(cid), *chats.waiting(cid)] for a in attached(m) if a.get("chat") == side), default=0)
     new = talk[known:] or talk[-1:]
     said = [f"User: {_asked(t)}\nYou: {t['answer'] or '[no answer yet]'}" for t in new]
     keep = len(said)
@@ -39,8 +41,8 @@ def from_side(chats: Chats, cid: str, side: str, text: str) -> tuple[dict[str, A
         "What the user says about it is the next message." if text.strip()
         else "The user wrote nothing with it, and expects a reply. If something was decided there that is not done yet, do it now. If not, say in a sentence what you take from it.",
     ]
-    return {"id": side, "asked": next((t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]) for t in new), ""), "questions": len(new),
-            "known": len([t for t in talk if t["answer"]])}, "\n\n".join(p for p in parts if p)
+    return {"chat": side, "asked": next((t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]) for t in new), ""), "questions": len(new),
+            "known": len([t for t in talk if t["answer"]]), "told": "\n\n".join(p for p in parts if p)}
 
 
 def _about(chats: Chats, side: str) -> str:
@@ -48,30 +50,8 @@ def _about(chats: Chats, side: str) -> str:
     start = chats.start(side)
     if not (words := str(start.get("words") or "")):
         return ""
-    asked = _asked_before(chats, start["from"], start.get("about"))
-    return f"\n\nIt is about these words{f', from your answer to “{asked}”' if asked else ''}:\n{_lines(words)}"
-
-
-def quote_note(chats: Chats, cid: str, words: str, time: float | None, said: bool) -> str:
-    """What the model is told when the user quotes words of a chat. time is that of a message near them, and said is if they are the agent's."""
-    asked = _asked_before(chats, cid, time)
-    source = f", from your answer{f' to “{asked}”' if asked else ''}" if said else f", from where they asked “{asked}”" if asked else ""
-    return f"In the next message, the user quotes this{source}:\n{_lines(words)}"
-
-
-def _asked_before(chats: Chats, cid: str, time: float | None) -> str:
-    """What the user asked last before the message with that time, in one line. Empty if there is none."""
-    asked = ""
-    for m in chats.read(cid):
-        if m["role"] == "user" and is_for(m, "user") and m.get("content"):
-            asked = str(m["content"]).strip().split("\n")[0][:200]
-        if m.get("time") == time:
-            return asked
-    return ""
-
-
-def _lines(words: str) -> str:
-    return "\n".join(f"> {line}" for line in words.split("\n"))
+    asked = asked_before(chats.read(start["side_of"]), start.get("about"))
+    return f"\n\nIt is about these words{f', from your answer to “{asked}”' if asked else ''}:\n{lines(words)}"
 
 
 def _asked(talk: dict[str, Any]) -> str:

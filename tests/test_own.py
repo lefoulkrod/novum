@@ -48,7 +48,7 @@ import json, sys
 print(json.dumps({"message": {"content": "from my own model"}}))
 X
 chmod +x /home/agent/providers/ollama""")
-    web("/apps/Chat/api/chats/own", {"text": "hello"})
+    web("/apps/Chat/api/chats/own", {"role": "user", "content": "hello"})
     check("the agent can change how the model is asked", finish("own")["messages"][-1]["content"] == "from my own model", chat("own"))
     inside("echo 'syntax error (' > /home/agent/providers/ollama")
     say("own", "true")

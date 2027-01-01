@@ -13,4 +13,4 @@ Yes, sort it
 No, keep my order
 ```
 
-Text in <system-message> tags is added by your plugins or by novum. The user did not write it and does not expect a reply to it, unless it says that they do.
+Text in <system-message> tags is added by your plugins or by novum, or an app, a program or another chat sent it, and then it says which. The user did not write it. They see what was sent and your answer to it, but not the rest, which needs no reply unless it says so.

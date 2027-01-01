@@ -49,7 +49,7 @@ echo secret > /home/agent/apps/secret.json''')
     inside("mkdir '/home/agent/apps/To do/js'; echo 1 > '/home/agent/apps/To do/js/a.js'")
     check("a changed file does", was() != before)
     check("the error is forgotten then", until(lambda: "apps/To do/main in the browser" not in problems()), problems())
-    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"text": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
+    check("other websites cannot post", web("/apps/Chat/api/chats/evil", {"role": "user", "content": "x"}, "text/plain")[0] in (400, 502) and web(path + "data/items.json", "x", "text/plain", VIEWS)[0] == 400)      # 502 if Chat hangs up before it is sent all
 
 
 def test_layout():
@@ -240,9 +240,9 @@ def test_search():
     """A chat that is opened from a search is at what was found. History and Chat are two views, and tell each other."""
     long = "\n\n".join(["Nothing in particular."] * 40)
     for text in (f"SAY {long}\n\nCut the **quince** in February.\n\n{long}", "SAY Roses come later."):
-        web("/apps/Chat/api/chats/garden", {"text": text})
+        web("/apps/Chat/api/chats/garden", {"role": "user", "content": text})
         finish("garden")
-    web("/apps/Chat/api/chats/garden_side_1", {"text": "SAY A folding handsaw.", "from": "garden"})
+    web("/apps/Chat/api/chats/garden_side_1", {"role": "user", "content": "SAY A folding handsaw.", "side_of": "garden"})
     finish("garden_side_1")
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -272,8 +272,8 @@ def test_answers():
     inside("""mkdir -p /home/agent/apps/Shown/views; echo '<title>Shown</title>' > /home/agent/apps/Shown/views/main.html
       echo '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>' > '/home/agent/my rain.svg'""")
     text = "SAY Look:\n\n![Rain](/home/agent/my rain.svg)\n\n![Lost](/home/agent/lost.png)\n\n![Web](https://example.com/a.png)\n\n[Shown](novum:Shown/main)\n\n[Gone](novum:Gone/main)\n\nMore?\n\n```answers\nSAY yes\n- SAY no\n```"
-    web("/apps/Chat/api/chats/shows", {"text": text})
-    shows = finish("shows")["messages"][-1].get("shows", {})
+    web("/apps/Chat/api/chats/shows", {"role": "user", "content": text})
+    shows = {a["of"]: a["picture"] for a in finish("shows")["messages"][-1].get("attached", [])}
     inside("rm '/home/agent/my rain.svg'")
     status, _, headers = call("Chat/api/chats/shows/pictures/my%20rain.svg")
     check("a picture in an answer is kept with the chat, and one that is not there is not", [*shows] == ["/home/agent/my rain.svg"] and "/files/shows/" in shows["/home/agent/my rain.svg"] and status == 200 and headers["Content-Type"] == "image/svg+xml", (shows, status))
@@ -304,7 +304,7 @@ def test_answers():
         expect(no).to_be_disabled()
         expect(no).to_have_class("picked")
         browser.close()
-    check("what the model gets of the chat has only the text", "shows" not in requests("shows")[-1][2], requests("shows")[-1])
+    check("what the model gets of the chat has only the text", "attached" not in requests("shows")[-1][2], requests("shows")[-1])
     inside("rm -r /home/agent/apps/Shown")
 
 
@@ -315,7 +315,7 @@ def test_steps():
     finish("looks")
     say("steps", ["exit 3", 5, "Try the door"], ["until [ -e /tmp/door ]; do sleep 0.1; done", 20, "Wait for it"], ["echo in", 5, "Go in"])
     until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs, and goes on in the background until the end of this test
-    web("/apps/Chat/api/chats/steps", {"text": "Close it after you"})
+    web("/apps/Chat/api/chats/steps", {"role": "user", "content": "Close it after you"})
     finish("steps")
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -386,7 +386,7 @@ echo '{"message": {"role": "assistant", "content": "read"}}'
 EOF
 chmod +x /home/agent/providers/queues
 echo '{"provider": "queues", "model": "one"}' > /home/agent/apps/Chat/data/chats/queue.json""")
-    web("/apps/Chat/api/chats/queue", {"text": "Queue up"})
+    web("/apps/Chat/api/chats/queue", {"role": "user", "content": "Queue up"})
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
@@ -430,7 +430,7 @@ echo '{"message": {"role": "assistant", "content": "read"}}'
 EOF
 chmod +x /home/agent/providers/cans
 echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/can.json""")
-    web("/apps/Chat/api/chats/can", {"text": "What can you do"})
+    web("/apps/Chat/api/chats/can", {"role": "user", "content": "What can you do"})
     finish("can")
     inside("rm /tmp/can-loaded")
     with sync_playwright() as p:
@@ -447,7 +447,7 @@ echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/
         pick("blind")
         expect(can.get_by_role("img", name="Does not see pictures")).to_be_visible()
         expect(can).to_have_text("")
-        web("/apps/Chat/api/chats/can", {"text": "And now"})
+        web("/apps/Chat/api/chats/can", {"role": "user", "content": "And now"})
         expect(can).to_have_text("1M")
         check("what the model of the chat can do is beside its name, also what is only known after it answered", True)
         pick("unknown")
@@ -458,9 +458,46 @@ echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/
     inside("rm /home/agent/providers/cans")
 
 
+def test_senders():
+    """What did not come from the user says who sent it, and where the agent made room there is its summary."""
+    from_app = {"role": "system", "from": {"app": "Garden"}}
+    inside("mkdir -p /home/agent/apps/Garden/views; echo '<title>Garden</title>' > /home/agent/apps/Garden/views/main.html")
+    web("/apps/Chat/api/chats/dry", {**from_app, "content": "Water the basil today"})
+    finish("dry")
+    web("/apps/Chat/api/chats/dry", {**from_app, "content": "The basil has water", "for": "user"})
+    until(lambda: len(chat("dry")["messages"]) == 3)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("Water the basil").first.click()
+        asked, did, box = view.locator("#main .asked"), view.locator("#main .did"), view.get_by_label("Message", exact=True)
+        expect(asked).to_have_text("GardenappThe basil has water")
+        expect(did).to_have_text("")
+        expect(view.locator("#main .answer")).to_have_text("")
+        box.press("Alt+ArrowUp")
+        expect(asked).to_have_text("GardenappWater the basil today")
+        expect(view.locator("#main .answer")).to_contain_text("done")
+        inside("echo 'They talked about basil.' | /core/built-in/apps/Chat/plugins/nearly-full/make-room /home/agent/apps/Chat/data/chats/dry.jsonl")
+        box.fill("SAY And the mint?")
+        box.press("Enter")
+        expect(asked).to_have_text("SAY And the mint?")
+        expect(did.locator(".room")).to_have_count(0)
+        box.press("Alt+ArrowUp")
+        box.press("Alt+ArrowUp")
+        expect(asked).to_have_text("GardenappWater the basil today")
+        did.locator(".room summary").click()
+        expect(did.locator(".room")).to_have_text("The agent has only a summary of thisThey talked about basil.")
+        view.get_by_role("button", name="See them all").click()
+        expect(view.locator("#main .row .from")).to_have_text(["Garden", "Garden"])
+        browser.close()
+    inside("rm -r /home/agent/apps/Garden")
+
+
 def test_quote():
     """Words that the user selects in an answer go with their next message."""
-    web("/apps/Chat/api/chats/quote", {"text": "SAY Soup keeps three days"})
+    web("/apps/Chat/api/chats/quote", {"role": "user", "content": "SAY Soup keeps three days"})
     time = finish("quote")["messages"][-1]["time"]
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -478,14 +515,14 @@ def test_quote():
         expect(view.locator("#main .asked .text")).to_have_text("Why?")
         expect(view.locator("#main .asked .quote")).to_have_text("Soup keeps")
         expect(view.locator("#main .quoted")).to_be_empty()
-        until(lambda: len(chat("quote")["messages"]) == 5)
+        until(lambda: len(chat("quote")["messages"]) == 4)
         view.locator("#main .asked .quote").click()
         expect(view.locator("#main .asked .text")).to_have_text("SAY Soup keeps three days")
         browser.close()
-    note, asked = finish("quote")["messages"][2:4]
-    check("the message has only what the user wrote, and the quote beside it", asked["content"] == "Why?" and (asked["quote"]["words"], asked["quote"]["time"]) == ("Soup keeps", time), asked)
+    asked = finish("quote")["messages"][2]
+    check("the message has only what the user wrote, and the quote beside it", asked["content"] == "Why?" and asked["attached"] == [{"quote": "Soup keeps", "time": time, "said": True}], asked)
     sent = [m["content"] for m in requests("quote")[-1][-2:]]
-    check("the model is told that it is a quote, and from where", sent == ["<system-message>\nIn the next message, the user quotes this, from your answer to “SAY Soup keeps three days”:\n> Soup keeps\n</system-message>", "Why?"] and note["for"] == "model", sent)
+    check("the model is told that it is a quote, and from where", sent == ["<system-message>\nIn the next message, the user quotes this, from your answer to “SAY Soup keeps three days”:\n> Soup keeps\n</system-message>", "Why?"], sent)
 
 
 def test_blank():

@@ -18,6 +18,7 @@ from harness import (
     problems,
     requests,
     say,
+    send,
     until,
     web,
 )
@@ -52,7 +53,7 @@ def test_edit():
 def test_for():
     """Each message says who gets it."""
     file = "/home/agent/apps/Chat/data/chats/for.jsonl"
-    inside(f"""printf '%s\\n' '{{"role": "user", "content": "the old plan", "for": "user"}}' '{{"role": "system", "content": "a secret handshake", "for": "model"}}' '{{"role": "system", "content": "They planned a lot.", "for": "both"}}' > {file}""")
+    inside(f"""printf '%s\\n' '{{"role": "user", "content": "the old plan", "for": "user"}}' '{{"role": "system", "from": {{"app": "Chat"}}, "content": "a secret handshake", "for": "model"}}' '{{"role": "system", "from": {{"app": "Chat"}}, "content": "They planned a lot.", "for": "both"}}' > {file}""")
     say("for", "echo one")
     data, sent = finish("for"), json.dumps(requests("for")[-1])
     check("the model gets what is for it or for both", "a secret handshake" in sent and "They planned a lot." in sent and "the old plan" not in sent and '"for"' not in sent, sent[-900:])
@@ -61,13 +62,15 @@ def test_for():
     check("only what the user sees is searched and gives the title", [[c["id"] for c in f] for f in found] == [["for"], []] and any(c["title"] == "the old plan" for c in json.loads(web("/apps/Chat/api/chats")[1])), found)
     inside(f"""echo '{{"role": "user", "content": "for nobody"}}' >> {file}""")
     check("one that does not say it is a mistake, and the chat says so", 'Every message needs "for"' in (chat("for")["error"] or ""), chat("for")["error"])
+    inside(f"""sed -i '$d' {file}; echo '{{"role": "system", "for": "both", "content": "from nobody"}}' >> {file}""")
+    check("so is a system message that does not say who sent it", 'Every system message needs "from"' in (chat("for")["error"] or ""), chat("for")["error"])
     inside(f"rm {file}")
 
 
 def test_waiting():
     say("wait", ["sleep 7; echo slept", 600])
     until(lambda: chat("wait")["messages"])
-    web("/apps/Chat/api/chats/wait", {"text": "one more thing"})
+    web("/apps/Chat/api/chats/wait", {"role": "user", "content": "one more thing"})
     check("a message sent during work is shown as waiting", [m["content"] for m in chat("wait")["waiting"]] == ["one more thing"])
     data = finish("wait")
     going = inside("pgrep -xf 'sleep 7'").strip()
@@ -89,7 +92,7 @@ def test_names():
     check("also when somebody edits those", listed()["named"] == '["echo two"]', listed())
     check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/about", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
     web("/apps/Chat/api/chats/named/about", {"title": "again"})
-    web("/apps/Chat/api/chats/named_side_1", {"text": '[["sleep 66", 600]]', "from": "named"})
+    web("/apps/Chat/api/chats/named_side_1", {"role": "user", "content": '[["sleep 66", 600]]', "side_of": "named"})
     say("named", ["sleep 65; touch /tmp/named", 600], "touch /tmp/named")
     until(lambda: inside("pgrep -xf 'sleep 66'").strip() and inside("pgrep -f 'sleep 65'").strip())
     web("/apps/Chat/api/chats/named/delete", {})
@@ -118,7 +121,7 @@ def test_history():
     check("a chat that finished is unseen", listed()["list"]["unseen"] and not listed()["list2"]["unseen"], listed())
     web(f"{chats}/list/about", {"unseen": False})
     check("until the user opens it", not listed()["list"]["unseen"] and "unseen" not in json.loads(inside(f"cat {folder}/list.json")), listed()["list"])
-    inside(f"""echo '{{"role": "system", "content": "news", "for": "model", "time": 9999999999999}}' >> {folder}/list2.jsonl; touch {folder}/list.jsonl""")
+    inside(f"""echo '{{"role": "system", "from": {{"app": "Chat"}}, "content": "news", "for": "model", "time": 9999999999999}}' >> {folder}/list2.jsonl; touch {folder}/list.jsonl""")
     order = [c for c in listed() if c in ("ago", "list", "list2")]
     check("a chat keeps its place while it works, and the latest is first", order == ["list2", "list", "ago"] and listed()["list2"]["time"] == begun, (order, begun, listed()["list2"]))
     web(f"{chats}/list2/stop", {})
@@ -126,32 +129,65 @@ def test_history():
     check("one that the user stopped is not unseen", not listed()["list2"]["unseen"], listed()["list2"])
     check("all the words are found, in any order", "Walrus" in found("harbour%20WALRUS").get("list", ""), found("harbour%20WALRUS"))
     check("what a command printed is not searched, only what was said", not found("out42put") and not found("%20"), found("out42put"))
-    web(f"{chats}/list_side_1", {"text": '["echo ostrich"]', "from": "list"})
+    web(f"{chats}/list_side_1", {"role": "user", "content": '["echo ostrich"]', "side_of": "list"})
     finish("list_side_1")
     check("what was said in a side chat is found in its chat", [*found("ostrich")] == ["list"], found("ostrich"))
     web(f"{chats}/list/about", {"title": "Zebra"})
     check("a name is found too", found("zebra") == {"list": ""}, found("zebra"))
 
 
+def test_senders():
+    """Apps, programs and other chats send messages under their own name."""
+    def told(cid, text, **more):
+        return web(f"/apps/Chat/api/chats/{cid}", {"role": "system", "content": text, **more})
+    inside("mkdir -p /home/agent/apps/Garden/views; echo '<title>Garden</title>' > /home/agent/apps/Garden/views/main.html")
+    say("other")
+    finish("other")
+    sent = [told("senders", "It is dry", **{"from": {"app": "Garden"}})[0], told("senders", "The backup failed", **{"from": {"program": "backup"}})[0], told("senders", "The flights are booked", **{"from": {"chat": "other"}})[0]]
+    data, asked = finish("senders"), str(requests("senders")[-1][1:])
+    check("the agent answers, and is told who sent it", sent == [200] * 3 and data["messages"][-1]["role"] == "assistant" and all(w in asked for w in (
+        "The app Garden sent this:\\nIt is dry", "The program backup sent this:\\nThe backup failed", "The chat other, which is /home/agent/apps/Chat/data/chats/other.jsonl, sent this:\\nThe flights are booked")), asked)
+    check("the page gets who sent it beside the words", next((m["from"], m["content"]) for m in data["messages"] if m["role"] == "system") == ({"app": "Garden"}, "It is dry"), data["messages"])
+    check("the chat is called after it, and found by it", any(c["title"] == "It is dry" for c in json.loads(web("/apps/Chat/api/chats")[1])) and "senders" in web("/apps/Chat/api/chats?find=flights")[1])
+    before = len(data["messages"])
+    told("senders", "Watered", **{"from": {"app": "Garden"}, "for": "user"})
+    time.sleep(1)
+    data = finish("senders")
+    check("what is only for the user wakes nobody", [m["content"] for m in data["messages"][before:]] == ["Watered"] and next(c["unseen"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "senders"), data["messages"][before:])
+    send("senders", "[]")
+    finish("senders")
+    check("and the agent never sees it", "Watered" not in str(requests("senders")[-1]), requests("senders")[-1])
+    wrong: dict[str, dict[str, Any]] = {"nobody": {}, "an app that is not there": {"from": {"app": "Nothing"}}, "a chat that is not there": {"from": {"chat": "nothing"}}, "two": {"from": {"app": "Garden", "chat": "other"}}, "a word": {"from": "Garden"}}
+    answers = {k: told("senders", "x", **more) for k, more in wrong.items()}
+    check("a message has to say who it is from", all(a[0] == 400 for a in answers.values()), answers)
+    why = inside("""curl -s --json '{"role": "system", "from": {"app": "Nothing"}, "content": "x"}' http://localhost:4100/apps/Chat/api/chats/senders""")
+    check("and is told what is wrong", "There is no app Nothing" in why, why)
+    check("the user has no such name", send("senders", "x", **{"from": {"app": "Garden"}}) == 400 and web("/apps/Chat/api/chats/senders", {"content": "x"})[0] == 400)
+    inside("rm -r /home/agent/apps/Garden")
+
+
 def test_sent_files():
     api = f"http://127.0.0.1:{PORT}/apps/Chat/api/chats"
-    def send(cid, name, content, kind="application/octet-stream"):
+    def put(cid, name, content, kind="application/octet-stream"):
         req = urllib.request.Request(f"{api}/{cid}/files/{name}", content, {"Content-Type": kind})
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.load(r)["path"]
     folder = "/home/agent/apps/Chat/data/files/sent"
-    one, two, up = send("sent", "my%20notes.txt", b"one"), send("sent", "my%20notes.txt", b"two"), send("sent", "..%2F..%2Fup", b"up")
+    one, two, up = put("sent", "my%20notes.txt", b"one"), put("sent", "my%20notes.txt", b"two"), put("sent", "..%2F..%2Fup", b"up")
     check("files with the same name are both kept", [one, two] == [f"{folder}/my notes.txt", f"{folder}/my notes-2.txt"] and inside(f"cat '{one}' '{two}'") == "onetwo", (one, two))
     check("a name cannot lead out of the folder", up.startswith(f"{folder}/") and up.count("/") == folder.count("/") + 1, up)
-    picture = send("sent", "p.png", b"\x89PNG\r\n\x1a\nrest")
-    check("only what was sent in this chat goes with a message", web("/apps/Chat/api/chats/sent", {"text": "x", "files": ["/etc/passwd"]})[0] == web("/apps/Chat/api/chats/other", {"text": "x", "files": [one]})[0] == 400)
-    web("/apps/Chat/api/chats/sent", {"text": "", "files": [one, picture], "images": [picture]})
+    picture = put("sent", "p.png", b"\x89PNG\r\n\x1a\nrest")
+    check("only what was sent in this chat goes with a message", send("sent", "x", attached=[{"file": "/etc/passwd"}]) == send("other", "x", attached=[{"file": one}]) == send("sent", "x", attached=[{"picture": picture, "small": "/etc/passwd"}]) == 400)
+    came = [{"file": one}, {"picture": picture}]
+    send("sent", "", attached=came)
     data, last = finish("sent"), requests("sent")[-1][-2:]
     check("the agent is told where they are, and sees the pictures", last[0]["role"] == "user" and f"next message:\n{one}\n{picture}\n</system-message>" in last[0]["content"] and last[1]["images"] == ["iVBORw0KGgpyZXN0"], last)
-    note, sent = ({**m, "time": 0} for m in data["messages"][:2])
-    check("that is a message of its own, and the other one is what the user sent", (note["role"], note["for"]) == ("system", "model") and sent == {"role": "user", "content": "", "for": "both", "files": [one, picture], "images": [picture], "time": 0}, (note, sent))
-    web("/apps/Chat/api/chats/sent", {"text": "", "files": [one]})
-    check("a file without words or a picture has nothing else for the model", [(m["role"], m["for"]) for m in finish("sent")["messages"][-3:]] == [("system", "model"), ("user", "user"), ("assistant", "both")] and one in requests("sent")[-1][-1]["content"], requests("sent")[-1][-2:])
+    sent = {**data["messages"][0], "time": 0}
+    check("the chat has what the user sent in one message", sent == {"role": "user", "for": "both", "content": "", "attached": came, "time": 0} and data["messages"][1]["role"] == "assistant", data["messages"])
+    send("sent", "", attached=[{"file": one}])
+    finish("sent")
+    last = requests("sent")[-1][-2:]
+    check("a file without words or a picture has nothing else for the model", last[0]["role"] == "assistant" and last[1]["content"] == f"<system-message>\nThe user sent these files:\n{one}\n</system-message>", last)
     title = next(c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "sent")
     check("a chat that begins without words is called after its files", title == "my notes.txt, p.png", title)
     web("/apps/Chat/api/chats/sent/delete", {})
@@ -162,54 +198,52 @@ def test_side():
     say("trunk", "echo one", ["sleep 6; echo slow", 600])
     until(lambda: len(chat("trunk")["messages"]) == 4)      # the second command runs now
     before = chat("trunk")["messages"]
-    web("/apps/Chat/api/chats/trunk_side_1", {"text": '["echo aside"]', "from": "trunk"})
+    web("/apps/Chat/api/chats/trunk_side_1", {"role": "user", "content": '["echo aside"]', "side_of": "trunk"})
     side = finish("trunk_side_1")["messages"]
     check("a side chat begins with all that the other chat holds", side[:4] == before, side)
     check("a command that still runs there is closed here", side[4]["role"] == "tool" and "runs in the other chat" in side[4]["content"], side[4])
-    check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("side") == "trunk" and "/home/agent/apps/Chat/data/chats/trunk.jsonl" in side[5]["content"], side[5])
+    check("a message marks where the side chat starts", side[5]["role"] == "system" and side[5].get("event") == "side" and "/home/agent/apps/Chat/data/chats/trunk.jsonl" in side[5]["content"], side[5])
     check("and it answers what was asked there", [m["role"] for m in side[6:]] == ["user", "assistant", "tool", "assistant"] and side[8]["content"].startswith("aside") and side[9]["content"] == "done", side[6:])
-    web("/apps/Chat/api/chats/trunk_side_1", {"text": "and one more", "from": "trunk"})
+    web("/apps/Chat/api/chats/trunk_side_1", {"role": "user", "content": "and one more", "side_of": "trunk"})
     more = finish("trunk_side_1")["messages"]
-    check("the next message goes on in it", len(more) == len(side) + 2 and sum("side" in m for m in more) == 1, more)
+    check("the next message goes on in it", len(more) == len(side) + 2 and sum(m.get("event") == "side" for m in more) == 1, more)
     trunk = finish("trunk")["messages"]
     check("the other chat goes on by itself", trunk[:4] == before and [m["role"] for m in trunk[4:]] == ["tool", "assistant"] and "aside" not in json.dumps(trunk), trunk)
     own = [json.loads(line) for line in inside("cat /home/agent/apps/Chat/data/chats/trunk_side_1.jsonl").splitlines()]
-    check("its file has only what is its own, and where it goes on from", own[0] == {"from": "trunk", "until": before[3]["time"]} and [m["content"] for m in own[1:]] == [m["content"] for m in more[4:]], own)
-    inside("""cd /home/agent/apps/Chat/data/chats; (echo '{"role": "system", "content": "short", "for": "both"}'; tail -n +5 trunk.jsonl) > /tmp/short; cat /tmp/short > trunk.jsonl""")
+    check("its file has only what is its own, and where it goes on from", own[0] == {"side_of": "trunk", "until": before[3]["time"]} and [m["content"] for m in own[1:]] == [m["content"] for m in more[4:]], own)
+    inside("""cd /home/agent/apps/Chat/data/chats; (echo '{"role": "system", "from": {"app": "Chat"}, "content": "short", "for": "both"}'; tail -n +5 trunk.jsonl) > /tmp/short; cat /tmp/short > trunk.jsonl""")
     check("it still knows where that was when the other chat was made shorter", [m["content"] for m in chat("trunk_side_1")["messages"]] == ["short"] + [m["content"] for m in more[4:]], chat("trunk_side_1")["messages"])
-    for source in ("nothing", "../trunk", 7):
-        web("/apps/Chat/api/chats/alone_side_1", {"text": "hello", "from": source})
-    alone = finish("alone_side_1")["messages"]
-    check("a chat that is not there is not copied", [m["content"] for m in alone if m["role"] != "assistant"] == ["hello"] * 3, alone)
+    wrong = [send("alone_side_1", "hello", side_of=source) for source in ("nothing", "../trunk", 7)]
+    check("a chat that is not there has no side chats", wrong == [400] * 3 and not chat("alone_side_1")["messages"], wrong)
 
 
 def test_from_side():
     """What came out of a side chat goes to the chat that it belongs to."""
     def tell(text):
-        status = web("/apps/Chat/api/chats/asker", {"text": text, "side": "asker_side_1"})[0]
-        found: dict[str, Any] = next((m["from_side"] for m in reversed(finish("asker")["messages"]) if "from_side" in m), {})
+        status = send("asker", text, attached=[{"chat": "asker_side_1"}])
+        found: dict[str, Any] = next((m["attached"][0] for m in reversed(finish("asker")["messages"]) if "attached" in m), {})
         return status, found, "\n\n".join(m["content"] for m in requests("asker")[-1] if m["role"] == "user")
     say("asker")
     near = finish("asker")["messages"][-1]["time"]
-    web("/apps/Chat/api/chats/asker_side_1", {"text": '["echo one > /tmp/asker"]', "from": "asker", "about": {"words": "some words", "time": near}})
+    web("/apps/Chat/api/chats/asker_side_1", {"role": "user", "content": '["echo one > /tmp/asker"]', "side_of": "asker", "about": {"words": "some words", "time": near}})
     finish("asker_side_1")
     side = chat("asker")["sides"]
     check("a chat lists its side chats", [(s["id"], s["words"], s["about"], s["at"], s["talk"]) for s in side] == [("asker_side_1", "some words", near, 2, [{"asked": '["echo one > /tmp/asker"]', "answer": "done"}])], side)
     check("the agent knows there what it is about", "from your answer to “[]”:\n> some words" in chat("asker_side_1")["messages"][2]["content"], chat("asker_side_1")["messages"])
     status, found, sent = tell("")
     check("the other chat is told the words, what was said and done, and where all of it is", status == 200 and all(x in sent for x in ("> some words", 'User: ["echo one > /tmp/asker"]\nYou: done', "- echo one > /tmp/asker", "/chats/asker_side_1.jsonl", "expects a reply")), sent)
-    web("/apps/Chat/api/chats/asker_side_1", {"text": "[]"})
+    web("/apps/Chat/api/chats/asker_side_1", {"role": "user", "content": "[]"})
     finish("asker_side_1")
     status, found, sent = tell("and this")
     check("the next time only what is new, before what the user writes with it", found["questions"] == 1 and "echo one" not in sent.split("up to question 1")[-1] and "</system-message>\n\nand this" in sent, (found, sent))
-    check("a side chat of another chat is not taken", web("/apps/Chat/api/chats/trunk", {"text": "x", "side": "asker_side_1"})[0] == 400)
+    check("a side chat of another chat is not taken", send("trunk", "x", attached=[{"chat": "asker_side_1"}]) == 400)
 
 
 def test_pictures():
     say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/data/files/pics; cp /tmp/p.png /home/agent/apps/Chat/data/files/pics; mkdir -p /home/agent/apps/Chat/data/plugins/eye; cd /home/agent/apps/Chat/data/plugins/eye; "
-        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"for\":\"model\",\"content\":\"picture\",\"images\":[\"/home/agent/apps/Chat/data/files/pics/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
+        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"from\":{\"app\":\"Chat\"},\"for\":\"model\",\"content\":\"picture\",\"attached\":[{\"picture\":\"/home/agent/apps/Chat/data/files/pics/p.png\"},{\"picture\":\"/tmp/gone.png\"}]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
-    check("the chat has it", any(m.get("images") for m in data["messages"]), data)
+    check("the chat has it", any("picture" in a for m in data["messages"] for a in m.get("attached", [])), data)
     sent: dict[str, Any] = next((m for m in requests("pics")[-1] if "<system-message>\npicture\n" in m["content"]), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
     check("a missing picture is explained", "[picture not shown, it is gone, or too long ago: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
@@ -239,7 +273,7 @@ chmod +x /home/agent/providers/slowly""")
         return json.loads(web(f"/apps/Chat/api/chats/{cid}?after={after}")[1])
     def ask_slowly(cid, model):
         inside(f"""echo '{{"provider": "slowly", "model": "{model}"}}' > /home/agent/apps/Chat/data/chats/{cid}.json""")
-        web(f"/apps/Chat/api/chats/{cid}", {"text": "count"})
+        web(f"/apps/Chat/api/chats/{cid}", {"role": "user", "content": "count"})
     whole = {"thinking": "hm", "text": "One two", "calls": [], "again": ""}
     ask_slowly("busy", "busy")
     check("when a service is busy, the half answer is gone, and the user can see why it takes longer", until(lambda: (news("busy")["draft"] or {}) == {**whole, "thinking": "", "text": "", "again": "It is busy.\n503"}), news("busy"))
@@ -266,7 +300,7 @@ chmod +x /home/agent/providers/slowly""")
     web("/apps/Chat/api/chats/halfway/stop", {})
     check("stop ends it in the middle", until(lambda: not chat("halfway")["running"], 5) and not inside("pgrep -xf 'sleep 1919'").strip())
     data = chat("halfway")
-    check("and what was written stays", [(m["content"], m.get("thinking")) for m in data["messages"][1:]] == [("One two", "hm"), ("The user pressed stop here.", None)] and data["messages"][-1]["stopped"] and not data["error"], data)
+    check("and what was written stays", [(m["content"], m.get("thinking")) for m in data["messages"][1:]] == [("One two", "hm"), ("The user pressed stop here.", None)] and data["messages"][-1]["event"] == "stopped" and not data["error"], data)
     ask_slowly("at-once", "plain")
     check("a busy service is asked again after a moment", finish("busy")["messages"][-1]["content"] == "not busy now" and not chat("busy")["error"], chat("busy"))
     check("a provider can give it all at once", finish("at-once")["messages"][-1]["content"] == "all at once", chat("at-once"))

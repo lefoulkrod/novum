@@ -42,7 +42,7 @@ let open, sides = [], sideId = null, topic = {};       // sideId: the side quest
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
   placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
-  send: (text, files, side, quote) => chats.send(text, open, files, side, quote),
+  send: (text, files, attached) => chats.send(text, open, files, attached),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {
     const b = press(sides.length ? "quiet" : "quiet idle", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), sides.length ? String(sides.length) : "", () => showSide(sides.at(-1)?.id ?? null));
@@ -89,7 +89,7 @@ function mark(root, side) {        // also when the words go through bold text, 
   }
 }
 const side = pane($("#side"), {
-  placeholder: "Ask a side question", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.side) + 1, barKey: () => 0, bar: () => [],
+  placeholder: "Ask a side question", label: "Side question", from: chat => chat.messages.findLastIndex(m => m.event === "side") + 1, barKey: () => 0, bar: () => [],
   emptyKey: () => 0, empty: () => [],
   after: () => [press("quiet", icon("back"), "Tell the main chat", () => pass(main.tell)), press("quiet", icon("plus"), "Add to my message", () => pass(main.bring))],
   send: async (text, files) => {
@@ -200,6 +200,6 @@ function take() {
 $("#ask").onclick = () => showSide(null, take());
 $("#quote").onclick = () => {
   const said = !!getSelection().anchorNode.parentElement.closest(".assistant");
-  main.cite({ words: take(), time: main.time(), said });
+  main.cite({ quote: take(), time: main.time(), said });
   main.box.focus();
 };

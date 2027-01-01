@@ -5,7 +5,7 @@ from typing import Any
 
 def stop_note() -> dict[str, Any]:
     """What the chat has where the user pressed stop. After it, there is nothing to go on with."""
-    return {"role": "system", "content": "The user pressed stop here.", "for": "model", "stopped": True}
+    return {"role": "system", "content": "The user pressed stop here.", "from": {"app": "Chat"}, "for": "model", "event": "stopped"}
 
 
 class Turn:

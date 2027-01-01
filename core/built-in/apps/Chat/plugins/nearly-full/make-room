@@ -16,6 +16,6 @@ for n, line in enumerate(lines):
             lines[n] = json.dumps({**message, "for": "user"})
     except (ValueError, LookupError, TypeError):
         pass        # no message. It stays as it is
-lines.append(json.dumps({"role": "system", "for": "both", "content": summary}))
+lines.append(json.dumps({"role": "system", "from": {"app": "Chat"}, "for": "both", "content": summary, "event": "room"}))
 file.write_text("\n".join(lines) + "\n")
 print("There is room now.")

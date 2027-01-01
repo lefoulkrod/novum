@@ -22,7 +22,7 @@ const chats = (() => {
   let picked = {};                                    // the model for the chat that is not there yet, if the user picked one in this view
   novum.listen("Providers/picked", () => { picked = {}; again(); });
   // What the user sends is kept as it is. The agent also sees a picture, in a smaller copy if it is large or of a kind that models do not take.
-  const SMALL = ".small.jpg", SEEN = /^image\/(png|jpeg|gif|webp)$/, SIDE = 2000, BYTES = 1.5e6;
+  const SEEN = /^image\/(png|jpeg|gif|webp)$/, SIDE = 2000, BYTES = 1.5e6;
   async function toSee(file) {                        // null if it is not a picture that the browser can read
     const picture = /^image\//.test(file.type) && await createImageBitmap(file).catch(() => null);
     if (!picture) return null;
@@ -33,13 +33,12 @@ const chats = (() => {
     return new Promise(use => canvas.toBlob(use, "image/jpeg", 0.9));
   }
   async function upload(id, all) {
-    const files = [], images = [], put = async (name, content) => (await call(`/${id}/files/${encodeURIComponent(name)}`, content)).path;
+    const attached = [], put = async (name, content) => (await call(`/${id}/files/${encodeURIComponent(name)}`, content)).path;
     for (const file of all) {
       const path = await put(file.name, file), seen = await toSee(file);
-      files.push(path);
-      if (seen) images.push(seen === file ? path : await put(path.split("/").pop() + SMALL, seen));
+      attached.push(!seen ? { file: path } : seen === file ? { picture: path } : { picture: path, small: await put(path.split("/").pop() + ".small.jpg", seen) });
     }
-    return files.length ? { files, images } : {};
+    return attached;
   }
   const api = {
     list: use => follow(async () =>                   // calls use([{id, title, time, running, background, error, unseen, open, side}, ...]) now, and at each change
@@ -61,17 +60,16 @@ const chats = (() => {
       novum.seen(yes => { seen = yes; if (yes) look(); });
       return look;
     },
-    send: async (text, chat = open(), files = [], side, quote) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects.
-      const id = chat && chat !== "new" ? chat        // With side, the id of a side chat, the agent is told what came out of that. Then the text can be empty
-      // quote: {words, time, said}, words of that chat that it is about, the time of a message near them, and if the agent said them
+    send: async (text, chat = open(), files = [], attached = []) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects.
+      const id = chat && chat !== "new" ? chat        // attached is what else comes with it, as in README.md: quotes of that chat, and side chats of it. The text can be empty then
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
       if (id !== chat && picked.model) { await call(`/${id}/about`, picked); picked = {}; }
-      await call("/" + id, { text, side, quote, ...await upload(id, files) });
+      await call("/" + id, { role: "user", content: text, attached: [...attached, ...await upload(id, files)] });
       if (id !== chat) api.open(id); else again();
     },
     side: async (text, chat = open(), files = [], about = {}) => {       // asks something apart from a chat: starts a side chat, which knows all that is in it now, and gives its id.
-      const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the one with "side" are its own. The chat it came from does not change.
-      await call("/" + id, { text, from: chat, about, ...await upload(id, files) });       // about: {words, time}, the words it is about, and the time of a message near them
+      const id = `${chat}_side_${Date.now().toString(36)}`;       // Its messages after the event "side" are its own. The chat it came from does not change.
+      await call("/" + id, { role: "user", content: text, attached: await upload(id, files), side_of: chat, about });       // about: {words, time}, the words it is about, and the time of a message near them
       again();
       return id;
     },
@@ -79,8 +77,6 @@ const chats = (() => {
       novum.address(String(path).replace(/^.*\/files\/([^/]+)\/([^/]+)$/, (_, chat, name) => `chats/${chat}/pictures/${encodeURIComponent(name)}`)),
     view: async view =>                               // opens a view, such as Shopping/main or Shopping/main#bread. false if it is not there any more
       await novum.has(view) && novum.show(view),
-    files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
-      (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
     back: async (time, chat = open()) => {            // takes back a message that waits, by its time. An error if the agent has read it
       try { await call(`/${chat}/back`, { time }); } finally { again(); }
     },
