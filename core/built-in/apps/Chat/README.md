@@ -89,21 +89,24 @@ curl --json '{"text": "Is the backup done?"}' http://localhost:4100/apps/Chat/ap
 |---|---|
 | `GET /chats` | All chats, the latest first: `[{"id", "title", "time", "running", "background", "error", "unseen"}]` |
 | `GET /chats?find=WORDS` | `[{"id", "text", "time", "in"}]`: the chats where all these words were said together, the latest first. `text` is a piece of that message, or empty if only the name of the chat has the words, `time` is when it was written, and `in` is the chat or the side chat that has it |
-| `GET /chats/ID` | `{"messages", "waiting", "running", "background", "error", "connect", "stats", "problems"}`. `background` has the pids of its commands. `connect` says that the user has to connect the provider |
-| `GET /chats/ID/draft?after=MARK` | Waits for something new in a chat that works: `{"running", "mark", "draft"}`. `draft` is what the model wrote of its next message: `{"at", "thinking", "text", "calls", "again"}`, or null |
-| `GET /chats/ID/sides` | Its side chats: `[{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]` |
-| `GET /chats/ID/pictures/MESSAGE/NUMBER` | One of the `images` of a message. Both count from 0 |
-| `GET /chats/ID/shows/MESSAGE/NUMBER` | One of the `shows` of a message |
+| `GET /chats/ID` | All about one, as below. One that is not there yet is empty, with the model that it would get |
+| `GET /chats/ID/pictures/NAME` | A picture in `files/ID` |
 | `POST /chats/ID` | `{"text"}`: a message from the user. A new id starts a chat. It can have `files` and `images`, paths of what was sent before, and `quote`: `{"words", "time", "said"}`, where `said` is if they are yours. With `from`, the id of another chat, and `about`: `{"words", "time"}`, it starts a side chat of that one. With `side`, the id of a side chat, it tells this chat what came out of that |
 | `POST /chats/ID/files/NAME` | A file, as it is and not in JSON, with `Content-Type: application/octet-stream`. Gives its `{"path"}` |
+| `POST /chats/ID/about` | Any of `title`, which is empty for none, `unseen`, and `provider` with `model` and maybe `effort`. The model is for this chat, which does not have to be there yet, and for new ones |
 | `POST /chats/ID/back` | `{"time"}`: takes back a message that waits. Gives an error if it was read already |
 | `POST /chats/ID/stop` | Stops the agent there, and its commands in the background |
-| `POST /chats/ID/again` | Goes on after an error |
-| `POST /chats/ID/title` | `{"title"}`: gives it a name. An empty one takes that away |
-| `POST /chats/ID/seen` | The user has it open |
+| `POST /chats/ID/retry` | Goes on after an error |
 | `POST /chats/ID/delete` | Deletes it, with its side chats |
-| `GET /chats/ID/model`, `GET /model` | What answers there, or in new chats: `{"provider", "model", "effort", "providers"}` |
-| `POST /chats/ID/model`, `POST /model` | `{"provider", "model", "effort"}`: picks it for that chat and for new ones, or only for new ones |
-| `GET /providers` | `[{"id", "name", "ready"}]`. `ready` is if it is connected |
-| `GET /model/PROVIDER` | `{"models", "problem"}`: its models, or why it cannot list them. With `?about=MODEL`, `{"limit", "sees", "efforts"}`: the most tokens that it takes, or 0 if that is not known, if it sees pictures, and how much it can be asked to think |
-| `GET /views/APP/VIEW` | `{"there"}`: if there is such a view |
+| `GET /providers` | `{"picked", "providers": [{"id", "name", "ready"}]}`. `picked` is the `{"provider", "model", "effort"}` that new chats get, and `ready` is if it is connected |
+| `GET /providers/NAME` | `{"models", "problem"}`: its models, or why it cannot list them. With `?about=MODEL`, `{"limit", "sees", "efforts"}`: the most tokens that it takes, or 0 if that is not known, if it sees pictures, and how much it can be asked to think |
+
+`GET /chats/ID` gives an object with:
+
+- `messages` and `waiting`, as in the files.
+- `draft`, what the model wrote of its next message so far: `{"thinking", "text", "calls", "again"}`, or null. `again` is why it has to be asked again.
+- `running`, `background`, which has the pids of its commands, and `error`. `connect` says that the user has to connect the provider.
+- `about`: `{"title", "unseen", "provider", "model", "effort"}`.
+- `sides`, its side chats: `[{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]`.
+- `stats`, what it took so far, and `problems`, all those of novum.
+- `mark` and `from`. Ask again with `?after=MARK` to get only the messages from number `from` on, which replace those that you have from there. While the chat works, the answer comes when there is something new, or after a second.

@@ -15,7 +15,7 @@ from ._side import from_side, quote_note, side_note
 from ._step import Step
 from ._turn import Turn, stop_note
 
-HOLD = 10           # seconds that somebody waits for news, before being told that there is none
+HOLD = 1            # seconds that somebody waits for more of what the model writes. Other things in a chat can be new after that
 PAUSE = 0.05        # seconds. What is written together is told together
 
 
@@ -51,13 +51,16 @@ class Agent:
         turn = self._turns.get(cid)
         return turn.since if turn else None
 
-    def news(self, cid: str, after: int) -> dict[str, Any]:
-        """Waits until something is new in a chat that works, and gives what the model is writing. after is the mark that was given the last time."""
+    def wait(self, cid: str, after: int) -> None:
+        """Until something is new in a chat that works, or for a moment. after is the mark that writing() gave the last time."""
         if turn := self._turns.get(cid):
             turn.wait(after, HOLD)
             time.sleep(PAUSE)
+
+    def writing(self, cid: str) -> tuple[int, dict[str, Any] | None]:
+        """What the model is writing in a chat, and a mark that is another one after each change. 0 is a chat that does not work."""
         turn = self._turns.get(cid)
-        return {"running": bool(turn), "mark": turn.mark if turn else 0, "draft": turn.draft() if turn else None}
+        return (turn.mark, turn.draft()) if turn else (0, None)
 
     def error(self, cid: str) -> str | None:
         return self._errors.get(cid)
@@ -107,7 +110,7 @@ class Agent:
                                          "content": "[this command runs in the other chat, its result is not known here]"})
             self._chats.append(cid, {"role": "system", "content": side_note(self._chats, cid), "for": "model", "side": source})
 
-    def again(self, cid: str) -> None:
+    def retry(self, cid: str) -> None:
         """Go on with a chat that failed, from where it was."""
         self._start(cid)
 
@@ -202,7 +205,7 @@ class Agent:
             known = isinstance(e, ProviderError | DamagedError)
             wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
             if isinstance(e, TooLongError):     # somebody else can repair that, because the agent of this chat cannot work
-                self._problems.set(f"the length of chats/{cid}", f'its model does not take that much, so it stopped. Make room in {self._chats.file(cid)} as the README.md of Chat says. Then POST {{}} as JSON to /chats/{cid}/again of the API of Chat, and it goes on.')
+                self._problems.set(f"the length of chats/{cid}", f'its model does not take that much, so it stopped. Make room in {self._chats.file(cid)} as the README.md of Chat says. Then POST {{}} as JSON to /chats/{cid}/retry of the API of Chat, and it goes on.')
             elif not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:

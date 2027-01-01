@@ -2,7 +2,7 @@ import { markdown } from "./markdown.js";
 import { menu } from "./menu.js";
 import { el, first, press } from "./parts.js";
 
-// Which model answers in the open chat, also in its side questions. Only providers that are connected are there. Each provider lists its own models, so one that cannot does not hold up the others.
+// Which model answers in the open chat, also in its side questions. It gives back a function that is told what answers now. Only providers that are connected are there. Each provider lists its own models, so one that cannot does not hold up the others.
 export function picker(root, main) {
   const find = Object.assign(el("input"), { type: "search", placeholder: "Find a model", ariaLabel: "Find a model" });
   const { all, under, name, row, show, shown } = menu(root, main, { above: find, draw, opened });
@@ -35,9 +35,9 @@ export function picker(root, main) {
     const asked = found = {};
     known = null; find.value = "";
     draw(); find.focus();
-    chats.providers().catch(() => now.providers.map(id => ({ id, name: id, ready: true }))).then(got => {
+    chats.providers().catch(() => ({ providers: now.provider ? [{ id: now.provider, name: now.provider, ready: true }] : [] })).then(({ providers }) => {
       if (!shown() || asked !== found) return;
-      known = got.filter(p => p.ready || p.id === now.provider); draw();
+      known = providers.filter(p => p.ready || p.id === now.provider); draw();
       for (const { id } of known) look(id, asked);
     });
   }
@@ -51,10 +51,10 @@ export function picker(root, main) {
   }
   find.oninput = () => { all.scrollTop = 0; draw(); };
   find.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (find.value) all.querySelector("button")?.click(); } };      // it is in the form, and must not send the message
-  chats.model(value => {
+  return value => {
     if (!now && !value.model) { main.box.value = ""; main.fit(); chats.open(""); }      // nobody could write to a model yet. What is there is of another novum, which was at this address before
     if (!value.model && (!now || now.model)) novum.show("Providers/main", { fill: true });       // nothing else works without one
     now = value;
     draw();
-  });
+  };
 }

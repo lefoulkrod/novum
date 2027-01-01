@@ -43,7 +43,7 @@ export function turnsOf(chat, from) {
   };
   [...chat.messages, ...(draft ? [{ role: "assistant", for: "both", content: draft.text, thinking: draft.thinking, tool_calls: draft.calls.map(c => ({ name: c.name, arguments: soFar(c.arguments) })) }] : [])].forEach((m, i) => {
     if (i < from) return;
-    const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
+    const pictures = [m.images || []].flat().map(path => ({ path, src: chats.picture(path) }));
     if (m.for === "model") {
       if (!t || !m.ended && !m.stopped) return;
       if (m.time) t.times.push(m.time);
@@ -78,7 +78,7 @@ export function turnsOf(chat, from) {
     goOn(m.time);
     const text = String(m.content ?? "");
     if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", time: m.time, running: i === chat.messages.length && !text && !draft.calls.length });
-    if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.keys(m.shows ?? {}).map((path, n) => [path, chats.shown(i, n, chat.id)])), coming: i === chat.messages.length, key: i + "a", time: m.time });
+    if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.entries(m.shows ?? {}).map(([path, kept]) => [path, chats.picture(kept)])), coming: i === chat.messages.length, key: i + "a", time: m.time });
     calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
       const at = { kind: "command", pictures: [], key: i + "c" + n, began: m.time }, path = String(c?.arguments?.path ?? "");
       if (c?.name === "look") return { ...at, title: path ? `Look at ${fileName(path)}` : "Look at a picture", why: true, parts: [["Picture", path]] };

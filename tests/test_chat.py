@@ -81,14 +81,14 @@ def test_names():
         return {c["id"]: c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1])}
     say("named", "echo one")
     finish("named")
-    web("/apps/Chat/api/chats/named/title", {"title": " My \n chat "})
+    web("/apps/Chat/api/chats/named/about", {"title": " My \n chat "})
     check("a chat can have a name", listed()["named"] == "My chat" and json.loads(inside("cat /home/agent/apps/Chat/data/chats/named.json"))["title"] == "My chat", listed())
-    web("/apps/Chat/api/chats/named/title", {"title": ""})
+    web("/apps/Chat/api/chats/named/about", {"title": ""})
     check("without one, it is called after its first words", listed()["named"] == '["echo one"]', listed())
     inside("sed -i 's/echo one/echo two/' /home/agent/apps/Chat/data/chats/named.jsonl")
     check("also when somebody edits those", listed()["named"] == '["echo two"]', listed())
-    check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/title", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
-    web("/apps/Chat/api/chats/named/title", {"title": "again"})
+    check("a chat that is not there cannot be named", web("/apps/Chat/api/chats/nobody/about", {"title": "x"})[0] == 400 and "nobody" not in inside("ls /home/agent/apps/Chat/data/chats"))
+    web("/apps/Chat/api/chats/named/about", {"title": "again"})
     web("/apps/Chat/api/chats/named_side_1", {"text": '[["sleep 66", 600]]', "from": "named"})
     say("named", ["sleep 65; touch /tmp/named", 600], "touch /tmp/named")
     until(lambda: inside("pgrep -xf 'sleep 66'").strip() and inside("pgrep -f 'sleep 65'").strip())
@@ -116,7 +116,7 @@ def test_history():
     until(lambda: inside("pgrep -xf 'sleep 73'").strip())
     begun = listed()["list2"]["time"]
     check("a chat that finished is unseen", listed()["list"]["unseen"] and not listed()["list2"]["unseen"], listed())
-    web(f"{chats}/list/seen", {})
+    web(f"{chats}/list/about", {"unseen": False})
     check("until the user opens it", not listed()["list"]["unseen"] and "unseen" not in json.loads(inside(f"cat {folder}/list.json")), listed()["list"])
     inside(f"""echo '{{"role": "system", "content": "news", "for": "model", "time": 9999999999999}}' >> {folder}/list2.jsonl; touch {folder}/list.jsonl""")
     order = [c for c in listed() if c in ("ago", "list", "list2")]
@@ -129,7 +129,7 @@ def test_history():
     web(f"{chats}/list_side_1", {"text": '["echo ostrich"]', "from": "list"})
     finish("list_side_1")
     check("what was said in a side chat is found in its chat", [*found("ostrich")] == ["list"], found("ostrich"))
-    web(f"{chats}/list/title", {"title": "Zebra"})
+    web(f"{chats}/list/about", {"title": "Zebra"})
     check("a name is found too", found("zebra") == {"list": ""}, found("zebra"))
 
 
@@ -193,7 +193,7 @@ def test_from_side():
     near = finish("asker")["messages"][-1]["time"]
     web("/apps/Chat/api/chats/asker_side_1", {"text": '["echo one > /tmp/asker"]', "from": "asker", "about": {"words": "some words", "time": near}})
     finish("asker_side_1")
-    side = json.loads(web("/apps/Chat/api/chats/asker/sides")[1])
+    side = chat("asker")["sides"]
     check("a chat lists its side chats", [(s["id"], s["words"], s["about"], s["at"], s["talk"]) for s in side] == [("asker_side_1", "some words", near, 2, [{"asked": '["echo one > /tmp/asker"]', "answer": "done"}])], side)
     check("the agent knows there what it is about", "from your answer to “[]”:\n> some words" in chat("asker_side_1")["messages"][2]["content"], chat("asker_side_1")["messages"])
     status, found, sent = tell("")
@@ -206,15 +206,15 @@ def test_from_side():
 
 
 def test_pictures():
-    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/data/plugins/eye; cd /home/agent/apps/Chat/data/plugins/eye; "
-        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"for\":\"model\",\"content\":\"picture\",\"images\":[\"/tmp/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
+    say("pics", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/p.png; mkdir -p /home/agent/apps/Chat/data/files/pics; cp /tmp/p.png /home/agent/apps/Chat/data/files/pics; mkdir -p /home/agent/apps/Chat/data/plugins/eye; cd /home/agent/apps/Chat/data/plugins/eye; "
+        "printf '#!/bin/sh\\n[ $CHAT_ID = pics ] || exit 0\\necho \\047{\"role\":\"system\",\"for\":\"model\",\"content\":\"picture\",\"images\":[\"/home/agent/apps/Chat/data/files/pics/p.png\",\"/tmp/gone.png\"]}\\047 >> $CHAT_FILE\\nrm after\\n' > after; chmod +x after")
     data = finish("pics")
-    n = next((i for i, m in enumerate(data["messages"]) if m.get("images")), -1)
+    check("the chat has it", any(m.get("images") for m in data["messages"]), data)
     sent: dict[str, Any] = next((m for m in requests("pics")[-1] if "<system-message>\npicture\n" in m["content"]), {})
     check("a plugin can show the model a picture", sent.get("images") == ["iVBORw0KGgpyZXN0"], sent)
     check("a missing picture is explained", "[picture not shown, it is gone, or too long ago: /tmp/gone.png]\n</system-message>" in sent.get("content", ""), sent)
-    check("the page can show the picture", web(f"/apps/Chat/api/chats/pics/pictures/{n}/0")[0] == 200)
-    check("the page cannot get other files", web("/apps/Chat/api/chats/pics/pictures/0/0")[0] == 404)
+    check("the page can show the picture", web("/apps/Chat/api/chats/pics/pictures/p.png")[0] == 200)
+    check("the page cannot get other files", all(web(f"/apps/Chat/api/chats/pics/pictures/{name}")[0] == 404 for name in ("..%2f..%2fchats%2fpics.jsonl", "no.png")))
 
 
 def test_read_along():
@@ -235,12 +235,12 @@ until [ -e /tmp/go-on ]; do sleep 0.1; done
 echo '{"message": {"role": "assistant", "content": "One two three", "thinking": "hm"}, "usage": {"in": 5, "cached": 4, "out": 3, "service": {"cost": 0.1}}}'
 EOF
 chmod +x /home/agent/providers/slowly""")
-    def news(cid, after=0):
-        return json.loads(web(f"/apps/Chat/api/chats/{cid}/draft?after={after}")[1])
+    def news(cid, after=""):
+        return json.loads(web(f"/apps/Chat/api/chats/{cid}?after={after}")[1])
     def ask_slowly(cid, model):
         inside(f"""echo '{{"provider": "slowly", "model": "{model}"}}' > /home/agent/apps/Chat/data/chats/{cid}.json""")
         web(f"/apps/Chat/api/chats/{cid}", {"text": "count"})
-    whole = {"at": 1, "thinking": "hm", "text": "One two", "calls": [], "again": ""}
+    whole = {"thinking": "hm", "text": "One two", "calls": [], "again": ""}
     ask_slowly("busy", "busy")
     check("when a service is busy, the half answer is gone, and the user can see why it takes longer", until(lambda: (news("busy")["draft"] or {}) == {**whole, "thinking": "", "text": "", "again": "It is busy.\n503"}), news("busy"))
     ask_slowly("calls", "calls")
@@ -249,11 +249,16 @@ chmod +x /home/agent/providers/slowly""")
     check("an answer can be read while it is written", until(lambda: news("along")["draft"] == whole), news("along"))
     check("and is not in the chat yet", [m["role"] for m in chat("along")["messages"]] == ["user"], chat("along"))
     mark, began = news("along")["mark"], time.time()
-    threading.Timer(1, inside, ["touch /tmp/go-on"]).start()
     said = news("along", mark)
-    check("who waits is told when there is more", said["mark"] != mark and 0.5 < time.time() - began < 9, (said, time.time() - began))
+    check("who asks for what is new waits a moment for it, and gets no message again", said["mark"] == mark and (said["from"], said["messages"]) == (1, []) and time.time() - began > 0.9, (said, time.time() - began))
+    said = json.loads(web("/apps/Chat/api/chats/along?after=1-other-5")[1])
+    check("who has something else gets all", (said["from"], len(said["messages"])) == (0, 1), said)
+    threading.Timer(0.3, inside, ["touch /tmp/go-on"]).start()
+    until(lambda: news("along", mark)["mark"] != mark)
+    said = news("along", mark)
+    check("it gets what is new", said["from"] == 1 and [m["content"] for m in said["messages"]] == ["One two three"], said)
     data = finish("along")
-    check("the last line of the provider is the message", (data["messages"][-1]["content"], data["messages"][-1]["thinking"], len(data["messages"])) == ("One two three", "hm", 2) and news("along") == {"running": False, "mark": 0, "draft": None}, data)
+    check("the last line of the provider is the message", (data["messages"][-1]["content"], data["messages"][-1]["thinking"], len(data["messages"])) == ("One two three", "hm", 2) and news("along")["draft"] is None, data)
     check("what it took is counted", {k: v for k, v in data["stats"].items() if k != "seconds"} == {"steps": 1, "tokens_in": 5, "tokens_cached": 4, "tokens_out": 3} and '"service": {"cost": 0.1}' in inside("cat /home/agent/apps/Chat/data/steps.jsonl"), data["stats"])
     check("an answer that was cut off says so, and nothing of it is run", [m["content"] for m in finish("calls")["messages"][1:]] == ["I run\n\n[cut off here: length]"] and not inside("ls /tmp/half 2> /dev/null"), chat("calls"))
     ask_slowly("halfway", "sleeps")
@@ -281,10 +286,10 @@ def test_refused():
     row = next(c for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "refused2")
     check("the list of chats says so too", row["error"] == error and not row["running"], row)
     inside("sed -i s/TOO-ODD/too-odd/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
-    web("/apps/Chat/api/chats/refused2/again", {})
+    web("/apps/Chat/api/chats/refused2/retry", {})
     data = finish("refused2")
     check("it can go on from there when that is repaired", data["error"] is None and [m["content"] for m in data["messages"] if m["role"] == "user"] == [data["messages"][0]["content"]] and data["messages"][-1]["content"] == "done", data)
-    web("/apps/Chat/api/chats/refused2/again", {})
+    web("/apps/Chat/api/chats/refused2/retry", {})
     check("and not when all is answered", len(finish("refused2")["messages"]) == len(data["messages"]))
 
 
@@ -294,11 +299,11 @@ def test_too_long():
     data = finish("long")
     wrong = data["problems"].get("the length of chats/long", "")
     check("a chat that is too long for its model says so", (data["error"] or "").startswith("This chat is too long for this model."), data["error"])
-    check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/again" in wrong, data["problems"])
+    check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/retry" in wrong, data["problems"])
     how = re.findall(r"```bash\n(/core/\S+/make-room .*?)```", inside("cat /core/built-in/apps/Chat/README.md"), re.DOTALL)[0]
     inside(f"sed -i 's/echo TOO-BIG/echo a lot/' {file}")       # room is not made in what the user said
     inside(how.replace("FILE", file).replace("SUMMARY", 'They printed "something large".\nAnd {more}}.'))
-    web("/apps/Chat/api/chats/long/again", {})
+    web("/apps/Chat/api/chats/long/retry", {})
     data = finish("long")
     check("with a summary in place of what was there, it goes on", data["messages"][-1]["content"] == "done" and not data["error"] and "the length of chats/long" not in data["problems"], data)
     sent = requests("long")[-1]

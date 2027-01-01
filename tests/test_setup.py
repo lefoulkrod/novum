@@ -126,7 +126,7 @@ def in_chat(page: Page):
     view.locator(".picker .all button").nth(1).wait_for()
     view.locator(".picker").get_by_role("button", name="Model providers").click()
     at(page, "Model providers")
-    web("/apps/Chat/api/model", {"provider": "openai", "model": "gpt-9"})
+    web("/apps/Chat/api/chats/nothing-yet/about", {"provider": "openai", "model": "gpt-9"})
     check("and opens Model providers, from there and from an error", True)
 
 
