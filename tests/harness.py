@@ -15,7 +15,7 @@ import urllib.request
 from fakes import SERVICE
 
 GROUP = sys.argv[2] if sys.argv[1:2] == ["group"] else ""       # this program starts itself once for each group
-GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "question", "broken", "no_answer", "stopping", "user", "window", "setup")
+GROUPS = ("together", "secrets", "restart", "models", "own", "repair", "question", "broken", "no_answer", "stopping", "user", "window", "setup", "page")
 IMAGE = "novum-test"        # not the one that the user's own novum runs on
 NAME, PORT = f"novum-test-{GROUP}", 4150 + 20 * GROUPS.index(GROUP or "together")
 VIEWS = PORT + 9
