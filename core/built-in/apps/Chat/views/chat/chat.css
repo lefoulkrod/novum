@@ -274,6 +274,10 @@ textarea:focus-visible { outline: none; }       /* the field around it shows the
 .model > button .icon { width: 0.875rem; height: 0.875rem; rotate: 90deg; }
 .model > button.on { background: var(--color-soft-strong); color: var(--color-text); }
 .picker { left: 0; bottom: calc(100% + var(--space-1)); display: flex; flex-direction: column; width: min(24rem, 100%); padding: 0; overflow: hidden; font-size: var(--text-sm); color: var(--color-text); }
+.can { flex: none; display: flex; align-items: center; gap: var(--space-1); margin-left: calc(0px - var(--space-2)); }
+.can:empty { display: none; }
+.can span { display: flex; }
+.can .icon { width: 0.95rem; height: 0.95rem; }
 .foot > .thinking { flex: none; margin-left: calc(0px - var(--space-2)); }
 .picker.thinks { width: 13.5rem; }
 .picker.thinks .tool { padding: var(--space-3) var(--space-4) 0; }

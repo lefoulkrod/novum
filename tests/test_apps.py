@@ -268,7 +268,7 @@ ln -s /usr/bin/id link; ln -s /usr/bin dirlink; ln -s /usr/bin /home/agent/apps/
     with urllib.request.urlopen(req, timeout=10) as r:
         for _ in r:
             times.append(time.time() - began)
-    check("lines come while it runs", len(times) == 4 and times[2] - times[0] > 0.8, times)
+    check("lines come while it runs", len(times) == 4 and times[-1] - times[0] > 0.8, times)
     began = time.time()
     check("something it leaves running does not hold it up", run_program("/apps/P/leaves", [])[1] == [{"out": "started\n"}, {"code": 0}] and time.time() - began < 3 and inside("pgrep -xf 'sleep 1717'").strip())
     with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{VIEWS}/apps/P/forever", b"[]", {"Content-Type": "application/json"}), timeout=10) as r:

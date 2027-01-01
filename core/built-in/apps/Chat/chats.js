@@ -97,7 +97,7 @@ const chats = (() => {
     }, use),
     providers: () => novum.api("providers"),            // [{id, name, ready}]: what the user calls each, and if it is connected. The view Providers/main lets the user connect one
     models: provider => novum.api("model/" + encodeURIComponent(provider)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
-    efforts: (provider, model) => novum.api(`model/${encodeURIComponent(provider)}?efforts=${encodeURIComponent(model)}`),       // how much it can be asked to think, such as ["low", "high"]
+    about: (provider, model) => novum.api(`model/${encodeURIComponent(provider)}?about=${encodeURIComponent(model)}`),       // {limit, sees, efforts}: the most tokens it takes, or 0 if that is not known, if it sees pictures, or null, and how much it can be asked to think, such as ["low", "high"]
     pick: async (provider, model, chat = open(), effort = "") => {        // another one answers in that chat from the next step, and in new ones. Without an effort, it thinks as much as it does by itself
       await novum.api(chat ? `chats/${chat}/model` : "model", { provider, model, effort }); again();
     },

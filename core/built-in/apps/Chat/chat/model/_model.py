@@ -101,10 +101,11 @@ class Model:
         except ProviderError as e:
             return {"models": [], "problem": str(e)}
 
-    def efforts(self, provider: str, model: str) -> list[str]:
-        """How much a model can be asked to think, in any order. None if it has no levels, or if that is not known."""
-        found = self._about(provider, model).get("efforts")
-        return [str(e) for e in found] if isinstance(found, list) else []
+    def about(self, provider: str, model: str) -> dict[str, Any]:
+        """What a model can do: {"limit", "sees", "efforts"}. The efforts are how much it can be asked to think, in any order. What is not known is 0, None or empty."""
+        said = self._about(provider, model)
+        efforts = said.get("efforts")
+        return {"limit": _limit(said), "sees": _sees(said), "efforts": [str(e) for e in efforts] if isinstance(efforts, list) else []}
 
     def _about(self, provider: str, model: str) -> dict[str, Any]:
         """What a provider says about a model. Nothing if it cannot."""
@@ -118,15 +119,11 @@ class Model:
         """The most tokens that the model of a chat takes. 0 is not known, such as before Ollama loads it, and then it is asked again the next time."""
         if (now := self.now(cid)) and not self._known.get(now, {}).get("limit"):
             self._known.pop(now, None)
-        try:
-            return int(self._facts(cid).get("limit") or 0)
-        except (ValueError, TypeError):
-            return 0
+        return _limit(self._facts(cid))
 
     def sees(self, cid: str) -> bool | None:
         """If the model of a chat can see pictures. None is not known."""
-        found = self._facts(cid).get("sees")
-        return found if isinstance(found, bool) else None
+        return _sees(self._facts(cid))
 
     def _facts(self, cid: str) -> dict[str, Any]:
         """What the provider says about the model of a chat. It is asked only until it says something."""
@@ -228,6 +225,19 @@ class Model:
 def _named(value: dict[str, Any]) -> tuple[str, str] | None:
     provider, model = value.get("provider"), value.get("model")
     return (provider, model) if provider and model and isinstance(provider, str) and isinstance(model, str) else None
+
+
+def _limit(said: dict[str, Any]) -> int:
+    """The most tokens that a model takes, of what its provider said about it. 0 is not known."""
+    try:
+        return int(said.get("limit") or 0)
+    except (ValueError, TypeError):
+        return 0
+
+
+def _sees(said: dict[str, Any]) -> bool | None:
+    found = said.get("sees")
+    return found if isinstance(found, bool) else None
 
 
 def _check(program: Path, code: int, wrong: str) -> None:
