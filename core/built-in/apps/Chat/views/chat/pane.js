@@ -42,8 +42,8 @@ export function pane(root, more) {
     wanted = null;
     if (n < 0) return;
     go(n);
-    const asked = $(".asked .text", root), found = [...scroll.querySelectorAll(TEXT)];
-    const hit = [asked, ...found].find(e => e && words.every(w => flat(e).includes(w))) ?? found.find(e => flat(e).includes(words[0]));       // they can be in different pieces of the message
+    const asked = $(".asked .text", root), found = [...scroll.querySelectorAll(TEXT)], head = all[n].times[0] === time;        // head: it is what the turn is about, which is often said again in the answer
+    const hit = (head ? [asked, ...found] : [...found, asked]).find(e => e && words.every(w => flat(e).includes(w))) ?? found.find(e => flat(e).includes(words[0]));       // they can be in different pieces of the message
     if (!hit) return;
     for (let d = hit.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;       // it was said on the way
     show(hit);
