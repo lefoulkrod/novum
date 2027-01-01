@@ -289,6 +289,79 @@ def test_going_on():
         browser.close()
 
 
+def test_queue():
+    """What the user sends while the agent is busy waits over the field, where they can change it or take it back."""
+    inside("""mkdir -p /home/agent/providers; cat > /home/agent/providers/queues <<'EOF'
+#!/bin/sh
+[ "$1" = --list ] && echo one && exit
+[ "$1" = --about ] && echo '{"limit": 1000}' && exit
+cat > /dev/null
+until [ -e /tmp/queue-on ]; do sleep 0.1; done
+echo '{"message": {"role": "assistant", "content": "read"}}'
+EOF
+chmod +x /home/agent/providers/queues
+echo '{"provider": "queues", "model": "one"}' > /home/agent/apps/Chat/data/chats/queue.json""")
+    web("/apps/Chat/api/chats/queue", {"text": "Queue up"})
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("Queue up").first.click()
+        box, queue = view.get_by_label("Message", exact=True), view.locator("#main .queue > div")
+        expect(view.locator("#main .asked")).to_contain_text("Queue up")
+        for text in ("one", "two"):
+            box.fill(text)
+            box.press("Enter")
+            expect(queue.filter(has_text=text)).to_be_visible()
+        late = chat("queue")["waiting"][1]["time"]
+        queue.first.get_by_role("button", name="Take this message back").click()
+        expect(queue).to_have_text(["two"])
+        queue.get_by_role("button", name="Change this message").click()
+        expect(queue).to_have_count(0)
+        expect(box).to_have_value("two")
+        check("nothing waits after the user took it back", chat("queue")["waiting"] == [] and chat("queue")["running"], chat("queue"))
+        box.fill("three")
+        box.press("Enter")
+        expect(queue).to_have_text(["three"])
+        inside("touch /tmp/queue-on")
+        expect(view.locator("#main .asked .text")).to_have_text("three")        # the agent had answered, so it is a new turn
+        expect(queue).to_have_count(0)
+        browser.close()
+    check("the agent reads only what is left", [m["content"] for m in finish("queue")["messages"]] == ["Queue up", "read", "three", "read"], chat("queue"))
+    check("and what it has read cannot be taken back", all(web("/apps/Chat/api/chats/queue/back", {"time": t})[0] == 500 for t in (late, chat("queue")["messages"][2]["time"])))
+
+
+def test_quote():
+    """Words that the user selects in an answer go with their next message."""
+    web("/apps/Chat/api/chats/quote", {"text": "SAY Soup keeps three days"})
+    time = finish("quote")["messages"][-1]["time"]
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("SAY Soup keeps").first.click()
+        view.locator("#main .answer .assistant p").first.evaluate("p => { const r = new Range(); r.setStart(p.firstChild, 0); r.setEnd(p.firstChild, 10); getSelection().removeAllRanges(); getSelection().addRange(r); }")
+        expect(view.get_by_role("button", name="Ask on the side")).to_be_visible()
+        view.get_by_role("button", name="Quote", exact=True).click()
+        expect(view.locator("#main .quoted")).to_have_text("Soup keeps")
+        box = view.get_by_label("Message", exact=True)
+        box.fill("Why?")
+        box.press("Enter")
+        expect(view.locator("#main .asked .text")).to_have_text("Why?")
+        expect(view.locator("#main .asked .quote")).to_have_text("Soup keeps")
+        expect(view.locator("#main .quoted")).to_be_empty()
+        until(lambda: len(chat("quote")["messages"]) == 4)
+        view.locator("#main .asked .quote").click()
+        expect(view.locator("#main .asked .text")).to_have_text("SAY Soup keeps three days")
+        browser.close()
+    asked = finish("quote")["messages"][2]
+    check("the message has only what the user wrote, and the quote beside it", asked["content"] == "Why?" and (asked["quote"]["words"], asked["quote"]["time"]) == ("Soup keeps", time), asked)
+    sent = next(m["content"] for m in reversed(requests("quote")[-1]) if "Why?" in m["content"])
+    check("the model is told that it is a quote, and from where", sent.startswith("<system-message>\nThe user quotes this, from your answer to “SAY Soup keeps three days”:\n> Soup keeps\n</system-message>\n\nWhy?"), sent)
+
+
 def test_blank():
     """Views that would stay blank, because what they give to novum.follow has a mistake."""
     def view(name, script):

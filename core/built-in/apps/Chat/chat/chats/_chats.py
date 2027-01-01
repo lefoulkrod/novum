@@ -48,7 +48,8 @@ class Chats:
 
     "shows" of the agent's message is {<path>: <copy>}, for the pictures of this computer that are in its text.
 
-    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known", "note"}. note is what the model gets of it."""
+    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known", "note"}. note is what the model gets of it. One with words
+    that the user quotes has "quote": {"words", "time", "note"}, where time is that of a message near them."""
 
     def __init__(self, folder: Path, sent: Path, log: Path, home: Path, problems: Problems) -> None:
         """sent is the folder for the files that the user sends, log the file for what each step cost, and home where a path of the agent begins."""
@@ -107,9 +108,12 @@ class Chats:
         return messages
 
     def append(self, cid: str, message: dict[str, Any]) -> None:
+        self._add(self.file(cid), message)
+
+    def _add(self, file: Path, message: dict[str, Any]) -> None:
         with self._writing:
             self._last = max(self._last + 1, time.time_ns() // 1_000_000)      # no two have the same
-            append_line(self.file(cid), {**message, "time": self._last})
+            append_line(file, {**message, "time": self._last})
 
     def go_on(self, source: str, history: list[dict[str, Any]], cid: str, words: str, about: float | None) -> None:
         """Start a side chat that goes on from another one, after history. words are what the user asks about, and about is the time of a message near them."""
@@ -138,7 +142,21 @@ class Chats:
         return self._recent.lines(self._waiting_file(cid), "role")
 
     def add_waiting(self, cid: str, message: dict[str, Any]) -> None:
-        append_line(self._waiting_file(cid), message)
+        self._add(self._waiting_file(cid), message)
+
+    def take_back(self, cid: str, time: float) -> None:
+        """Remove what the user sent at that time and the agent has not read yet, with its files. An error says that it is not there any more."""
+        waiting = self.waiting(cid)
+        message = next((m for m in waiting if m["role"] == "user" and m.get("time") == time), None)
+        if not message:
+            raise FileNotFoundError("The agent has read this already.")
+        self._waiting_file(cid).unlink()
+        for m in waiting:
+            if m is not message:
+                append_line(self._waiting_file(cid), m)
+        for path in {*(message.get("files") or []), *(message.get("images") or [])}:
+            if self.has_file(cid, path):
+                Path(path).unlink()
 
     def take_waiting(self, cid: str) -> None:
         """Move the waiting messages into the chat."""

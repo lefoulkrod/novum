@@ -91,10 +91,11 @@ class Step:
 
 
 def _for_model(message: dict[str, Any]) -> dict[str, Any]:
-    """With what the user sent besides the text: what came out of a side chat, and where the files are."""
-    files, side, parts = message.get("files"), message.get("from_side"), [str(message.get("content") or "")]
+    """With what the user sent besides the text: what came out of a side chat, what they quote, and where the files are."""
+    files, parts = message.get("files"), [str(message.get("content") or "")]
     if files and isinstance(files, list):
         parts.append(f"<system-message>\nThe user sent these files with this message:\n{chr(10).join(map(str, files))}\n</system-message>")
-    if isinstance(side, dict) and side.get("note"):
-        parts.insert(0, f"<system-message>\n{side['note']}\n</system-message>")
-    return {**{k: v for k, v in message.items() if k not in ("time", "from_side", "shows")}, "content": "\n\n".join(p for p in parts if p)}
+    for more in (message.get("quote"), message.get("from_side")):
+        if isinstance(more, dict) and more.get("note"):
+            parts.insert(0, f"<system-message>\n{more['note']}\n</system-message>")
+    return {**{k: v for k, v in message.items() if k not in ("time", "from_side", "quote", "shows")}, "content": "\n\n".join(p for p in parts if p)}

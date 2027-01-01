@@ -45,7 +45,7 @@ export function turnsOf(chat, from) {
     if (!t || t.over && m.role === "user") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
     if (m.time) t.times.push(m.time);
     if (m.role === "user") {
-      const text = String(m.content ?? ""), said = { text, pictures, files: chats.files(m), told: m.from_side ? [m.from_side] : [] };
+      const text = String(m.content ?? ""), said = { text, pictures, files: chats.files(m), quote: m.quote, told: m.from_side ? [m.from_side] : [] };
       t.asks.push(text); t.name ??= asks(m); t.over = false;
       if (t.head === undefined && t.steps.every(s => s.kind === "note")) Object.assign(t, said, { head: text });
       else t.steps.push({ kind: "added", title: asks(m), parts: [], ...said, key: i + "u", time: m.time });
@@ -111,17 +111,23 @@ export function textOf(s) {         // what the agent said, with the pictures th
 }
 export const picture = p => Object.assign(el("img"), { src: p.src, alt: "Picture shown to the agent: " + p.path, title: p.path });
 export const copyAnswer = t => copy("Copy the answer", () => words(t.answer), true);
-export function asked(t, openSide) {         // what a turn is about, for the top
+export function asked(t, openSide, toQuote) {         // what a turn is about, for the top
   const text = el("div", "text", t.head === undefined ? first(t.steps[0]?.title) : t.head.trim() || titleOf(t));
   text.classList.toggle("long", text.textContent.length > 130);
   text.onclick = () => getSelection().isCollapsed && text.classList.toggle("all");
-  return [...(t.head !== undefined ? [] : [el("div", "label", "novum told the agent")]), text, ...t.told.map(side => told(side, openSide))];
+  return [...(t.head !== undefined ? [] : [el("div", "label", "novum told the agent")]), ...quoted(t.quote, toQuote), text, ...t.told.map(side => told(side, openSide))];
 }
-export function added(s, openSide) {      // what the user added while the agent worked
+export function added(s, openSide, toQuote) {      // what the user added while the agent worked
   const box = el("div", "added"), files = el("div", "files");
-  files.append(...sent(s)); box.append(el("div", "text", s.text.trim() || s.title), ...s.told.map(side => told(side, openSide)), files);
+  files.append(...sent(s)); box.append(...quoted(s.quote, toQuote), el("div", "text", s.text.trim() || s.title), ...s.told.map(side => told(side, openSide)), files);
   box.dataset.key = s.key;
   return box;
+}
+function quoted(q, go) {      // the words that it is about, over it. go: shows where they are from
+  if (!q) return [];
+  const box = press("quote", "", q.words, () => go(q));
+  box.disabled = !go; box.title = q.words;
+  return [box];
 }
 function told(side, openSide) {       // what the agent was told of a side question, in one line that opens
   const d = el("details", "told"), sum = el("summary");

@@ -108,6 +108,9 @@ mark { border-radius: 2px; background: var(--color-accent-soft); color: inherit;
 /* Words that a side question is about. They open it */
 .words { text-decoration: underline dotted var(--color-accent) 2px; text-underline-offset: 0.22em; border-radius: 2px; cursor: pointer; }
 .words:is(:hover, .on) { background: var(--color-accent-soft); }
+.quote { display: block; max-width: 100%; min-height: 0; margin: 0 0 var(--space-2); padding: 0 0 0 var(--space-3); border: 0; border-left: 3px solid var(--color-accent); border-radius: 0; background: none; font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--color-muted); text-align: left;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }         /* what a message is about, over it */
+.quote:disabled { opacity: 1; }
 .told { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--color-muted); }       /* what the agent was told of a side question, with this message */
 .told summary { display: flex; align-items: center; gap: var(--space-2); width: fit-content; list-style: none; cursor: pointer; }
 .told summary::-webkit-details-marker { display: none; }
@@ -229,10 +232,14 @@ pre[data-label]::before { content: attr(data-label); display: block; margin-bott
 
 /* Where the user types. What they sent while the agent was busy waits over it. */
 form { flex: none; display: grid; grid-template-columns: minmax(0, var(--chat-width)); justify-content: center; gap: var(--space-2); padding: 0 var(--edge) var(--space-3) var(--space-4); }
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--text-xs); color: var(--color-muted); }
-.chips:empty { display: none; }
-.chips span { max-width: 100%; padding: 2px var(--space-3); border: 1px dashed var(--color-line-strong); border-radius: var(--radius-full); font-size: var(--text-sm);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* What the user sent and the agent has not read yet is on top of the field, as a part of it */
+.queue { margin: 0 var(--space-4) calc(-1px - var(--space-2)); border: 1px solid var(--color-line-strong); border-bottom: 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--color-soft); font-size: var(--text-sm); }
+.queue:empty { display: none; }
+.queue > div { display: flex; align-items: center; min-height: 2.25rem; padding: 0 var(--space-1) 0 var(--space-3); }
+.queue > div + div { border-top: 1px solid var(--color-line); }
+.queue span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.queue button { flex: none; width: 1.75rem; min-height: 1.75rem; padding: 0; color: var(--color-muted); }
+.queue .icon { width: 0.875rem; height: 0.875rem; }
 .field { display: flex; align-items: flex-end; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2);
   border: 1px solid var(--color-line-strong); border-radius: calc(var(--radius-lg) + var(--space-2)); background: var(--color-raised); box-shadow: var(--shadow-md);
   transition: border-color var(--motion-fast), box-shadow var(--motion-fast); }
@@ -249,6 +256,11 @@ textarea:focus-visible { outline: none; }       /* the field around it shows the
 /* Pictures and files, before they are sent and under what was asked */
 .files { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .files:empty { display: none; }
+.quoted { flex: 1 0 100%; display: flex; align-items: center; margin: var(--space-1) var(--space-1) 0; padding-left: var(--space-3); border-left: 3px solid var(--color-accent); background: var(--color-soft); font-size: var(--text-sm); color: var(--color-muted); }
+.quoted:empty { display: none; }
+.quoted span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.quoted button { flex: none; width: 1.75rem; min-height: 1.75rem; padding: 0; }
+.quoted .icon { width: 0.875rem; height: 0.875rem; }
 .field .files { flex: 1 0 100%; padding: var(--space-1) var(--space-1) 0; }
 .file { position: relative; display: flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 16rem; height: 3.5rem; padding: 0 var(--space-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-sm); }
 .file > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -311,6 +323,9 @@ body:not(.aside) #side { display: none; }
 #beside { --edge: var(--space-4); flex: 0 1 42%; border-left: 1px solid var(--color-line); }
 body:not(.beside) #beside { display: none; }
 @media (max-width: 44rem) { body:is(.aside, .beside) #main { display: none; } :is(#side, #beside) { flex: 1; border: 0; } }
-#ask { position: fixed; z-index: 5; min-height: 1.875rem; border-color: var(--color-line-strong); background: var(--color-raised); box-shadow: var(--shadow-md); font-size: var(--text-sm); }
-#ask .icon { color: var(--color-accent); }
+#picked { position: fixed; z-index: 5; display: flex; border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); background: var(--color-raised); box-shadow: var(--shadow-md); }
+#picked[hidden] { display: none; }
+#picked button { min-height: 1.875rem; border: 0; background: none; font-size: var(--text-sm); }
+#picked button:hover { background: var(--color-soft); }
+#picked .icon { color: var(--color-accent); }
 [hidden] { display: none !important; }

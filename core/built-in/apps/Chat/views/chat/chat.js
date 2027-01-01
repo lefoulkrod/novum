@@ -41,7 +41,7 @@ let open, every = [], sides = [], sideId = null, topic = {};       // sideId: th
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
   placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
-  send: (text, files, side) => chats.send(text, open, files, side),
+  send: (text, files, side, quote) => chats.send(text, open, files, side, quote),
   barKey: () => sides.map(s => [s.id, s.running]),
   bar: () => {
     const b = press(sides.length ? "quiet" : "quiet idle", sides.some(s => s.running) ? '<i class="spin"></i>' : icon("ask"), sides.length ? String(sides.length) : "", () => showSide(sides.at(-1)?.id ?? null));
@@ -168,24 +168,30 @@ for (const kind of ["dragenter", "dragover", "dragleave", "drop"]) addEventListe
   for (const p of document.querySelectorAll(".pane")) p.classList.toggle("drop", p === over);
 });
 
-// Words the user selects in the chat can be asked about
-const ask = $("#ask");
+// Words the user selects in the chat can be quoted in the next message, or asked about on the side
+const picked = $("#picked");
 let down = false;
 function offer() {
   const sel = getSelection(), inside = node => node && [$("#main .scroll"), $("#main .top")].some(x => x.contains(node));
-  ask.hidden = down || !open || sel.isCollapsed || !sel.toString().trim() || !inside(sel.anchorNode) || !inside(sel.focusNode);
-  if (ask.hidden) return;
+  picked.hidden = down || !open || sel.isCollapsed || !sel.toString().trim() || !inside(sel.anchorNode) || !inside(sel.focusNode);
+  if (picked.hidden) return;
   const at = sel.getRangeAt(0).getBoundingClientRect();
-  ask.style.left = Math.max(8, Math.min(at.right - ask.offsetWidth / 2, innerWidth - ask.offsetWidth - 8)) + "px";
-  ask.style.top = Math.max(8, Math.min(at.bottom + 6, innerHeight - ask.offsetHeight - 8)) + "px";
+  picked.style.left = Math.max(8, Math.min(at.right - picked.offsetWidth / 2, innerWidth - picked.offsetWidth - 8)) + "px";
+  picked.style.top = Math.max(8, Math.min(at.bottom + 6, innerHeight - picked.offsetHeight - 8)) + "px";
 }
 document.addEventListener("selectionchange", offer);
-addEventListener("pointerdown", e => { down = !ask.contains(e.target); offer(); });
+addEventListener("pointerdown", e => { down = !picked.contains(e.target); offer(); });
 addEventListener("pointerup", () => { down = false; setTimeout(offer); });
 $("#main .scroll").addEventListener("scroll", offer);
-ask.onmousedown = e => e.preventDefault();      // the selection stays
-ask.onclick = () => {
+picked.onmousedown = e => e.preventDefault();      // the selection stays
+function take() {
   const words = getSelection().toString().trim().slice(0, 1000);
   getSelection().removeAllRanges();
-  showSide(null, words);
+  return words;
+}
+$("#ask").onclick = () => showSide(null, take());
+$("#quote").onclick = () => {
+  const said = !!getSelection().anchorNode.parentElement.closest(".assistant");
+  main.cite({ words: take(), time: main.time(), said });
+  main.box.focus();
 };
