@@ -33,11 +33,12 @@ RESPONSES = NAME in ("openai", "xai")
 FILE = Path("/home/agent/providers", f"{NAME}.json")
 BIGGEST = 4_500_000             # bytes of a picture
 KINDS = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"GIF8": "image/gif", b"RIFF": "image/webp"}
-REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
+REFUSED, NOT_CONNECTED, TEMPORARY, TOO_LONG = 3, 4, 5, 6      # exit codes
 # OpenAI does not say how much its models take. The first that fits counts
 LIMITS = {r"gpt-([6-9]|\d\d|5\.[4-9])": 922_000, r"gpt-5": 272_000, r"gpt-4\.1": 1_000_000, r"gpt-4o": 128_000, r"o\d": 200_000}
 # Names of models that are not for a chat
 NO_CHAT = r"audio|embed|guard|image|imagine|moderation|orpheus|realtime|robotics|speech|transcri|tts|video|whisper|groq/compound" + (r"|instruct|live|search|translat" if NAME in ("openai", "google") else "")
+TOO_MUCH = r"context[_ ](length|size|window)|(prompt|input) (is )?too long|too many tokens|maximum prompt length|input token count"
 NO_MONEY = r"insufficient_quota|credit_balance|spend_limit|usage_limit|billing|credits"
 # Where a chat that goes on finds what the service remembers of it
 KEYS = {"openai": "prompt_cache_key", "xai": "prompt_cache_key", "mistral": "prompt_cache_key", "openrouter": "session_id"}
@@ -99,7 +100,7 @@ def reason(text):
 def plain(status, text, model=""):
     """The failure for the user, with what they can do, and what the service said."""
     said, codes = reason(text)
-    name, all_said, code = who(), f"{codes} {said}".lower(), REFUSED if status in (400, 413, 422) else TEMPORARY if status in (408, 409, 429) or status >= 500 else 1
+    name, all_said, code = who(), f"{codes} {said}".lower(), REFUSED if status in (400, 422) else TEMPORARY if status in (408, 409, 429) or status >= 500 else 1
     if status == 401 or "api key" in all_said:
         code = NOT_CONNECTED
         why = f"{name} does not accept the key. Replace it in Model providers." if SERVICE["key"] else f"{name} wants a key, or does not accept the one it got."
@@ -111,8 +112,8 @@ def plain(status, text, model=""):
         why = f"{name} gets too many questions right now. Try again in a minute."
     elif status == 404 and model:
         why = f"{name} has no model {model}. Pick another one."
-    elif status == 413 or re.search(r"context_length|context length|context window|too long|too many tokens|maximum context", all_said):
-        why = f"This chat is too long for {model or 'the model'}. Start a new one, or pick a model that takes more."
+    elif status == 413 or re.search(TOO_MUCH, all_said):
+        why, code = f"This chat is too long for {model or 'the model'}. Start a new one, or pick a model that takes more.", TOO_LONG
     elif status >= 500:
         why = f"{name} has a problem right now. Try again later."
     else:

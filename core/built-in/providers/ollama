@@ -18,13 +18,12 @@ from urllib.parse import urlsplit
 FILE = Path("/home/agent/providers", f"{Path(sys.argv[0]).name}.json")
 USUAL = "http://host.docker.internal:11434"     # Ollama on the computer that novum runs on
 PICTURES, STEP = 10, 5      # with more pictures than this, the oldest are left out, some at a time, because Ollama has to read all again that comes after a change
-REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
+REFUSED, NOT_CONNECTED, TEMPORARY, TOO_LONG = 3, 4, 5, 6      # exit codes
 AWAY = "Ollama does not answer. Check that it is running, and that it was started with OLLAMA_HOST=0.0.0.0."
 WHY = {401: "Ollama wants a key, or wants you to sign in. Add a key in Model providers, or run `ollama signin` on the computer that it runs on.",
        402: "Your Ollama account may not use this model. Pick another one.",
        403: "Your Ollama account may not use this model. Pick another one.",
        404: "Ollama does not have this model. Pick another one, or get it with the command: ollama pull",
-       413: "This chat has become too large for Ollama. Start a new one.",
        429: "You reached a limit of Ollama. Wait a while, or pick another model."}
 FIELDS = ("role", "content", "thinking", "tool_calls", "tool_name", "tool_call_id")       # what Ollama knows of a message, besides the pictures
 EFFORTS = {True: "on", False: "off"}        # a model without levels can only think or not
@@ -89,16 +88,25 @@ def names():
         return sorted(m["name"] for m, yes in zip(found, pool.map(fits, found), strict=True) if yes)
 
 
+def limit(model, info):
+    """The most tokens it takes. Ollama gives a model on its own computer less than it could take if there is little memory, and that is only known while it is loaded."""
+    most = next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0)
+    if info.get("remote_host") or model.endswith("cloud") or urlsplit(URL).hostname == "ollama.com":
+        return most
+    return next((m.get("context_length") or most for m in call("/api/ps")["models"] if m["name"] in (model, f"{model}:latest")), 0)
+
+
 def about(model):
     info = call("/api/show", {"model": model})
     values = (info.get("thinking") or {}).get("values") or []
     levels = any(isinstance(v, str) for v in values)
     efforts = [EFFORTS.get(v, v) for v in values if not (levels and v is True)]       # with levels, "on" says nothing more
-    return {"limit": next((v for k, v in info.get("model_info", {}).items() if k.endswith(".context_length")), 0), "sees": "vision" in info.get("capabilities", []), "efforts": efforts}
+    return {"limit": limit(model, info), "sees": "vision" in info.get("capabilities", []), "efforts": efforts}
 
 
 def ask(model, messages, tools, effort):
-    body = {"model": model, "stream": True, "tools": [{"type": "function", "function": t} for t in tools],
+    body = {"model": model, "stream": True, "truncate": False, "shift": False,      # or it leaves out the oldest messages by itself, without a word
+            "tools": [{"type": "function", "function": t} for t in tools],
             "messages": one_system_message(with_pictures(model, pictures_apart(messages)))}
     if effort:
         check(model, effort)
@@ -157,9 +165,12 @@ def stop(error):
         text = str(json.loads(text)["error"])
     except (ValueError, LookupError, TypeError):
         pass
+    if error.code == 413 or re.search(r"prompt (is )?too long|context (length|size|window)", text):
+        print(f"This chat is too long for this model. Start a new one, or pick a model that takes more.\nOllama returned {error.code}: {text[:1000]}", file=sys.stderr)
+        sys.exit(TOO_LONG)
     why = WHY.get(error.code) or f"Ollama {'could not run this model' if error.code >= 500 else 'does not accept this'}: {' '.join(text.split())[:300]}"
     print(f"{why}\nOllama returned {error.code}: {text[:1000]}", file=sys.stderr)
-    sys.exit({400: REFUSED, 413: REFUSED, 401: NOT_CONNECTED, 429: TEMPORARY}.get(error.code, TEMPORARY if error.code >= 500 else 1))
+    sys.exit({400: REFUSED, 401: NOT_CONNECTED, 429: TEMPORARY}.get(error.code, TEMPORARY if error.code >= 500 else 1))
 
 
 def with_pictures(model, messages):

@@ -11,7 +11,7 @@ This page has all that a provider does. If you write one, go through "What to te
 | | |
 |---|---|
 | `NAME --list` | Prints the names of its models, one on each line |
-| `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true, "efforts": ["low", "high"]}`: the most tokens the model takes, or 0 if that is not known, if it can see pictures, or null if that is not known, and how much it can be asked to think. Without `efforts`, or with fewer than two, Chat does not let the user pick |
+| `NAME --about MODEL` | Prints `{"limit": 200000, "sees": true, "efforts": ["low", "high"]}`: the most tokens the model takes, or 0 if that is not known or not known yet, if it can see pictures, or null if that is not known, and how much it can be asked to think. Without `efforts`, or with fewer than two, Chat does not let the user pick |
 | `NAME MODEL < CONVERSATION` | Prints the next message as it comes, and what it took |
 | `NAME --setup` | Prints what it is called, what it needs, and if it has that |
 | `NAME --connect < CONFIG` | Checks what it is given, such as with `--list`, and keeps it if it works |
@@ -34,6 +34,7 @@ It says why in its errors and ends with an exit code. The first line is for the 
 | 3 | The model refuses these messages, or does not know this `effort`. Something in the conversation has to change |
 | 4 | It is not connected, or its token is not accepted. Chat shows a button for Model providers |
 | 5 | It can work in a moment: the connection broke, or the service is busy or down |
+| 6 | The conversation is too long for the model. It has to become shorter, or go to another model |
 | 1, or another one | Anything else that does not go away by itself, such as an account without credit |
 
 A provider tries once. Who runs it decides if it is run again after a 5, how often, and how long to wait before that. All that it printed until then is void. Chat waits 5, 10 and 20 seconds, and repair waits longer.
@@ -128,5 +129,6 @@ Model providers is the app that does this with the user: it asks for the secret,
 - A question without `tools`, and one that needs a tool. Then the same messages with the answer and the result of the tool added.
 - A conversation of another model, with a call that has no result and a result that has no call.
 - A picture, also with a model that cannot see it.
+- A conversation that is too long: the exit code is 6, and the service leaves nothing out by itself.
 - A service that is not there: it ends with 5 after one try.
 - The second step of a long chat: `cached` is most of `in`.

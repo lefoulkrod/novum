@@ -25,10 +25,9 @@ WHY = {401: "Anthropic does not accept your key. Replace it in Model providers."
        402: "Anthropic wants a payment first. Look at the billing page of your account there.",
        403: "Your Anthropic account may not use this model. Pick another one.",
        404: "Your Anthropic account does not have this model. Pick another one.",
-       413: "This chat has become too large for Anthropic. Start a new one.",
        429: "You reached a limit of your Anthropic account. Wait a few minutes, or raise the limit there."}
 CACHE = {"cache_control": {"type": "ephemeral"}}
-REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5      # exit codes
+REFUSED, NOT_CONNECTED, TEMPORARY, TOO_LONG = 3, 4, 5, 6      # exit codes
 
 
 def read():
@@ -109,11 +108,14 @@ def stop(error):
         text = json.loads(text)["error"]["message"]
     except (ValueError, LookupError, TypeError):
         pass
+    if error.code == 413 or (error.code == 400 and re.search(r"prompt is too long|context (limit|window)", text)):
+        print(f"This chat is too long for this model. Start a new one, or pick a model that takes more.\nAnthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
+        sys.exit(TOO_LONG)
     why = WHY.get(error.code) or ("Anthropic has a problem or is busy. Try again in a few minutes." if error.code >= 500 else
                                   f"Anthropic does not accept this: {' '.join(text.split())[:300]}")
     print(f"{why}\nAnthropic returned {error.code}: {text[:1000]}", file=sys.stderr)
     temporary = (error.code in (408, 409, 429) or error.code >= 500) and error.headers.get("x-should-retry") != "false"
-    sys.exit(TEMPORARY if temporary else {400: REFUSED, 413: REFUSED, 401: NOT_CONNECTED}.get(error.code, 1))
+    sys.exit(TEMPORARY if temporary else {400: REFUSED, 401: NOT_CONNECTED}.get(error.code, 1))
 
 
 def read(stream):

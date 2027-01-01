@@ -12,7 +12,7 @@ from chat.plugins import Tools
 from chat.problems import Problems
 from chat.programs import Programs
 
-REFUSED, NOT_CONNECTED, TEMPORARY = 3, 4, 5     # exit codes of a provider. /core/help/providers.md says what it does
+REFUSED, NOT_CONNECTED, TEMPORARY, TOO_LONG = 3, 4, 5, 6     # exit codes of a provider. /core/help/providers.md says what it does
 PAUSES = (5, 10, 20)        # seconds before it is asked again, when what went wrong is only temporary
 
 
@@ -26,6 +26,10 @@ class NoAnswerError(ProviderError):
 
 class RefusedError(ProviderError):
     """The model will not take these messages."""
+
+
+class TooLongError(RefusedError):
+    """They are more than the model takes."""
 
 
 class NotConnectedError(ProviderError):
@@ -112,7 +116,9 @@ class Model:
         return said if isinstance(said, dict) else {}
 
     def limit(self, cid: str) -> int:
-        """The most tokens that the model of a chat takes. 0 is not known."""
+        """The most tokens that the model of a chat takes. 0 is not known, such as before Ollama loads it, and then it is asked again the next time."""
+        if (now := self.now(cid)) and not self._known.get(now, {}).get("limit"):
+            self._known.pop(now, None)
         return _limit(self._facts(cid))
 
     def sees(self, cid: str) -> bool | None:
@@ -242,4 +248,4 @@ def _check(program: Path, code: int, wrong: str) -> None:
     if not why or why.startswith("Traceback"):      # it did not say it, because it has a mistake itself
         why, rest = f"The program {program.name} does not work.", f"{why}\n{rest}\nIt ended with exit code {code}."
     said = f"{why}\n{rest.strip()[-1000:]}".strip()
-    raise {REFUSED: RefusedError, NOT_CONNECTED: NotConnectedError, TEMPORARY: TemporaryError}.get(code, NoAnswerError)(said)
+    raise {REFUSED: RefusedError, NOT_CONNECTED: NotConnectedError, TEMPORARY: TemporaryError, TOO_LONG: TooLongError}.get(code, NoAnswerError)(said)
