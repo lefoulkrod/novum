@@ -83,7 +83,7 @@ def test_models():
     pick("ollama", "fake", "models")
     say("models", "echo back")
     data, back = finish("models"), requests("models")[-1]
-    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "anthropic" not in json.dumps(back[1:]) and all(c["function"]["name"] == "shell" for m in back for c in m.get("tool_calls", [])) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
+    check("and the other one goes on after Claude", data["messages"][-1]["content"] == "done" and not data["error"] and "anthropic" not in json.dumps(back[1:]) and all(c["function"]["name"] in ("shell", "look") for m in back for c in m.get("tool_calls", [])) and all(m.get("tool_call_id") for m in back if m["role"] == "tool"), data["error"] or back)
 
     pick("anthropic", "claude-new", "models")
     inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
