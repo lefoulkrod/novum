@@ -138,6 +138,7 @@ const novum = (() => {
     follow,                                           // follow(read, use): calls use(await read()) now, and each time it is something else. It looks every second
 
     // What the views on the page tell each other. It stays when the page loads again, until the user closes it. Start a key with the name of your app.
+    // With this, a chat that the user clicks in History opens in Chat, at the message they searched for. See open and place in /core/built-in/apps/Chat/chats.js.
     share: (key, value) => { shared = { ...shared, [key]: value }; tell({ share: key, value }); looks.forEach(look => look()); },
     shared: key => shared ? shared[key] ?? null : undefined,      // null if nobody shared it, undefined if that is not known yet. novum.follow looks again at once when something is shared
 

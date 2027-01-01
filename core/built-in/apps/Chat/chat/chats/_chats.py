@@ -29,7 +29,7 @@ class Head(NamedTuple):
     title: str              # the name the user gave it, or how it begins
     time: float             # when something was last added, in milliseconds
     unseen: bool            # it finished, and the user has not opened it since
-    said: list[str]         # what the user and the agent wrote, each in one line
+    said: list[tuple[str, float | None]]        # what the user and the agent wrote, each in one line and with its time
     problem: str = ""       # why it cannot be used
 
 
@@ -263,17 +263,19 @@ class Chats:
         messages = [m for m in every if is_for(m, "user")]
         first = next((str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in messages if m["role"] == "user"), cid)
         time = max((m["time"] for m in every if _timed(m)), default=_changed(now))
-        said = [" ".join(str(m["content"]).split()) for m in messages if m["role"] in ("user", "assistant") and m.get("content")]
+        said = [(" ".join(str(m["content"]).split()), m["time"] if _timed(m) else None) for m in messages if m["role"] in ("user", "assistant") and m.get("content")]
         return Head(str(about.get("title") or first[:60]), time, bool(about.get("unseen")), said)
 
-    def find(self, text: str) -> dict[str, str]:
-        """The chats with all these words in one message or in the name, each with a piece of the latest such message. What is in a side chat counts for its chat."""
-        words, found = text.lower().split(), dict[str, str]()
+    def find(self, text: str) -> dict[str, dict[str, Any]]:
+        """The chats with all these words in one message or in the name, each with the latest such message: a piece of it as "text", its "time", and "in", the
+        chat or side chat that has it. What is in a side chat counts for its chat."""
+        words, found = text.lower().split(), dict[str, dict[str, Any]]()
         for cid in self.ids() if words else []:
             head, chat = self.head(cid), self.main(cid)
-            message = next((m for m in reversed(head.said) if all(w in m.lower() for w in words)), "")
+            message, time = next((m for m in reversed(head.said) if all(w in m[0].lower() for w in words)), ("", None))
             if message or (cid == chat and all(w in head.title.lower() for w in words)):
-                found[chat] = found.get(chat) or _piece(message, words[0])
+                if not found.get(chat, {}).get("text"):
+                    found[chat] = {"text": _piece(message, words[0]), "time": time, "in": cid}
         return found
 
     def log_step(self, cid: str, cost: dict[str, Any]) -> None:

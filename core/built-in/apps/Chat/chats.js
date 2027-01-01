@@ -1,6 +1,7 @@
 // The chats, for a view of Chat: <script src="/novum.js"></script><script src="/apps/Chat/chats.js"></script>. It uses only novum.js and the API of Chat.
 const chats = (() => {
   const OPEN = "Chat/open";                           // what the views share: the chat the user has open. "" is a new one
+  const PLACE = "Chat/place";                         // and the message in it to go to, until Chat is there
   const open = () => { const id = novum.shared(OPEN); return id === null ? "" : id; };      // undefined is not known yet
   const call = (path, value) => novum.api("chats" + path, value);
   const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
@@ -30,7 +31,7 @@ const chats = (() => {
   const api = {
     list: use => follow(async () =>                   // calls use([{id, title, time, running, background, error, unseen, open, side}, ...]) now, and at each change
       (await call("")).map(c => ({ ...c, open: c.id === open(), side: sideOf(c.id) })), use),        // side: the chat that a side chat belongs to
-    find: words => call("?find=" + encodeURIComponent(words)),        // [{id, text}]: the chats where that was said, and a piece of it. It can be in a side chat of it
+    find: words => call("?find=" + encodeURIComponent(words)),        // [{id, text, time, in}]: the chats where that was said, a piece of it, the time of that message, and the chat or side chat it is in
     seen: chat => call(`/${chat}/seen`, {}),          // the user looks at it, so it is not unseen any more
     follow: (use, other) => {                         // the same for the open chat: {id, messages, waiting, running, background, error, connect, problems, stats}
       let chat = none, draft = null, seen = false, turn = 0;        // While the agent writes a message, there is a draft too: {thinking, text}, so far
@@ -101,10 +102,13 @@ const chats = (() => {
     pick: async (provider, model, chat = open(), effort = "") => {        // another one answers in that chat from the next step, and in new ones. Without an effort, it thinks as much as it does by itself
       await novum.api(chat ? `chats/${chat}/model` : "model", { provider, model, effort }); again();
     },
-    open: chat => {                                   // shows a chat. "" is a new, empty one
+    open: (chat, place) => {                          // shows a chat. "" is a new, empty one. With a place, {in, time, words}, it goes to that message and shows where the words are
+      novum.share(PLACE, place ? { ...place, chat } : null);
       novum.share(OPEN, chat);
       if (novum.view !== "Chat/chat") novum.show("Chat/chat");
     },
+    place: use => follow(async () => novum.shared(PLACE), use),       // for the view that shows the chats: calls use({chat, in, time, words}) when another view asks for a place, and else use(null)
+    arrived: () => novum.share(PLACE, null),          // it went to that place
   };
   return api;
 })();

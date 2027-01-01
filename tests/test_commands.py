@@ -60,8 +60,8 @@ def test_why():
 
 
 def test_long():
-    say("long", "sleep 30 & echo ok")
-    said = outputs("long")
+    say("leaves", "sleep 30 & echo ok")
+    said = outputs("leaves")
     check("a background program does not block", said == ["ok\n\n[exit code 0]"], said)
 
 

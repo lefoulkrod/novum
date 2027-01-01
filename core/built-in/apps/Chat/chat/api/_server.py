@@ -48,7 +48,7 @@ class _Api(BaseHTTPRequestHandler):
             words = parse_qs(self.path.partition("?")[2]).get("find")
             rows = sorted(map(self._row, chats.ids()), key=lambda row: row["time"], reverse=True)
             found = chats.find(words[0]) if words else {}
-            self.send([{"id": r["id"], "text": found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
+            self.send([{"id": r["id"], **found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
         elif chat := re.fullmatch(r"/chats/([\w-]+)", path):
             self._send_chat(chat[1])
         elif draft := re.fullmatch(r"/chats/([\w-]+)/draft", path):

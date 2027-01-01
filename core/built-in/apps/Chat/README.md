@@ -66,7 +66,7 @@ curl --json '{"text": "Is the backup done?"}' http://localhost:4100/apps/Chat/ap
 | | |
 |---|---|
 | `GET /chats` | All chats, the latest first: `[{"id", "title", "time", "running", "background", "error", "unseen"}]` |
-| `GET /chats?find=WORDS` | `[{"id", "text"}]`: the chats where all these words were said together, and a piece of that |
+| `GET /chats?find=WORDS` | `[{"id", "text", "time", "in"}]`: the chats where all these words were said together, the latest first. `text` is a piece of that message, or empty if only the name of the chat has the words, `time` is when it was written, and `in` is the chat or the side chat that has it |
 | `GET /chats/ID` | `{"messages", "waiting", "running", "background", "error", "connect", "stats", "problems"}`. `background` has the pids of its commands. `connect` says that the user has to connect the provider |
 | `GET /chats/ID/draft?after=MARK` | Waits for something new in a chat that works: `{"running", "mark", "draft"}`. `draft` is what the model wrote of its next message: `{"at", "thinking", "text", "calls", "again"}`, or null |
 | `GET /chats/ID/sides` | Its side chats: `[{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]` |
