@@ -44,7 +44,7 @@ EOF_PAGE
 
 - A view opens by itself, and loads again when its page or a program of the app changes. A change in `data` does not do that.
 - It runs in the user's browser, on another computer, so it cannot open a port of yours. Everything goes through the app's API.
-- To check one, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. `look FILE` shows you a screenshot.
+- To check one, open http://localhost:4109/apps/Disk/views/main.html in a browser of your own. The whole page is http://localhost:4100. Your look tool shows you a screenshot of it, if your model can see pictures.
 
 ## start
 

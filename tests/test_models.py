@@ -113,9 +113,11 @@ printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "to
         check(f"{tool} shows a command while the model writes it", [p["calling"] for p in before if "calling" in p] == ["shell"] and json.loads("".join(p.get("arguments", "") for p in before)) == last["message"]["tool_calls"][0]["arguments"] == {"command": "echo one"}, [before, last])
 
     pick("ollama", "blind")
-    say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png; look /tmp/q.png")
+    say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png", {"look": "/tmp/q.png"})
     finish("blind")
     check("a model that cannot see is told so", "picture not shown, blind cannot see pictures: /home/agent/apps/Chat/data/files/blind/q.png" in requests("blind")[-1][-1]["content"] and "images" not in requests("blind")[-1][-1], requests("blind")[-1][-1])
+    asked = [json.loads(line) for line in inside("cat /tmp/tools.jsonl").splitlines()]
+    check("and it has no tool to look with, but one that can see does", {tuple(t) for m, t in asked if m == "blind"} == {("shell",)} and {tuple(t) for m, t in asked if m == "fake"} == {("shell", "look")}, asked)
     pick("anthropic", "claude-new")
     data = finish("claudeCUT")
     check("an answer that is cut off says so, and runs no half command", "cut off here: max_tokens" in data["messages"][-1]["content"] and not data["messages"][-1].get("tool_calls"), data["messages"][-1])

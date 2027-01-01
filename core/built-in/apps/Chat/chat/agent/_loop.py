@@ -9,6 +9,7 @@ from chat.plugins import Plugins
 from chat.problems import Problems
 
 from ._briefing import Briefing
+from ._eyes import Eyes
 from ._shell import Shell
 from ._side import from_side, quote, side_note
 from ._step import Step
@@ -28,11 +29,11 @@ def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[s
 
 
 class Agent:
-    def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
+    def __init__(self, chats: Chats, model: Model, shell: Shell, eyes: Eyes, briefing: Briefing, plugins: Plugins,
                  problems: Problems, make_folders: Callable[[], None]) -> None:
         """make_folders() is called before each step, because the agent may have deleted some."""
         self._chats, self._model, self._shell, self._problems, self._make_folders = chats, model, shell, problems, make_folders
-        self._step = Step(chats, model, shell, briefing, plugins, problems, self._notify)
+        self._step = Step(chats, model, shell, eyes, briefing, plugins, problems, self._notify)
         self._lock = threading.Lock()
         self._turns: dict[str, Turn] = {}        # chat id -> Turn, for chats that are working
         self._errors: dict[str, str] = {}       # chat id -> why it failed the last time. The first line is for the user, the rest is what exactly went wrong
@@ -89,7 +90,7 @@ class Agent:
                 return
             self._chats.go_on(source, history, cid, words, about)
             for call in _cut_off(history)[1]:     # the other chat is in the middle of a step
-                self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
+                self._chats.append(cid, {"role": "tool", "tool_name": str(call.get("name") or "shell"), "tool_call_id": call.get("id"),
                                          "content": "[this command runs in the other chat, its result is not known here]"})
             self._chats.append(cid, {"role": "system", "content": side_note(self._chats, cid), "side": source})
 
@@ -124,13 +125,13 @@ class Agent:
             except (DamagedError, OSError):
                 continue        # it is left alone, and the agent is told
             for call in open_commands:
-                self._chats.append(cid, {"role": "tool", "tool_name": "shell", "tool_call_id": call.get("id"),
+                self._chats.append(cid, {"role": "tool", "tool_name": str(call.get("name") or "shell"), "tool_call_id": call.get("id"),
                                          "content": "[this command was interrupted, its result is unknown]"})
             if last.get("tool_calls") or last.get("role") in ("user", "system") or waiting:
                 self._start(cid)
         self._shell.report_lost(self._notify)
 
-    def _notify(self, cid: str, text: str, pictures: list[str], wake: bool) -> None:
+    def _notify(self, cid: str, text: str, wake: bool) -> None:
         """A message from the core. With wake, the agent goes on, unless the user stopped the chat."""
         with self._lock:
             try:
@@ -139,7 +140,7 @@ class Agent:
                 return
             if not history:     # the chat was deleted
                 return
-            message: dict[str, Any] = {"role": "system", "content": text, **({"images": self._chats.keep_pictures(cid, pictures)} if pictures else {})}
+            message = {"role": "system", "content": text}
             if cid not in self._turns and (not wake or str(history[-1].get("content")).endswith(STOPPED)):
                 self._chats.append(cid, message)
                 self._chats.append(cid, {"role": "assistant", "content": STOPPED})
@@ -159,7 +160,7 @@ class Agent:
         threading.Thread(target=self._run, args=(cid, turn), daemon=True).start()
 
     def _run(self, cid: str, turn: Turn) -> None:
-        """Keep going until the model answers without using the shell."""
+        """Keep going until the model answers without using a tool."""
         try:
             self._problems.set("the last turn", None)
             while True:
