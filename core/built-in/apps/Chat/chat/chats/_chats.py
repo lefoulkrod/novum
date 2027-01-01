@@ -39,7 +39,7 @@ class Chats:
     def __init__(self, folder: Path, sent: Path, log: Path, home: Path, problems: Problems) -> None:
         """sent is the folder for the files that the user sends, log the file for what each step cost, and home where a path of the agent begins."""
         self._folder, self._sent, self._log, self._home, self._problems = folder, sent, log, home, problems
-        self._damaged: set[str] = set()         # the chats with a file that is wrong. It is kept, but left alone
+        self._damaged: set[str] = set()         # the chats that had a file with something wrong
         self._writing = threading.Lock()
         self._last = 0                          # the time of the last message that was added
         self._recent = Recent(16)
@@ -47,7 +47,7 @@ class Chats:
         self._used: dict[str, int] = {}
         self._stats: dict[str, dict[str, float]] = {}
         with contextlib.suppress(OSError):
-            for row in read_lines(log):
+            for row in read_lines(log)[0]:
                 if isinstance(row.get("chat"), str) and all(isinstance(row.get(k), int | float) for k in COSTS):       # the agent may have broken one
                     self._count(row["chat"], row)
 
@@ -89,7 +89,10 @@ class Chats:
             self._damaged.add(cid)
             self._problems.set(key, wrong)
             raise DamagedError(f"The file of this chat is damaged. Ask for a repair in a new chat.\n{wrong}")
-        self._problems.set(key, None)
+        broken = self._recent.broken(self.file(cid))
+        if broken:
+            self._damaged.add(cid)
+        self._problems.set(key, f"Line {', '.join(map(str, broken))} of {self.file(cid)} is not a JSON object, so nobody sees it. Correct it." if broken else None)
         return messages
 
     def append(self, cid: str, message: dict[str, Any]) -> None:

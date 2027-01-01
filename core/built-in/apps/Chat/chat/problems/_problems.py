@@ -25,8 +25,6 @@ class Problems:
 
     def set(self, what: str, wrong: str | None) -> None:
         """What is wrong with something of Chat, or None. It can be called all the time, because it does something only when that changed."""
-        if what not in self._open and not wrong:
-            return
         with self._lock:
             before, number = self._open.get(what, (None, ""))
             if before == wrong and (not wrong or any(str(p["id"]) == number for p in self.now())):      # the agent can have closed it too early

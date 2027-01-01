@@ -4,17 +4,19 @@ from pathlib import Path
 from typing import Any
 
 
-def read_lines(path: Path) -> list[dict[str, Any]]:
-    """The lines of a file that are JSON objects."""
-    found = []
-    for line in path.read_text(errors="replace").splitlines() if path.exists() else []:
+def read_lines(path: Path) -> tuple[list[dict[str, Any]], list[int]]:
+    """The lines of a file that are JSON objects, and the numbers of those that are not, such as one that the agent broke."""
+    found, broken = [], []
+    for number, line in enumerate(path.read_text(errors="replace").splitlines(keepends=True) if path.exists() else [], 1):
         try:
             value = json.loads(line)
-            if isinstance(value, dict):
-                found.append(value)
         except ValueError:
-            pass    # a line the agent broke while editing is skipped
-    return found
+            value = None
+        if isinstance(value, dict):
+            found.append(value)
+        elif line.strip() and line.endswith("\n"):      # or somebody is still writing it
+            broken.append(number)
+    return found, broken
 
 
 def read_json(path: Path) -> dict[str, Any]:

@@ -4,13 +4,13 @@
 full=$((TOKENS_USED * 100 / TOKENS_LIMIT))
 [ "$full" -ge 80 ] || exit 0
 # If that step made room, it hid itself as well. How full the chat is now is not known before the next one
-grep '"role": "assistant"' "$CHAT_FILE" | tail -n 1 | grep -q '"for": "user"' && exit 0
+grep '"role": *"assistant"' "$CHAT_FILE" | tail -n 1 | grep -q '"for": *"user"' && exit 0
 cat <<END
 At the last step, this chat was $full% full. Make room before you go on. Run this with a summary of your own, and no other command beside it:
 
-sed -i '/"role": "user"/!s/"for": "both"/"for": "user"/' $CHAT_FILE
-cat >> $CHAT_FILE <<'EOF'
-{"role": "system", "for": "both", "content": "SUMMARY"}
+sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' $CHAT_FILE
+jq -Rsc '{"role": "system", "for": "both", "content": .}' >> $CHAT_FILE <<'EOF'
+SUMMARY
 EOF
 
 The user still sees all of the chat. You only see what the user said, and your summary. So put in it all that you still need, and what is left to do.

@@ -35,16 +35,16 @@ It has the format in /core/help/providers.md, and more:
 - `ended` is `{"pid", "status"}`, when a command in the background ended.
 - `stopped` is where the user pressed stop.
 
-You can edit a chat, also your own while you work in it. Keep every line, because a line that is gone is gone for the user too.
+You can edit a chat, also your own while you work in it. Keep every line, because a line that is gone is gone for the user too. One that is not JSON is left out, and is a problem that you are told of.
 
 ### Making room
 
 A model takes only so much. This makes room in a chat that is nearly full or too long. The model then sees only what the user said, and your summary of the rest. The user still sees all of it.
 
 ```bash
-sed -i '/"role": "user"/!s/"for": "both"/"for": "user"/' FILE
-cat >> FILE <<'EOF'
-{"role": "system", "for": "both", "content": "SUMMARY"}
+sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' FILE
+jq -Rsc '{"role": "system", "for": "both", "content": .}' >> FILE <<'EOF'
+SUMMARY
 EOF
 ```
 

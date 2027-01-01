@@ -43,6 +43,10 @@ def test_edit():
     data = finish("edit")
     check("a plugin can edit the chat before the model reads it", "pelican" in requests("edit")[-1][-1]["content"], requests("edit")[-1][-2:])
     check("a broken line in the chat is skipped", data["messages"][-1]["content"] == "done", data)
+    wrong = "Line 3 of /home/agent/apps/Chat/data/chats/edit.jsonl is not a JSON object"
+    check("and the agent is told at once", wrong in requests("edit")[-1][-1]["content"] and wrong in data["problems"]["chats/edit"], data["problems"])
+    inside("sed -i '/^not json$/d' /home/agent/apps/Chat/data/chats/edit.jsonl")
+    check("until it is right", until(lambda: "chats/edit" not in chat("edit")["problems"]), chat("edit")["problems"])
 
 
 def test_for():
@@ -293,12 +297,12 @@ def test_too_long():
     check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/again" in wrong, data["problems"])
     how = re.findall(r"```bash\n(sed .*?)```", inside("cat /core/built-in/apps/Chat/README.md"), re.DOTALL)[0]
     inside(f"sed -i 's/echo TOO-BIG/echo a lot/' {file}")       # room is not made in what the user said
-    inside(how.replace("FILE", file).replace("SUMMARY", "They printed something large."))
+    inside(how.replace("FILE", file).replace("SUMMARY", 'They printed "something large".\nAnd {more}}.'))
     web("/apps/Chat/api/chats/long/again", {})
     data = finish("long")
     check("with a summary in place of what was there, it goes on", data["messages"][-1]["content"] == "done" and not data["error"] and "the length of chats/long" not in data["problems"], data)
     sent = requests("long")[-1]
-    check("the model has what the user said and the summary", sent[1]["role"] == "user" and all(words in sent[1]["content"] for words in ("echo a lot", "They printed something large.")), sent[1:])
+    check("the model has what the user said and the summary", sent[1]["role"] == "user" and all(words in sent[1]["content"] for words in ("echo a lot", 'They printed "something large".\nAnd {more}}.')), sent[1:])
 
 
 def test_nearly_full():
