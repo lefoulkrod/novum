@@ -38,6 +38,8 @@ class Plugins:
                 self._programs.kill(proc)
                 wrong = f"stopped, it took more than {WAIT} seconds"
             except OSError as e:
+                if not script.exists():     # somebody took it away just now
+                    continue
                 wrong = str(e)
             self._problems.set(key, wrong)
             if not wrong:
