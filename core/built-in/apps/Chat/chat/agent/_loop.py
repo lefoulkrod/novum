@@ -4,7 +4,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from chat.chats import Chats, DamagedError
-from chat.model import Model, NotConnectedError, ProviderError
+from chat.model import Model, NotConnectedError, ProviderError, TooLongError
 from chat.plugins import Plugins
 from chat.problems import Problems
 
@@ -127,6 +127,7 @@ class Agent:
                     turn.changed()
                 if self._errors.pop(one, None):
                     self._problems.set("the last turn", None)
+                self._problems.set(f"the length of chats/{one}", None)
                 self._chats.delete(one)
 
     def resume(self) -> None:
@@ -175,7 +176,8 @@ class Agent:
     def _run(self, cid: str, turn: Turn) -> None:
         """Keep going until the model answers without using a tool."""
         try:
-            self._problems.set("the last turn", None)
+            for what in ("the last turn", f"the length of chats/{cid}"):
+                self._problems.set(what, None)
             while True:
                 with self._lock:
                     if turn.gone:
@@ -199,7 +201,9 @@ class Agent:
                 return
             known = isinstance(e, ProviderError | DamagedError)
             wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
-            if not isinstance(e, DamagedError):     # that is one already
+            if isinstance(e, TooLongError):     # somebody else can repair that, because the agent of this chat cannot work
+                self._problems.set(f"the length of chats/{cid}", f'its model does not take that much, so it stopped. To make room, give old messages in {self._chats.file(cid)} "for": "user" and add a summary. Then POST {{}} as JSON to /chats/{cid}/again of the API of Chat, and it goes on.')
+            elif not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:
                 self._errors[cid] = wrong

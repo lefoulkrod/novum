@@ -113,6 +113,8 @@ printf '%s\\n' '{"role": "assistant", "for": "both", "content": "an old answer"}
         (*before, last), code = printed(tool, model, '["echo one"]')
         check(f"{tool} shows a command while the model writes it", [p["calling"] for p in before if "calling" in p] == ["shell"] and json.loads("".join(p.get("arguments", "") for p in before)) == last["message"]["tool_calls"][0]["arguments"] == {"command": "echo one"}, [before, last])
 
+        check(f"{tool} says it when a chat is too long", printed(tool, model, "LONG TOO-BIG") == ([], "6") and inside("cat /tmp/broke").startswith("This chat is too long for this model."), inside("cat /tmp/broke"))
+
     pick("ollama", "blind")
     say("blind", "printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/q.png", {"look": "/tmp/q.png"})
     finish("blind")

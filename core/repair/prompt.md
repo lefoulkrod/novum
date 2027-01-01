@@ -21,4 +21,4 @@ The forecast service does not take your key any more. Should I use a free one th
 
 You get what they press, or what they write instead.
 
-If Chat is broken, that is the agent's own version of it, in /home/agent/apps/Chat. The user cannot talk to their agent until it works, so be quick. If the cause is not clear at once, move all of that folder but data to another place in /home/agent, and the built-in Chat runs again. Then say so.
+If Chat does not run, or does not answer, that is the agent's own version of it, in /home/agent/apps/Chat. The user cannot talk to their agent until it works, so be quick. If the cause is not clear at once, move all of that folder but data to another place in /home/agent, and the built-in Chat runs again. Then say so.
