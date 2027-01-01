@@ -131,8 +131,8 @@ class Chats:
                 talk[-1]["asked"] += f"\n\n{text}"
                 talk[-1]["files"] += m.get("files") or []
             elif m["role"] == "assistant" and talk:
-                calls = [c.get("arguments") for c in m.get("tool_calls") or []]
-                talk[-1]["commands"] += [c for c in calls if isinstance(c, dict)]
+                calls = m.get("tool_calls") or []
+                talk[-1]["commands"] += [c["arguments"] for c in calls if c.get("name") != "look" and isinstance(c.get("arguments"), dict)]
                 if not calls:
                     talk[-1]["answer"] = f"{talk[-1]['answer']}\n\n{text}".strip()
         return talk

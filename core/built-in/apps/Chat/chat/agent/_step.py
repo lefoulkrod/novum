@@ -7,6 +7,7 @@ from chat.plugins import Plugins
 from chat.problems import Problems
 
 from ._briefing import Briefing
+from ._eyes import Eyes
 from ._shell import Notify, Shell
 from ._turn import STOPPED, Turn
 
@@ -14,9 +15,9 @@ from ._turn import STOPPED, Turn
 class Step:
     """Asks the model for its next message, and does what it says."""
 
-    def __init__(self, chats: Chats, model: Model, shell: Shell, briefing: Briefing, plugins: Plugins,
+    def __init__(self, chats: Chats, model: Model, shell: Shell, eyes: Eyes, briefing: Briefing, plugins: Plugins,
                  problems: Problems, notify: Notify) -> None:
-        self._chats, self._model, self._shell, self._briefing, self._plugins = chats, model, shell, briefing, plugins
+        self._chats, self._model, self._shell, self._eyes, self._briefing, self._plugins = chats, model, shell, eyes, briefing, plugins
         self._problems, self._notify = problems, notify
 
     def take(self, cid: str, turn: Turn) -> None:
@@ -37,14 +38,17 @@ class Step:
 
     def _do(self, cid: str, turn: Turn, call: dict[str, Any]) -> dict[str, Any]:
         """Run one call. Gives what the model is told."""
-        args = call.get("arguments") or {}
+        name, args = call.get("name"), call.get("arguments")
+        given = args if isinstance(args, dict) else {}
         if turn.stop:
             text = "[the user pressed stop, this was not run]"
-        elif call.get("name") != "shell" or not isinstance(args, dict) or not isinstance(args.get("command"), str):
-            text = "[not run: the only tool is shell, with a command]"
+        elif name == "shell" and isinstance(given.get("command"), str):
+            return self._shell.run(cid, turn, given["command"], given.get("wait"), self._notify)
+        elif name == "look" and isinstance(given.get("path"), str):
+            return self._eyes.run(given["path"])
         else:
-            return self._shell.run(cid, turn, args["command"], args.get("wait"), self._notify)
-        return {"role": "tool", "tool_name": "shell", "content": text}
+            text = "[not run: there is only shell, with a command, and look, with a path]"
+        return {"role": "tool", "tool_name": str(name or "shell"), "content": text}
 
     def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
         with turn.writing:
@@ -85,7 +89,8 @@ class Step:
     def _send(self, cid: str, turn: Turn, at: int, messages: list[dict[str, Any]]) -> dict[str, Any]:
         """at is which message of the chat the answer will be."""
         turn.begin(at)
-        message, cost = self._model.ask(cid, messages, [self._shell.definition()], lambda why: turn.begin(at, why), turn.add, lambda: turn.stop)
+        tools = [self._shell.definition(), *([] if self._model.sees(cid) is False else [self._eyes.definition()])]
+        message, cost = self._model.ask(cid, messages, tools, lambda why: turn.begin(at, why), turn.add, lambda: turn.stop)
         self._chats.log_step(cid, cost)
         return message
 

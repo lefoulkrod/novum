@@ -6,11 +6,11 @@ const STOPPED = "[stopped by the user]";
 // What the model wrote for a tool so far. It is the text of an object that may stop anywhere.
 export function soFar(text) {
   const part = name => { const found = text.match(new RegExp(`"${name}"\\s*:\\s*("(?:[^"\\\\]|\\\\(?:u[0-9a-fA-F]{4}|[^u]))*)`)); try { return found ? JSON.parse(found[1] + '"') : undefined; } catch { return undefined; } };
-  return { command: part("command") ?? "", why: part("why") };
+  return { command: part("command") ?? "", why: part("why"), path: part("path") };
 }
 
 // What the last line of a result says, if the user should know it
-const how = line => /^\[(exit code (?!0\b)|the shell )/.test(line) ? "failed" : /^\[still running/.test(line) ? "in the background" : /^\[(not run|the user pressed stop)/.test(line) ? "not run" : "";
+const how = line => /^\[(exit code (?!0\b)|the shell |not shown)/.test(line) ? "failed" : /^\[still running/.test(line) ? "in the background" : /^\[(not run|the user pressed stop)/.test(line) ? "not run" : "";
 
 // The steps of a turn in parts. One ends where the user added something, or with an answer after which a command in the background woke the agent. Each is
 // {added, steps, answer, took}. The answer of the last one is that of the turn.
@@ -73,9 +73,11 @@ export function turnsOf(chat, from) {
     if (cut) t.stopped = true;
     if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.keys(m.shows ?? {}).map((path, n) => [path, chats.shown(i, n, chat.id)])), coming: i === chat.messages.length, key: i + "a", time: m.time });
     calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
+      const at = { kind: "command", pictures: [], key: i + "c" + n, began: m.time }, path = String(c?.arguments?.path ?? "");
+      if (c?.name === "look") return { ...at, title: path ? `Look at ${fileName(path)}` : "Look at a picture", why: true, parts: [["Picture", path]] };
       const cmd = String(c?.arguments?.command ?? JSON.stringify(c));
       const why = c?.arguments?.why, said = typeof why === "string" && why.trim();     // what the agent says it is for
-      return { kind: "command", title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], pictures: [], key: i + "c" + n, began: m.time, written: i === chat.messages.length ? cmd : null };
+      return { ...at, title: said || cmd.split("\n")[0], why: !!said, parts: [["Command", cmd]], written: i === chat.messages.length ? cmd : null };
     });
     t.steps.push(...calls);
     t.over = !calls.length;

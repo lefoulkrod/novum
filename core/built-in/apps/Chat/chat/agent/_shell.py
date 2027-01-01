@@ -18,7 +18,7 @@ from ._turn import Turn
 WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
 TRY = 30            # seconds that the shell gets to answer, besides wait
 
-type Notify = Callable[[str, str, list[str], bool], None]        # is given the chat, a text, the pictures to show with it, and if the agent goes on with it
+type Notify = Callable[[str, str, bool], None]        # is given the chat, a text, and if the agent goes on with it
 
 
 class _Behind:
@@ -35,7 +35,7 @@ class _Behind:
 
 
 class Shell:
-    """The one tool the model has. It is a tool like the others, so the agent can change it. When its own does not work, the built-in one runs until it changes."""
+    """The tool with which the model does all it does. It is a program like its other tools, so the agent can change it. When its own does not work, the built-in one runs until it changes."""
 
     def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs, problems: Problems) -> None:
         """home is where commands run. background is a folder for a note of each command that runs there."""
@@ -52,7 +52,7 @@ class Shell:
                            "ends, even after you have answered the user, so do not keep checking on it. Until then the user sees that you "
                            "are still working, so end one that you do not need any more. Several calls in one step run side by side, "
                            "at the same time. When one needs another to be done first, put both in one command, or make the second call in your next "
-                           "step. To see a picture, run `look FILE`.",
+                           "step.",
             "parameters": {"type": "object", "required": ["command"], "properties": {
                 "command": {"type": "string"},
                 "why": {"type": "string", "description": "What it is for, in a few words. The user reads this instead of the command, "
@@ -106,10 +106,7 @@ class Shell:
                 behind.stop()
         else:
             proc.wait()
-        result: dict[str, Any] = {"role": "tool", "tool_name": "shell", "content": f"{said['content']}\n[{status}]".strip()}
-        if said["images"]:
-            result["images"] = said["images"]
-        return result
+        return {"role": "tool", "tool_name": "shell", "content": f"{said['content']}\n[{status}]".strip()}
 
     def behind(self, cid: str) -> list[int]:
         """The pids of the commands of a chat that run in the background."""
@@ -121,16 +118,16 @@ class Shell:
             behind.stop()
 
     def _report(self, cid: str, behind: _Behind, said: dict[str, Any], job: Path, command: str, notify: Notify) -> None:
-        last = _Line(behind.proc, status=str, end=str, images=list)
+        last = _Line(behind.proc, status=str, end=str)
         while not last.ready(60):
             pass
         behind.proc.wait()
-        end = last.value or {"status": "nobody knows how", "end": "", "images": []}
+        end = last.value or {"status": "nobody knows how", "end": ""}
         job.unlink(missing_ok=True)
         status = "the user stopped it" if behind.stopped else end["status"]
         try:
             notify(cid, f"The command with pid {said['pid']} ended: {status}. It was: {command[:200]}\n"
-                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", end["images"], not behind.stopped)
+                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", not behind.stopped)
         finally:
             self._behind[cid].remove(behind)        # after that, so that the chat works all the time until the agent goes on
 
@@ -154,7 +151,7 @@ class Shell:
         for file in self._background.glob("*.job"):
             for job in read_lines(file):
                 notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
-                                         f"Its output is in {job.get('output')}.", [], True)
+                                         f"Its output is in {job.get('output')}.", True)
             file.unlink()
 
 
@@ -191,4 +188,4 @@ def _listens(proc: subprocess.Popen[bytes]) -> bool:
 
 
 def _first(proc: subprocess.Popen[bytes]) -> _Line:
-    return _Line(proc, running=bool, pid=int, output=str, content=str, status=str, images=list)
+    return _Line(proc, running=bool, pid=int, output=str, content=str, status=str)

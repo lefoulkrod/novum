@@ -304,7 +304,7 @@ def test_help():
     say("help", "log --help", "secrets --help")
     data = finish("help")
     system = requests("help")[-1][0]["content"]
-    check("each tool is in the system message with its first comment, but for the shell", all(f"\n- {t}: " in system for t in ("biggest: biggest FOLDER", "log", "look", "secrets")) and "- shell: " not in system, system[-900:])
+    check("each tool is in the system message with its first comment, but for the shell", all(f"\n- {t}: " in system for t in ("biggest: biggest FOLDER", "log", "secrets")) and "- shell: " not in system, system[-900:])
     said = outputs("help")
     check("log and secrets say how to use them", "log --problem TEXT" in said[0] and "secrets NAME" in said[1] and not data["problems"], said)
 

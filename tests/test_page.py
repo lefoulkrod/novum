@@ -237,6 +237,9 @@ def test_answers():
 
 def test_steps():
     """What the agent did, with what the user added on the way."""
+    inside("printf '\\211PNG\\r\\n\\032\\n' > /tmp/room.png")
+    say("looks", {"look": "/tmp/room.png"}, {"look": "/tmp/attic.png"})
+    finish("looks")
     say("steps", ["exit 3", 5, "Try the door"], ["sleep 4", 20, "Wait for it"], ["echo in", 5, "Go in"])
     until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs
     web("/apps/Chat/api/chats/steps", {"text": "Close it after you"})
@@ -255,6 +258,13 @@ def test_steps():
         did.get_by_text("Try the door").click()
         expect(did.get_by_text("[exit code 3]")).to_be_visible()
         check("the steps are in two parts, before and after what the user added", True)
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("/tmp/attic.png").first.click()
+        did.locator("> details > summary").click()
+        looks = did.locator(".step", has_text="Look at")
+        expect(looks.locator("summary")).to_have_text(["Look at room.png", "Look at attic.pngfailed"])
+        looks.first.click()
+        expect(looks.first.get_by_role("img", name="Picture shown to the agent")).to_be_visible()
+        check("a picture that the agent looked at is in the step where it did", True)
         browser.close()
 
 

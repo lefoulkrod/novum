@@ -48,7 +48,7 @@ class Model:
     def __init__(self, last: Path, chats: Chats, providers: Tools, programs: Programs, problems: Problems) -> None:
         """last is that file."""
         self._last, self._chats, self._providers, self._programs, self._problems = last, chats, providers, programs, problems
-        self._limits: dict[tuple[str, str], int] = {}
+        self._known: dict[tuple[str, str], dict[str, Any]] = {}        # what providers said about their models
 
     def providers(self) -> list[str]:
         """Every one there is."""
@@ -112,13 +112,22 @@ class Model:
 
     def limit(self, cid: str) -> int:
         """The most tokens that the model of a chat takes. 0 is not known."""
+        try:
+            return int(self._facts(cid).get("limit") or 0)
+        except (ValueError, TypeError):
+            return 0
+
+    def sees(self, cid: str) -> bool | None:
+        """If the model of a chat can see pictures. None is not known."""
+        found = self._facts(cid).get("sees")
+        return found if isinstance(found, bool) else None
+
+    def _facts(self, cid: str) -> dict[str, Any]:
+        """What the provider says about the model of a chat. It is asked only until it says something."""
         now = self.now(cid)
-        if now and not self._limits.get(now):
-            try:
-                self._limits[now] = int(self._about(*now).get("limit") or 0)
-            except (ValueError, TypeError):
-                return 0
-        return self._limits[now] if now else 0
+        if now and not self._known.get(now):
+            self._known[now] = self._about(*now)
+        return self._known[now] if now else {}
 
     def ask(self, cid: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]], again: Callable[[str], None],
             piece: Callable[[str, str], None], stopped: Callable[[], bool]) -> tuple[dict[str, Any], dict[str, Any]]:

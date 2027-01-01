@@ -13,7 +13,7 @@ CORE, HOME, RUN = Path(__file__).resolve().parents[1], Path("/home/agent"), Path
 DATA, BUILT_IN = Path(os.environ["NOVUM_DATA"]), CORE / "built-in"
 sys.path[:0] = [str(CORE), str(BUILT_IN / "apps" / "Chat")]
 
-from chat.agent import Agent, Briefing, Shell
+from chat.agent import Agent, Briefing, Eyes, Shell
 from chat.chats import Chats
 from chat.model import Model
 from chat.plugins import Plugins, Tools
@@ -45,7 +45,7 @@ def main() -> None:
     tools, plugins = Tools(None, BUILT_IN / "tools", CORE / "tools"), Plugins(DATA / "plugins", DATA, programs, {}, problems)
     model = Model(DATA / "model.json", chats, Tools(HOME / "providers", BUILT_IN / "providers"), programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", CORE / "repair" / "prompt.md"], tools, plugins, problems)
-    agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), briefing, plugins, problems, prepare)
+    agent = Agent(chats, model, Shell(tools, HOME, background, programs, problems), Eyes(HOME), briefing, plugins, problems, prepare)
     look = Look(RUN / "problems.json", APPS, QUIET / 18)
     work = Work(DATA / "now.json", look, agent, chats, model, Before(HOME, DATA / "before"), background, prepare, QUIET)
     for loop in (work.forever, look.watch_chat):

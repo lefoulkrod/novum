@@ -1,10 +1,11 @@
 """What the tests put in the place of services: programs that run in containers, and write down what they are sent."""
 # A user message that is a JSON list of commands is a script: the fake model runs them in order, then says "done".
-# A command can be [command, wait, why], and {"together": [...]} is several in one step. What comes after SAY is its answer. It thinks before it answers BREAK, and breaks on the way the first time.
+# A command can be [command, wait, why], {"look": path} looks at a picture, and {"together": [...]} is several in one step. What comes after SAY is its answer. It thinks before it answers BREAK, and breaks on the way the first time.
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 broken = []
+def call(c): return {"function": {"name": "look", "arguments": {"path": c["look"]}} if isinstance(c, dict) else {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}}
 def repair(messages):
     """What the agent that repairs does: /tmp/repair.json has {part of the first message: [[commands, answer] for each message to it]}. Without that, there is no answer."""
     said = [m["content"] for m in messages if m["role"] == "user"]
@@ -20,6 +21,7 @@ class H(BaseHTTPRequestHandler):
             if body["model"] in ("fake", "levels"): out["thinking"] = {"values": [True, False, *(["low", "high"] if body["model"] == "levels" else [])], "default": True}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
+            open("/tmp/tools.jsonl", "a").write(json.dumps([body["model"], [t["function"]["name"] for t in body["tools"]]]) + "\n")
             if "think" in body: open("/tmp/thinks.jsonl", "a").write(json.dumps(body["think"]) + "\n")
             if "TOO-BIG" in json.dumps(body["messages"]):
                 self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "prompt too long"}'); return
@@ -33,7 +35,7 @@ class H(BaseHTTPRequestHandler):
             if "You are novum itself" in body["messages"][0]["content"]:
                 try: todo, m["content"] = repair(body["messages"])
                 except (OSError, StopIteration): self.send_response(401); self.end_headers(); self.wfile.write(b"no"); return      # it is not asked again at once
-            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}} for c in ([todo[ran]] if not isinstance(todo[ran], dict) else todo[ran]["together"])]}
+            if ran < len(todo): m = {"role": "assistant", "content": "", "tool_calls": [call(c) for c in (todo[ran]["together"] if isinstance(todo[ran], dict) and "together" in todo[ran] else [todo[ran]])]}
             parts = [{"message": {**m, "content": m["content"][:2]}}, {"message": {"role": "assistant", "content": m["content"][2:]}}, {"message": {"role": "assistant", "content": ""}, "done": True, "prompt_eval_count": 100, "prompt_eval_cached_count": 80, "eval_count": 10}]
             if body["messages"][-1]["content"] == "BREAK":
                 parts.insert(0, {"message": {"role": "assistant", "content": "", "thinking": "hm"}})
@@ -94,7 +96,7 @@ class H(BaseHTTPRequestHandler):
                     if said.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(said)[0], 0
                 elif b["type"] == "tool_result": ran += 1
         thought, blocks, end = f"thought {len(body['messages'])}", [], "end_turn"
-        if ran < len(todo): end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps({"command": todo[ran]}))]
+        if ran < len(todo): do = {"path": todo[ran]["look"]} if isinstance(todo[ran], dict) else {"command": todo[ran]}; end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "look" if "path" in do else "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps(do))]
         else: blocks = [("text", {"text": ""}, "text_delta", "text", "claude is done")]
         if "CUT" in said: end = "max_tokens"; blocks.append(("tool_use", {"id": "toolu_cut", "name": "shell", "input": {}}, "input_json_delta", "partial_json", '{"command": "touch /tmp/cu'))
         if "REFUSE" in said: end, blocks = "refusal", []

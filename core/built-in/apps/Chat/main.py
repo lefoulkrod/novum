@@ -1,4 +1,4 @@
-"""Chat: an agent with a shell, its conversations, and an API for its views. It is an ordinary app. The agent can
+"""Chat: an agent with a shell and eyes, its conversations, and an API for its views. It is an ordinary app. The agent can
 have its own version, in which it can change all of it. What it saves is in data: the chats, what each step cost,
 the files the user sent, which commands run in the background, and the plugins of the agent. Every version of
 Chat uses the same data.
@@ -13,7 +13,7 @@ APP, HOME, RUN, CORE = Path(__file__).resolve().parent, Path("/home/agent"), Pat
 DATA = Path(os.environ.get("NOVUM_DATA", APP / "data"))
 sys.path.insert(0, str(APP))
 
-from chat.agent import Agent, Briefing, Shell
+from chat.agent import Agent, Briefing, Eyes, Shell
 from chat.api import api_server
 from chat.chats import Chats
 from chat.model import Model
@@ -47,7 +47,7 @@ def main() -> None:
     model = Model(HOME / "model.json", chats, providers, programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems, HOME / "apps" / "repair" / "data" / "now.json")
-    agent = Agent(chats, model, shell, briefing, plugins, problems, make_folders)
+    agent = Agent(chats, model, shell, Eyes(HOME), briefing, plugins, problems, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
     api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, [HOME / "apps", CORE / "built-in" / "apps"], problems).serve_forever()
