@@ -315,7 +315,7 @@ def test_nearly_full():
     inside("""echo '{"provider": "ollama", "model": "levels"}' > /home/agent/apps/Chat/data/chats/full.json""")
     said = told("echo one")
     check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and "/chats/full.jsonl" in said, said)
-    room = re.findall(r"\n(sed .*?\nEOF\n)", said, re.DOTALL)[0].replace("SUMMARY", "It printed one.")
+    room = re.findall(r"\n(sed .*?\nEOF\n)", said, re.DOTALL)[0].replace("[what is done]", "It printed one.")
     inside(f"cat > /tmp/room.sh <<'END'\n{room}END")
     say("full", "sh /tmp/room.sh; rm /tmp/room.sh")
     messages, sent = finish("full")["messages"], requests("full")[-1]

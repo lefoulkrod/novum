@@ -6,12 +6,14 @@ full=$((TOKENS_USED * 100 / TOKENS_LIMIT))
 # If that step made room, it hid itself as well. How full the chat is now is not known before the next one
 grep '"role": *"assistant"' "$CHAT_FILE" | tail -n 1 | grep -q '"for": *"user"' && exit 0
 cat <<END
-At the last step, this chat was $full% full. Make room before you go on. Run this with a summary of your own, and no other command beside it:
+At the last step, this chat was $full% full. Make room before you go on. Run this, with your summary in place of the three lines in brackets, and no other command beside it:
 
 sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' $CHAT_FILE
 python3 -c 'import json, sys; print(json.dumps({"role": "system", "for": "both", "content": sys.stdin.read()}))' >> $CHAT_FILE <<'EOF'
-SUMMARY
+[what you still need to know]
+[what is done]
+[what is left to do]
 EOF
 
-The user still sees all of the chat. You only see what the user said, and your summary. So put in it all that you still need, and what is left to do.
+The user still sees all of the chat. You only see what the user said, and your summary.
 END
