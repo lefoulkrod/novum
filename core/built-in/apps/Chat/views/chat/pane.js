@@ -4,6 +4,7 @@ import { added, asked, asks, copyAnswer, fromSide, lasted, partsOf, picture, sen
 import { way } from "./way.js";
 
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
+const TEXT = ".added .text, :is(.earlier, .answer, .saying) :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)";       // the pieces to look for words in
 const LINES = 6;        // of a command that is still being written
 export const NONE = { id: "", messages: [], waiting: [], running: false, background: [], error: null, problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
@@ -16,7 +17,7 @@ export function pane(root, more) {
   const part = name => parts[name];
   const field = $(".field", root), quoting = $(".quoted", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
   let files = [], sending = false, aside = null, quote = null;        // what is sent with the next message: files as {file, box}, quote as {words, time, said}, and a side question as {id, asked, box}
-  let chat = NONE, all = [], at = null, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
+  let wanted = null, chat = NONE, all = [], at = null, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
   const places = new Map(), turns = way($(".stage", root), go, more.beside, more.asides);       // places: where the user was in each turn
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
 
@@ -27,15 +28,29 @@ export function pane(root, more) {
     if (name === "did" || name === "answer") growAll(part(name), make()); else part(name).replaceChildren(...make());
   };
   const latest = () => all.length - 1;
+  const flat = e => e.textContent.toLowerCase().replace(/\s+/g, " ");
   function go(n, words) {        // words: what the user looked for, to show where it is
     at = n === null || n >= latest() ? null : Math.max(0, n);
     turns.show(false); draw(); box.focus({ preventScroll: true });
-    const hit = words && [...scroll.querySelectorAll(".added .text, :is(.earlier, .answer) :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)")].find(e => e.textContent.toLowerCase().replace(/\s+/g, " ").includes(words));
+    const hit = words && [...scroll.querySelectorAll(TEXT)].find(e => !e.closest(".saying") && flat(e).includes(words));
     if (!hit) { if (words && all[n]) more.missed?.(n, words); return; }
+    show(hit);
+  }
+  function reach() {             // goes to the message that was asked for, once the chat is here
+    if (!wanted || !all.length) return;
+    const { time, words } = wanted, n = all.findIndex(t => t.times.includes(time));
+    wanted = null;
+    if (n < 0) return;
+    go(n);
+    const asked = $(".asked .text", root), found = [...scroll.querySelectorAll(TEXT)];
+    const hit = [asked, ...found].find(e => e && words.every(w => flat(e).includes(w))) ?? found.find(e => flat(e).includes(words[0]));       // they can be in different pieces of the message
+    if (!hit) return;
+    for (let d = hit.closest("details"); d; d = d.parentElement.closest("details")) d.open = true;       // it was said on the way
     show(hit);
   }
   function show(hit) {
     scroll.scrollTop += hit.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientHeight / 3;
+    for (const x of root.querySelectorAll(".hit")) x.classList.remove("hit");
     hit.classList.add("hit"); hit.onanimationend = () => hit.classList.remove("hit");
   }
   const fit = () => { if (more.keep) sessionStorage[more.keep] = box.value; if (!CSS.supports("field-sizing", "content")) { box.style.height = "auto"; box.style.height = box.scrollHeight + "px"; } };     // after each change of the text. Not every browser has field-sizing
@@ -222,8 +237,9 @@ export function pane(root, more) {
   return {
     box, fit, draw, go, keys, bring, cite,
     tell: side => send("", [], side),
+    seek: (time, words) => { wanted = { time, words }; reach(); },        // goes to a message, and shows where the words are. It can come later with the chat
     find: show,         // moves to something in the turn, and shows where it is
-    show(now) { if (now.id !== chat.id) { bring(null); cite(null); at = asking = null; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
+    show(now) { if (now.id !== chat.id) { bring(null); cite(null); at = asking = wanted = null; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); reach(); },
     on: () => at ?? latest(),
     time: () => all[at ?? latest()]?.times.at(-1),       // of the last message in the turn on the screen
     turns: () => all,

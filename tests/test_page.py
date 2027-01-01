@@ -202,6 +202,37 @@ def test_history_by_touch():
         browser.close()
 
 
+def test_search():
+    """A chat that is opened from a search is at what was found. History and Chat are two views, and tell each other."""
+    long = "\n\n".join(["Nothing in particular."] * 40)
+    for text in (f"SAY {long}\n\nCut the **quince** in February.\n\n{long}", "SAY Roses come later."):
+        web("/apps/Chat/api/chats/garden", {"text": text})
+        finish("garden")
+    web("/apps/Chat/api/chats/garden_side_1", {"text": "SAY A folding handsaw.", "from": "garden"})
+    finish("garden_side_1")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view, history = page.frame_locator("iframe[src*='Chat/views/chat']"), page.frame_locator("iframe[src*='Chat/views/history']")
+        row, box = history.locator("[data-id=garden] .open"), history.get_by_role("textbox", name="Find in all chats")
+        row.click()
+        expect(view.locator("#main .answer")).to_contain_text("Roses come later.")
+        history.get_by_role("button", name="Find in all chats").click()
+        box.fill("february QUINCE")
+        expect(row.locator("mark")).to_have_count(2)
+        row.click()
+        found = view.locator("#main .answer").get_by_text("Cut the quince in February.")
+        expect(found).to_be_in_viewport()
+        check("it goes to an older turn, and shows where the words are", "hit" in (found.get_attribute("class") or ""))
+        box.fill("handsaw")
+        expect(row.locator("mark")).to_have_text("handsaw")
+        row.click()
+        expect(view.locator("#side .answer")).to_contain_text("A folding handsaw.")
+        check("what was said in a side question opens that one", True)
+        browser.close()
+
+
 def test_answers():
     """An answer that shows a picture, opens a view and has buttons to answer with."""
     inside("""mkdir -p /home/agent/apps/Shown/views; echo '<title>Shown</title>' > /home/agent/apps/Shown/views/main.html

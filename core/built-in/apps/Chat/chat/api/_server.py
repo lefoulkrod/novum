@@ -32,8 +32,8 @@ def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Seq
 class _Api(BaseHTTPRequestHandler):
     """GET  /chats                                   [{"id", "title", "time", "running", "background", "error", "unseen"}], the latest first. time is when it began to work, or else when
                                                   something was last added, in milliseconds. background says if it runs commands there. unseen is one that finished and that the user has not opened since
-    GET  /chats?find=<words>                      [{"id", "text"}]: the chats in which all these words were said together, the latest first, and what was said there.
-                                                  The text is empty if only the name has them
+    GET  /chats?find=<words>                      [{"id", "text", "time", "in"}]: the chats in which all these words were said together, the latest first, and what was said
+                                                  there. time is of that message, and in is the chat or the side chat that has it. The text is empty if only the name has them
     GET  /chats/<id>                              {"messages", "waiting", "running", "background", "error", "connect", "stats", "problems"}. background has the pids of
                                                   the commands that it runs there, and it goes on when one ends. connect says if the user has to connect the provider
     GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
@@ -80,7 +80,7 @@ class _Api(BaseHTTPRequestHandler):
             words = parse_qs(self.path.partition("?")[2]).get("find")
             rows = sorted(map(self._row, chats.ids()), key=lambda row: row["time"], reverse=True)
             found = chats.find(words[0]) if words else {}
-            self.send([{"id": r["id"], "text": found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
+            self.send([{"id": r["id"], **found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
         elif chat := re.fullmatch(r"/chats/([\w-]+)", path):
             self._send_chat(chat[1])
         elif draft := re.fullmatch(r"/chats/([\w-]+)/draft", path):
