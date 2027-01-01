@@ -306,7 +306,7 @@ def test_nearly_full():
     mine = "/home/agent/apps/Chat/data/plugins/nearly-full"
     inside("""echo '{"provider": "ollama", "model": "levels"}' > /home/agent/apps/Chat/data/chats/full.json""")
     said = told("echo one")
-    check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and 'give old messages "for": "user"' in said, said)
+    check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and 'change "for" to "user"' in said and "/chats/full.jsonl" in said, said)
     check("a plugin of the agent with the same name is used instead", "nearly over" in (said := told(f"mkdir -p {mine}; printf '#!/bin/sh\\n[ $CHAT_ID != full ] || echo nearly over\\n' > {mine}/before; chmod +x {mine}/before", "true")) and "91% full" not in said, said)
     check("and an empty one turns it off", "full" not in (said := told(f"rm {mine}/before", "echo two")), said)
     inside(f"rm -r {mine}")
