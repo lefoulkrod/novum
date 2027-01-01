@@ -4,6 +4,7 @@ An app is a folder. Keep all it needs in there, so that it works in another novu
 
 | In the folder | What it is |
 |---|---|
+| `README.md` | How to use and change the app, in about a screen: what it is for, what is in `data`, its API, and what one has to know. Write one for each app, and keep it right when you change the app |
 | `views/<name>.html` | A window, called a view. Its `<title>` is on the tab. If there is only one, call it main |
 | `start` | An executable program that keeps running, also when the views are closed |
 | `install` | An executable program that installs what the app needs |
