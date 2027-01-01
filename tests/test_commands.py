@@ -42,13 +42,13 @@ def test_look():
     data, picture = finish("look"), "iVBORw0KGgpyZXN0"
     tools = [m for m in data["messages"] if m["role"] == "tool"]
     kept = "/home/agent/apps/Chat/data/files/look"        # the chat has a copy, because the file can become another picture
-    check("look gives the picture", {k: tools[1].get(k) for k in ("tool_name", "content", "images")} == {"tool_name": "look", "content": "/home/agent/q.png", "images": [f"{kept}/q.png"]}, tools[1])
+    check("look gives the picture", {k: tools[1].get(k) for k in ("tool_name", "content", "attached")} == {"tool_name": "look", "content": "/home/agent/q.png", "attached": [{"picture": f"{kept}/q.png"}]}, tools[1])
     sent = requests("look")
     text = f"<system-message>\nWhat you looked at: {kept}/q.png\n</system-message>"
     check("the model gets it in a user message after the result", [m["role"] for m in sent[2][-2:]] == ["tool", "user"] and "images" not in sent[2][-2] and sent[2][-1]["content"].startswith(text) and sent[2][-1].get("images") == [picture], sent[2][-2:])
     check("and after all the results of that step", [m["role"] for m in sent[6][-4:]] == ["assistant", "tool", "tool", "user"] and sent[6][-1]["images"][-1] == picture, sent[6][-4:])
     said = [m["content"] for m in tools[2:5]]
-    check("look says why it cannot show something", all(s.startswith("[not shown: ") and w in s for w, s in zip(("is not a file", "is not a PNG", "/root/secret.png "), said, strict=True)) and not any(m.get("images") for m in tools[2:5]), said)
+    check("look says why it cannot show something", all(s.startswith("[not shown: ") and w in s for w, s in zip(("is not a file", "is not a PNG", "/root/secret.png "), said, strict=True)) and not any("attached" in m for m in tools[2:5]), said)
 
 
 def test_why():
@@ -94,7 +94,7 @@ def test_halt():
     web("/apps/Chat/api/chats/halt/stop", {})
     check("stop ends what runs, also in the background", until(lambda: not chat("halt")["running"] and not chat("halt")["background"]) and not inside("pgrep -xf 'sleep 6[01]'").strip())
     m = finish("halt")["messages"]
-    check("a stopped chat is told but not woken", "the user stopped it" in str([x["content"] for x in m if x["role"] == "system"]) and m[-1].get("stopped"), m)
+    check("a stopped chat is told but not woken", "the user stopped it" in str([x["content"] for x in m if x["role"] == "system"]) and m[-1].get("event") == "stopped", m)
     say("haltlater", ["sleep 62", 0])
     finish("haltlater")
     web("/apps/Chat/api/chats/haltlater/stop", {})

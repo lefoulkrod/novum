@@ -77,7 +77,7 @@ def test_repair():
 
 
 def test_long_chat():
-    plan(Chat=[[["sed -i 's/\"for\": \"both\"/\"for\": \"user\"/' /home/agent/apps/Chat/data/chats/long.jsonl; echo '{\"role\": \"system\", \"content\": \"They printed something large.\", \"for\": \"both\"}' >> /home/agent/apps/Chat/data/chats/long.jsonl; curl -s --json '{}' http://localhost:4100/apps/Chat/api/chats/long/retry"], "I made room in a chat."]])
+    plan(Chat=[[["sed -i 's/\"for\": \"both\"/\"for\": \"user\"/' /home/agent/apps/Chat/data/chats/long.jsonl; echo '{\"role\": \"system\", \"from\": {\"app\": \"Chat\"}, \"content\": \"They printed something large.\", \"for\": \"both\"}' >> /home/agent/apps/Chat/data/chats/long.jsonl; curl -s --json '{}' http://localhost:4100/apps/Chat/api/chats/long/retry"], "I made room in a chat."]])
     say("long", "echo TOO-BIG")
     check("a chat that is too long gets room and goes on by itself", until(lambda: chat("long")["messages"][-1]["content"] == "done" and not chat("long")["error"], 30) and until(lambda: box() is None, 15), chat("long"))
 

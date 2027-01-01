@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from chat.chats import Chats, is_for
+from chat.chats import Chats
 from chat.model import Model, RefusedError, StoppedError
 from chat.plugins import Plugins
 from chat.problems import Problems
@@ -9,9 +9,8 @@ from chat.problems import Problems
 from ._briefing import Briefing
 from ._eyes import Eyes
 from ._shell import Notify, Shell
+from ._told import told
 from ._turn import Turn, stop_note
-
-OURS = ("for", "time", "files", "quote", "from_side", "side", "shows", "ended", "stopped")       # what only Chat and its views use
 
 
 class Step:
@@ -56,9 +55,7 @@ class Step:
     def _keep(self, cid: str, turn: Turn, message: dict[str, Any]) -> None:
         with turn.writing:
             if not turn.gone:
-                images = self._chats.keep_pictures(cid, message.get("images") or [])
-                shows = self._chats.keep_shown(cid, str(message.get("content") or "")) if message["role"] == "assistant" else {}
-                self._chats.append(cid, {"for": "both", **message, **({"images": images} if images else {}), **({"shows": shows} if shows else {})})
+                self._chats.append(cid, self._chats.with_pictures(cid, {"for": "both", **message}))
         turn.begin(None)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
@@ -71,7 +68,7 @@ class Step:
         core, full = briefing.core(file), briefing.full(file)
         said += briefing.now()
         chat = self._chats.read(cid)
-        history = [{k: v for k, v in m.items() if k not in OURS} for m in chat if is_for(m, "model")]
+        history = told(chat, self._chats.file)
         # What plugins say goes last, so that the model's cache of everything above it still works.
         extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
         try:

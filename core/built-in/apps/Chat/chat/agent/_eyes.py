@@ -23,7 +23,7 @@ class Eyes:
         """Gives what the model is told, with the picture."""
         file = self._home / path.removeprefix("~/")
         why = _mistake(file)
-        return {"role": "tool", "tool_name": "look", **({"content": f"[not shown: {file} {why}]"} if why else {"content": str(file), "images": [str(file)]})}
+        return {"role": "tool", "tool_name": "look", **({"content": f"[not shown: {file} {why}]"} if why else {"content": str(file), "attached": [{"picture": str(file)}]})}
 
 
 def _mistake(file: Path) -> str:

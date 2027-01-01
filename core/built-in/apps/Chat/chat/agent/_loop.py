@@ -1,9 +1,9 @@
 import threading
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Any
 
-from chat.chats import Chats, DamagedError
+from chat.chats import Chats, DamagedError, attached
 from chat.model import Model, NotConnectedError, ProviderError, TooLongError
 from chat.plugins import Plugins
 from chat.problems import Problems
@@ -11,7 +11,7 @@ from chat.problems import Problems
 from ._briefing import Briefing
 from ._eyes import Eyes
 from ._shell import Shell
-from ._side import from_side, quote_note, side_note
+from ._side import from_side, side_note
 from ._step import Step
 from ._turn import Turn, stop_note
 
@@ -19,8 +19,14 @@ HOLD = 1            # seconds that somebody waits for more of what the model wri
 PAUSE = 0.05        # seconds. What is written together is told together
 
 
+def _last(history: list[dict[str, Any]]) -> dict[str, Any]:
+    """The last message, without what somebody told only the user. Empty if there is none."""
+    return next((m for m in reversed(history) if m["role"] != "system" or m["for"] != "user"), {})
+
+
 def _cut_off(history: list[dict[str, Any]]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The last message that is not a result, and its commands that have no result yet."""
+    history = [m for m in history if m["role"] != "system" or m["for"] != "user"]
     answered = 0
     while answered < len(history) and history[-1 - answered]["role"] == "tool":
         answered += 1
@@ -69,27 +75,21 @@ class Agent:
         """If it failed because the user has to connect the provider."""
         return cid in self._errors and cid in self._not_connected
 
-    def say(self, cid: str, text: str, files: Sequence[str] = (), images: Sequence[str] = (), side: str | None = None,
-            quoted: tuple[str, float | None, bool] | None = None) -> None:
-        """A message from the user. files is what they sent with it, and images those pictures that the model is shown. With side, one of the side chats
-        of this one, they tell this chat what came out of that. quoted has words of this chat that it is about, the time of a message near them, and if the
-        agent said them."""
-        more, notes = dict[str, Any](), list[str]()
-        if side:
-            more["from_side"], note = from_side(self._chats, cid, side, text)
-            notes.append(note)
-        if quoted:
-            more["quote"] = {"words": quoted[0], "time": quoted[1]}
-            notes.append(quote_note(self._chats, cid, *quoted))
-        if files:
-            more["files"] = [*files]
-            notes.append("\n".join(["The user sent these files with the next message:" if text.strip() or images else "The user sent these files:", *files]))
-        if images:
-            more["images"] = [*images]
-        if notes:
-            more["notes"] = notes
-        # One without words or pictures has nothing for the model but the notes
-        self._start(cid, {"role": "user", "content": text, "for": "both" if text.strip() or images else "user", **more})
+    def say(self, cid: str, text: str) -> None:
+        """A message from the user that is only text."""
+        self.send(cid, {"role": "user", "for": "both", "content": text})
+
+    def send(self, cid: str, message: dict[str, Any]) -> None:
+        """A message from the user, an app, a program or another chat. README.md says what it has. The agent goes on with it, unless it is only for the user."""
+        came = [from_side(self._chats, cid, a["chat"], str(message["content"])) if "chat" in a else a for a in attached(message)]
+        message = {**message, **({"attached": came} if came else {})}
+        if message["for"] == "user":
+            with self._lock:
+                if cid not in self._turns:      # or else it waits with the others, so that it does not get between a command and its result
+                    self._chats.append(cid, message)
+                    self._chats.note(cid, unseen=True)
+                    return
+        self._start(cid, message)
 
     def take_back(self, cid: str, time: float) -> None:
         """Remove what the user sent at that time, if the agent has not read it yet."""
@@ -108,7 +108,7 @@ class Agent:
             for call in _cut_off(history)[1]:     # the other chat is in the middle of a step
                 self._chats.append(cid, {"role": "tool", "for": "both", "tool_name": str(call.get("name") or "shell"), "tool_call_id": call.get("id"),
                                          "content": "[this command runs in the other chat, its result is not known here]"})
-            self._chats.append(cid, {"role": "system", "content": side_note(self._chats, cid), "for": "model", "side": source})
+            self._chats.append(cid, {"role": "system", "from": {"app": "Chat"}, "for": "model", "content": side_note(self._chats, cid), "event": "side"})
 
     def retry(self, cid: str) -> None:
         """Go on with a chat that failed, from where it was."""
@@ -144,7 +144,7 @@ class Agent:
             for call in open_commands:
                 self._chats.append(cid, {"role": "tool", "for": "both", "tool_name": str(call.get("name") or "shell"), "tool_call_id": call.get("id"),
                                          "content": "[this command was interrupted, its result is unknown]"})
-            if last.get("tool_calls") or (last.get("role") in ("user", "system") and not last.get("stopped")) or waiting:
+            if last.get("tool_calls") or (last.get("role") in ("user", "system") and last.get("event") != "stopped") or waiting:
                 self._start(cid)
         self._shell.report_lost(self._notify)
 
@@ -157,8 +157,8 @@ class Agent:
                 return
             if not history:     # the chat was deleted
                 return
-            message = {"role": "system", "content": text, "for": "model", "ended": ended}
-            if cid not in self._turns and (not wake or history[-1].get("stopped")):
+            message = {"role": "system", "from": {"app": "Chat"}, "for": "model", "content": text, "event": "ended", "attached": [ended]}
+            if cid not in self._turns and (not wake or _last(history).get("event") == "stopped"):
                 self._chats.append(cid, message)
                 self._chats.append(cid, stop_note())
                 return
@@ -188,7 +188,8 @@ class Agent:
                     self._chats.take_waiting(cid)
                     turn.hurry = False
                     history = self._chats.read(cid)
-                    unanswered = history and history[-1]["role"] != "assistant" and not history[-1].get("stopped")
+                    last = _last(history)
+                    unanswered = last and last["role"] != "assistant" and last.get("event") != "stopped"
                     if turn.stop or not unanswered:
                         if unanswered:      # mark the end, so a restart does not carry on with it
                             self._chats.append(cid, stop_note())

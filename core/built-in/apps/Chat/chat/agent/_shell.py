@@ -18,7 +18,7 @@ from ._turn import Turn
 WAIT = 10           # seconds before a command is left running in the background, unless the agent picks another number
 TRY = 30            # seconds that the shell gets to answer, besides wait
 
-type Notify = Callable[[str, str, dict[str, Any], bool], None]        # is given the chat, a text, which command ended as {"pid", "status"}, and if the agent goes on with it
+type Notify = Callable[[str, str, dict[str, Any], bool], None]        # is given the chat, a text, which command ended as {"command", "status"}, and if the agent goes on with it
 
 
 class _Behind:
@@ -127,7 +127,7 @@ class Shell:
         status = "the user stopped it" if behind.stopped else end["status"]
         try:
             notify(cid, f"The command with pid {said['pid']} ended: {status}. It was: {command[:200]}\n"
-                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", {"pid": said["pid"], "status": status}, not behind.stopped)
+                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", {"command": said["pid"], "status": status}, not behind.stopped)
         finally:
             self._behind[cid].remove(behind)        # after that, so that the chat works all the time until the agent goes on
 
@@ -151,7 +151,7 @@ class Shell:
         for file in self._background.glob("*.job"):
             for job in read_lines(file)[0]:
                 notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
-                                         f"Its output is in {job.get('output')}.", {"pid": job.get("pid"), "status": "interrupted"}, True)
+                                         f"Its output is in {job.get('output')}.", {"command": job.get("pid"), "status": "interrupted"}, True)
             file.unlink()
 
 

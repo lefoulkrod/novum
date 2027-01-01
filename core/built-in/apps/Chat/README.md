@@ -12,7 +12,7 @@ All of it is in /home/agent/apps/Chat/data, also when the built-in Chat runs.
 |---|---|
 | `chats/ID.jsonl` | A chat, with one message in JSON on each line |
 | `chats/ID.json` | What is known about it: `provider` and `model`, `title` if the user gave it a name, and `unseen` if it finished and the user has not opened it since |
-| `chats/ID.waiting` | Messages that the agent has not read yet. Their `notes` are what the model is told before them |
+| `chats/ID.waiting` | Messages that the agent has not read yet, like those in the chat |
 | `files/ID/` | What the user sent in it, and copies of pictures. They are deleted with the chat |
 | `plugins/` | What you add to every chat. See below |
 | `steps.jsonl` | What each answer of a model took |
@@ -26,14 +26,31 @@ All of it is in /home/agent/apps/Chat/data, also when the built-in Chat runs.
 
 It has the format in /core/help/providers.md, and more:
 
-- `role` says who wrote it. `user` is only for the user. `system` is for what you, your programs or novum add.
-- `for` says who gets it, and every message has it: `both`, `model` or `user`. When the model and the user need different things, there are two messages. With files, the user sees them in their own message, and a system message before it tells the model where they are.
+- `role`: `user` is only what the user wrote, and `assistant` and `tool` are the agent and its tools. All else is `system`.
+- `from` says who sent a `system` message, and each has it: `{"app": "Garden"}`, `{"program": "check-backup"}` or `{"chat": "ID"}`. What Chat itself adds is from the app Chat. The model is told who sent it, in words.
+- `for` says who gets it, and every message has it: `both`, `model` or `user`.
 - `time` is when it was added, in milliseconds.
-- `images` are the paths of pictures that the model is shown, and `files` of all that the user sent with it.
-- `shows` is `{path: copy}`, for the pictures in an answer.
-- `quote` is `{"words", "time"}`: words of this chat that the user quotes, and the time of a message near them.
-- `ended` is `{"pid", "status"}`, when a command in the background ended.
-- `stopped` is where the user pressed stop.
+- `attached` is a list of what came with it, and `event` says what happened then, for the views.
+
+What can be attached:
+
+| | |
+|---|---|
+| `{"file": PATH}` | A file. The model is told its path |
+| `{"picture": PATH, "small": PATH}` | A picture, which the model is shown. `small` is a smaller copy for the model, if there is one |
+| `{"picture": PATH, "of": PATH}` | In an answer: a copy of a picture that it shows, and its path in the text |
+| `{"quote": WORDS, "time", "said"}` | Words of this chat, the time of a message near them, and if the agent said them |
+| `{"chat": ID, "asked", "questions", "known", "told"}` | What came out of a side chat. `told` is that in words, for the model |
+| `{"command": PID, "status"}` | How a command in the background ended |
+
+The events:
+
+| | |
+|---|---|
+| `stopped` | The user pressed stop |
+| `ended` | A command in the background ended |
+| `room` | The agent made room, and this is its summary |
+| `side` | Here the messages of a side chat begin |
 
 You can edit a chat, also your own while you work in it. Keep every line, because a line that is gone is gone for the user too. One that is not JSON is left out, and is a problem that you are told of.
 
@@ -49,7 +66,7 @@ EOF
 
 ### A side chat
 
-`ID_side_LETTERS.jsonl` is a question about another chat. Its first line is no message, but `{"from": "ID", "until": TIME, "words", "about"}`: it knows what that chat had until then, the words that it is about, and the time of a message near them. The message with `side` is where its own begin. When the user tells the other chat what came out of it, that message has `from_side`.
+`ID_side_LETTERS.jsonl` is a question about another chat. Its first line is no message, but `{"side_of": "ID", "until": TIME, "words", "about"}`: it knows what that chat had until then, the words that it is about, and the time of a message near them.
 
 ## Views
 
@@ -79,10 +96,10 @@ Those that come with Chat are in `plugins` next to this file. One of yours with 
 
 ## API
 
-Programs use it at http://localhost:4100/apps/Chat/api. What is posted is JSON, with `Content-Type: application/json`, and `{}` if there is nothing to say. A failure gives `{"error"}`.
+Programs use it at http://localhost:4100/apps/Chat/api. What is posted is JSON, with `Content-Type: application/json`, and `{}` if there is nothing to say. A failure gives `{"error"}`. Say who a message is from as it is: nothing checks that, and `user` is only for what the user wrote.
 
 ```bash
-curl --json '{"text": "Is the backup done?"}' http://localhost:4100/apps/Chat/api/chats/backup
+curl --json '{"role": "system", "from": {"program": "check-backup"}, "content": "The backup failed"}' http://localhost:4100/apps/Chat/api/chats/backup
 ```
 
 | | |
@@ -91,7 +108,7 @@ curl --json '{"text": "Is the backup done?"}' http://localhost:4100/apps/Chat/ap
 | `GET /chats?find=WORDS` | `[{"id", "text", "time", "in"}]`: the chats where all these words were said together, the latest first. `text` is a piece of that message, or empty if only the name of the chat has the words, `time` is when it was written, and `in` is the chat or the side chat that has it |
 | `GET /chats/ID` | All about one, as below. One that is not there yet is empty, with the model that it would get |
 | `GET /chats/ID/pictures/NAME` | A picture in `files/ID` |
-| `POST /chats/ID` | `{"text"}`: a message from the user. A new id starts a chat. It can have `files` and `images`, paths of what was sent before, and `quote`: `{"words", "time", "said"}`, where `said` is if they are yours. With `from`, the id of another chat, and `about`: `{"words", "time"}`, it starts a side chat of that one. With `side`, the id of a side chat, it tells this chat what came out of that |
+| `POST /chats/ID` | A message, as in the file: `role`, which is `user` or `system`, `from`, `for`, which is `both` if you leave it out, `content` and `attached`. The agent answers, unless it is only for the user. A new id starts a chat. Send files first, as below. To tell a chat what came out of a side chat, attach `{"chat": ID}`. With `side_of`, the id of another chat, and `about`: `{"words", "time"}`, it starts a side chat of that one |
 | `POST /chats/ID/files/NAME` | A file, as it is and not in JSON, with `Content-Type: application/octet-stream`. Gives its `{"path"}` |
 | `POST /chats/ID/about` | Any of `title`, which is empty for none, `unseen`, and `provider` with `model` and maybe `effort`. The model is for this chat, which does not have to be there yet, and for new ones |
 | `POST /chats/ID/back` | `{"time"}`: takes back a message that waits. Gives an error if it was read already |

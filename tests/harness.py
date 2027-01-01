@@ -121,7 +121,12 @@ def chat(cid):
 
 
 def say(cid, *commands):
-    web(f"/apps/Chat/api/chats/{cid}", {"text": json.dumps(commands)})
+    send(cid, json.dumps(commands))
+
+
+def send(cid, text, **more):
+    """A message from the user."""
+    return web(f"/apps/Chat/api/chats/{cid}", {"role": "user", "content": text, **more})[0]
 
 
 def finish(cid, wait=40):
