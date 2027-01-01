@@ -56,10 +56,11 @@ const chats = (() => {
       novum.seen(yes => { seen = yes; start(); });    // a browser has only a few requests at a time, so a view that nobody sees does not hold one
       return look;
     },
-    send: async (text, chat = open(), files = [], side) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects.
+    send: async (text, chat = open(), files = [], side, quote) => {       // sends the agent a message from the user, in the open chat, in "new" or in a chat's id. files are File objects.
       const id = chat && chat !== "new" ? chat        // With side, the id of a side chat, the agent is told what came out of that. Then the text can be empty
+      // quote: {words, time, said}, words of that chat that it is about, the time of a message near them, and if the agent said them
         : new Date().toISOString().slice(0, 19).replace(/\D/g, "") + "-" + Math.random().toString(36).slice(2, 6);
-      await call("/" + id, { text, side, ...await upload(id, files) });
+      await call("/" + id, { text, side, quote, ...await upload(id, files) });
       if (id !== chat) api.open(id); else again();
     },
     side: async (text, chat = open(), files = [], about = {}) => {       // asks something apart from a chat: starts a side chat, which knows all that is in it now, and gives its id.
@@ -80,6 +81,9 @@ const chats = (() => {
       (await novum.api("views/" + view.split("/").map(encodeURIComponent).join("/"))).there && novum.show(view),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
       (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
+    back: async (time, chat = open()) => {            // takes back a message that waits, by its time. An error if the agent has read it
+      try { await call(`/${chat}/back`, { time }); } finally { again(); }
+    },
     stop: async (chat = open()) => void await call(`/${chat}/stop`, {}),      // stops the agent in that chat, and what it runs in the background
     again: async (chat = open()) => { await call(`/${chat}/again`, {}); again(); },       // goes on after an error
     rename: async (chat, title) => { await call(`/${chat}/title`, { title }); again(); },       // without a title, it is called after its first words again

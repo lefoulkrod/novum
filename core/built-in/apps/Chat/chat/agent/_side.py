@@ -48,16 +48,30 @@ def _about(chats: Chats, side: str) -> str:
     start = chats.start(side)
     if not (words := str(start.get("words") or "")):
         return ""
+    asked = _asked_before(chats, start["from"], start.get("about"))
+    return f"\n\nIt is about these words{f', from your answer to “{asked}”' if asked else ''}:\n{_lines(words)}"
+
+
+def quote(chats: Chats, cid: str, words: str, time: float | None, said: bool) -> dict[str, Any]:
+    """Words of a chat that the user quotes in a message. time is that of a message near them, and said is if they are the agent's."""
+    asked = _asked_before(chats, cid, time)
+    source = f", from your answer{f' to “{asked}”' if asked else ''}" if said else f", from where they asked “{asked}”" if asked else ""
+    return {"words": words, "time": time, "note": f"The user quotes this{source}:\n{_lines(words)}"}
+
+
+def _asked_before(chats: Chats, cid: str, time: float | None) -> str:
+    """What the user asked last before the message with that time, in one line. Empty if there is none."""
     asked = ""
-    for m in chats.read(start["from"]):
+    for m in chats.read(cid):
         if m["role"] == "user" and m.get("content"):
             asked = str(m["content"]).strip().split("\n")[0][:200]
-        if m.get("time") == start.get("about"):
-            break
-    else:
-        asked = ""
-    quote = "\n".join(f"> {line}" for line in words.split("\n"))
-    return f"\n\nIt is about these words{f', from your answer to “{asked}”' if asked else ''}:\n{quote}"
+        if m.get("time") == time:
+            return asked
+    return ""
+
+
+def _lines(words: str) -> str:
+    return "\n".join(f"> {line}" for line in words.split("\n"))
 
 
 def _asked(talk: dict[str, Any]) -> str:

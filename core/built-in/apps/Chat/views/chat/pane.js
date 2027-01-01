@@ -12,10 +12,10 @@ const about = error => (error ?? "").split("\n").slice(1).join("\n");        // 
 export function pane(root, more) {
   root.append($("#pane").content.cloneNode(true));
   const scroll = $(".scroll", root), box = $("textarea", root), drawn = {}, opened = new Set();
-  const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "chips", "stop", "stats", "below"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
+  const parts = Object.fromEntries(["bar", "asked", "sent", "did", "answer", "news", "queue", "stop", "stats", "below"].map(name => [name, $("." + name, root)]));     // found once, before a step can have the same class
   const part = name => parts[name];
-  const field = $(".field", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
-  let files = [], sending = false, aside = null;        // what is sent with the next message: files as {file, box}, and a side question as {id, asked, box}
+  const field = $(".field", root), quoting = $(".quoted", root), chosen = $(".field .files", root), MOST = 200e6;      // the page holds all of a file in memory on its way
+  let files = [], sending = false, aside = null, quote = null;        // what is sent with the next message: files as {file, box}, quote as {words, time, said}, and a side question as {id, asked, box}
   let chat = NONE, all = [], at = null, news = false, asking = null, on, top;       // at: the turn on the screen, or null for the latest one. asking: what was just sent, until the chat has it
   const places = new Map(), turns = way($(".stage", root), go, more.beside, more.asides);       // places: where the user was in each turn
   box.placeholder = more.placeholder; box.ariaLabel = more.label;
@@ -67,7 +67,7 @@ export function pane(root, more) {
     return d;
   }
   function did(t, i) {
-    const parts = partsOf(t), now = parts.at(-1), out = parts.flatMap((p, n) => [...(p.added ? [added(p.added, more.openSide)] : []),
+    const parts = partsOf(t), now = parts.at(-1), out = parts.flatMap((p, n) => [...(p.added ? [added(p.added, more.openSide, toQuote)] : []),
       ...(p.steps.length || p === now && (t.stopped || t.failed || t.running && !t.answer.length) ? [line(t, i, p, n, p === now)] : []),
       ...p.answer.map(s => { const text = textOf(s); text.className += " earlier"; text.dataset.key = `${chat.id} ${i} ${s.key}`; return text; })]), tail = el("div", "tail");
     for (const s of t.running && !t.answer.length ? now.steps.slice(-3) : []) {       // the last things it did, and what it does now. The answer takes their place
@@ -103,6 +103,16 @@ export function pane(root, more) {
     return t.running ? row("", '<i class="spin"></i>', `Working on “${titleOf(t)}”`) : wrong ? row("wrong", icon("note"), `“${titleOf(t)}” did not work`)
       : news && t.answer.length && !t.stopped ? row("ready", icon("check"), `The answer to “${titleOf(t)}” is ready`) : [];
   }
+  function queued(m) {         // what the agent has not read yet can be changed, or taken back
+    const row = el("div"), text = el("span", "", asks(m)), tool = (drawing, label, then) => {
+      const b = press("quiet", icon(drawing), "", async () => { b.disabled = true; try { await chats.back(m.time, chat.id); } catch { return; } then(); box.focus(); });      // if it is too late, it shows in the turn
+      b.title = b.ariaLabel = label;
+      return b;
+    };
+    text.title = m.content;
+    row.append(text, ...(m.files || m.from_side ? [] : [tool("edit", "Change this message", () => { box.value = [m.content, box.value].filter(Boolean).join("\n\n"); fit(); if (m.quote) cite(m.quote); })]), tool("x", "Take this message back", () => {}));
+    return row;
+  }
   function failed(error) {
     const box = el("div", "error"), other = press("retry", "", chat.connect ? "Connect" : "Model providers", () => novum.show("Providers/main")), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
     box.append(retry, other, inline(first(error), el("span")));
@@ -123,7 +133,7 @@ export function pane(root, more) {
     if (on !== undefined && on !== i) places.set(on, scroll.scrollTop);
     root.classList.toggle("fresh", !t && !!more.fresh);
     put("bar", [!t, more.barKey()], () => t ? more.bar() : []);
-    put("asked", [i, t?.head, t?.told, t && titleOf(t)], () => t ? asked(t, more.openSide) : []);
+    put("asked", [i, t?.head, t?.told, t?.quote, t && titleOf(t)], () => t ? asked(t, more.openSide, toQuote) : []);
     put("sent", [i, t?.pictures, t?.files], () => t ? sent(t) : []);
     put("did", [i, t?.steps, t?.running, t?.stopped, t?.failed, t?.answer.length, t?.times.at(-1)], () => t ? did(t, i) : []);
     put("answer", [i, t?.answer, !t?.answer.length && t?.steps, t?.running, t?.writing, t?.stopped, t?.waits, here, all.slice(i + 1).find(x => x.asks.length)?.asks[0], more.emptyKey()], () => [...(t ? answer(t, i) : more.empty()),
@@ -134,7 +144,7 @@ export function pane(root, more) {
     else if (top !== t?.answer[0]?.key && t?.answer.length && !t.before.length) scroll.scrollTop = 0;       // a new answer is read from its start. One that comes later is under what the user reads
     on = i; top = t?.answer[0]?.key;
     more.drawn?.(all, i, part("answer"), drawn.answer);
-    put("chips", chat.waiting, () => { const mine = chat.waiting.filter(m => m.role === "user"); return mine.length ? ["Waiting", ...mine.map(m => el("span", "", asks(m)))] : []; });
+    put("queue", chat.waiting, () => chat.waiting.filter(m => m.role === "user").map(queued));
     part("stop").hidden = !chat.running && !chat.background.length;
     const s = chat.stats;
     part("stats").textContent = more.stats && s.steps ? `${s.steps} steps · ${s.tokens_in.toLocaleString()} tokens in, ${s.tokens_cached.toLocaleString()} of them remembered · ${s.tokens_out.toLocaleString()} out · ${s.seconds}s of model time` : "";
@@ -153,15 +163,16 @@ export function pane(root, more) {
     e.preventDefault();
     const text = box.value.trim();
     if (sending || !text && !files.length && !aside) return;
-    box.value = ""; fit(); send(text, files, aside);
+    const about = quote;
+    box.value = ""; fit(); cite(null); send(text, files, aside, about);
   };
-  async function send(text, sent, side) {
+  async function send(text, sent, side, about = null) {
     const back = at, name = first(text) || sent.map(f => f.file.name).join(", ") || fromSide(side.asked);
     at = null; turns.show(false);
-    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], before: [], answer: [], running: true } };      // a clean screen at once
+    if (!chat.running) asking = { after: chat.messages.length, turn: { asks: [text], head: text, name, quote: about, pictures: sent.filter(f => f.src).map(f => ({ path: f.file.name, src: f.src })), files: sent.filter(f => !f.src).map(f => f.file.name), told: [], times: [], steps: [], before: [], answer: [], running: true } };      // a clean screen at once
     draw();
     sending = sent.length > 0; field.classList.toggle("sending", sending);
-    try { await more.send(text, sent.map(f => f.file), side?.id); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); } part("stats").textContent = "That was not sent. Try again."; }
+    try { await more.send(text, sent.map(f => f.file), side?.id, about ?? undefined); for (const f of sent) drop(f); if (side && side === aside) bring(null); } catch { asking = null; at = back; draw(); if (text) { box.value = box.value || text; fit(); if (about && !quote) cite(about); } part("stats").textContent = "That was not sent. Try again."; }
     sending = false; field.classList.remove("sending");
   }
   function bring(side) {       // what came out of a side question goes with the next message
@@ -171,6 +182,14 @@ export function pane(root, more) {
     side.box = fileBox(fromSide(side.asked)); $("use", side.box).setAttribute("href", "#i-ask");
     x.title = x.ariaLabel = "Leave out the side question"; side.box.append(x); chosen.prepend(side.box);
   }
+  function cite(words) {       // what the next message is about
+    quote = words; quoting.replaceChildren();
+    if (!words) return;
+    const x = press("quiet", icon("x"), "", () => { cite(null); box.focus(); });
+    x.title = x.ariaLabel = "Leave out the quote";
+    quoting.append(el("span", "", words.words), x);
+  }
+  const toQuote = q => { const n = all.findIndex(t => t.times.includes(q.time)); if (n >= 0) go(n, first(q.words).toLowerCase().replace(/\s+/g, " ")); };
   function drop(f) {
     files = files.filter(x => x !== f); f.box.remove();
     if (f.src) URL.revokeObjectURL(f.src);
@@ -201,10 +220,10 @@ export function pane(root, more) {
   }
   root.addEventListener("keydown", keys);
   return {
-    box, fit, draw, go, keys, bring,
+    box, fit, draw, go, keys, bring, cite,
     tell: side => send("", [], side),
     find: show,         // moves to something in the turn, and shows where it is
-    show(now) { if (now.id !== chat.id) { bring(null); at = asking = null; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
+    show(now) { if (now.id !== chat.id) { bring(null); cite(null); at = asking = null; on = undefined; turns.show(false); places.clear(); opened.clear(); } chat = now; draw(); },
     on: () => at ?? latest(),
     time: () => all[at ?? latest()]?.times.at(-1),       // of the last message in the turn on the screen
     turns: () => all,

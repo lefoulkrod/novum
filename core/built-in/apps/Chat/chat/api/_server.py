@@ -46,8 +46,10 @@ class _Api(BaseHTTPRequestHandler):
     GET  /chats/<id>/shows/<message>/<number>     a picture that is in what the agent said, one of the "shows" of that message
     POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it is a side chat that goes on from that one,
                                                   about {"words", "time"}, which can both be left out. With "side", it tells this chat what came out of that side chat of it.
+                                                  With "quote", it is about words of this chat: {"words", "time", "said"}. said is if they are the agent's.
                                                   With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
     POST /chats/<id>/files/<name>                 a file that the user sends, as it is and not in JSON. Gives its {"path"}, for the message that comes after it
+    POST /chats/<id>/back {"time": ...}           takes back one of the "waiting" messages of the user, by its time. Gives an error if the agent has read it
     POST /chats/<id>/stop {}                      also ends its commands in the background
     POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
     POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
@@ -161,11 +163,11 @@ class _Api(BaseHTTPRequestHandler):
     def _asked(self, body: Any) -> Callable[[], None]:
         """What to do. An error says that it makes no sense."""
         chats, agent, model = self.server.chats, self.server.agent, self.server.model
-        path = re.fullmatch(r"/chats/([\w-]+)(?:/(stop|again|title|model|seen|delete))?|/(model)", self.path)
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(back|stop|again|title|model|seen|delete))?|/(model)", self.path)
         if not path:
             raise LookupError(self.path)
         cid, what = path[1] or "", path[2] or path[3]
-        if cid and what in ("again", "title", "model", "seen") and not chats.exists(cid):
+        if cid and what in ("back", "again", "title", "model", "seen") and not chats.exists(cid):
             raise LookupError(cid)
         match what:
             case "model":
@@ -173,6 +175,9 @@ class _Api(BaseHTTPRequestHandler):
                 if provider not in model.providers() or not isinstance(name, str) or not name or not isinstance(effort, str):
                     raise ValueError("no such model")
                 return lambda: model.pick(provider, name, cid, effort)
+            case "back":
+                time = float(body["time"])
+                return lambda: agent.take_back(cid, time)
             case "stop":
                 return lambda: agent.stop(cid)
             case "again":
@@ -191,11 +196,14 @@ class _Api(BaseHTTPRequestHandler):
         if side and side not in chats.sides(cid):
             raise LookupError("no such side chat")
         words, near = str(about.get("words") or ""), about.get("time")
+        quote = body.get("quote") or {}
+        when = quote.get("time")
+        quoted = (str(quote["words"]), when if isinstance(when, int | float) else None, bool(quote.get("said"))) if quote else None
 
         def say() -> None:
             if isinstance(source, str) and re.fullmatch(r"[\w-]+", source):
                 agent.branch(source, cid, words, near if isinstance(near, int | float) else None)
-            agent.say(cid, text, files, images, side)
+            agent.say(cid, text, files, images, side, quoted)
         return say
 
     def address_string(self) -> str:

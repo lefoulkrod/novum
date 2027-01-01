@@ -10,7 +10,7 @@ from chat.problems import Problems
 
 from ._briefing import Briefing
 from ._shell import Shell
-from ._side import from_side, side_note
+from ._side import from_side, quote, side_note
 from ._step import Step
 from ._turn import STOPPED, Turn
 
@@ -65,11 +65,21 @@ class Agent:
         """If it failed because the user has to connect the provider."""
         return cid in self._errors and cid in self._not_connected
 
-    def say(self, cid: str, text: str, files: Sequence[str] = (), images: Sequence[str] = (), side: str | None = None) -> None:
+    def say(self, cid: str, text: str, files: Sequence[str] = (), images: Sequence[str] = (), side: str | None = None,
+            quoted: tuple[str, float | None, bool] | None = None) -> None:
         """A message from the user. files is what they sent with it, and images those pictures that the model is shown. With side, one of the side chats
-        of this one, they tell this chat what came out of that."""
+        of this one, they tell this chat what came out of that. quoted has words of this chat that it is about, the time of a message near them, and if the
+        agent said them."""
         self._start(cid, {"role": "user", "content": text, **({"files": [*files]} if files else {}), **({"images": [*images]} if images else {}),
-                          **({"from_side": from_side(self._chats, cid, side, text)} if side else {})})
+                          **({"from_side": from_side(self._chats, cid, side, text)} if side else {}),
+                          **({"quote": quote(self._chats, cid, *quoted)} if quoted else {})})
+
+    def take_back(self, cid: str, time: float) -> None:
+        """Remove what the user sent at that time, if the agent has not read it yet."""
+        with self._lock:
+            self._chats.take_back(cid, time)
+            if (turn := self._turns.get(cid)) and not any(m["role"] == "user" for m in self._chats.waiting(cid)):
+                turn.hurry = False
 
     def branch(self, source: str, cid: str, words: str = "", about: float | None = None) -> None:
         """Start a side chat that goes on from another chat, if there is none yet. words are what the user asks about, and about is the time of a message near them."""
