@@ -30,40 +30,7 @@ def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Seq
 
 
 class _Api(BaseHTTPRequestHandler):
-    """GET  /chats                                   [{"id", "title", "time", "running", "background", "error", "unseen"}], the latest first. time is when it began to work, or else when
-                                                  something was last added, in milliseconds. background says if it runs commands there. unseen is one that finished and that the user has not opened since
-    GET  /chats?find=<words>                      [{"id", "text"}]: the chats in which all these words were said together, the latest first, and what was said there.
-                                                  The text is empty if only the name has them
-    GET  /chats/<id>                              {"messages", "waiting", "running", "background", "error", "connect", "stats", "problems"}. background has the pids of
-                                                  the commands that it runs there, and it goes on when one ends. connect says if the user has to connect the provider
-    GET  /chats/<id>/draft?after=<mark>           waits a few seconds for something new in a chat that works, and gives {"running", "mark", "draft"}. draft is
-                                                  what the model wrote of its next message so far: {"at": the number of that message, "thinking", "text", "calls", "again"}, or
-                                                 null. calls are the commands so far: [{"name", "arguments"}], where arguments is JSON that may stop anywhere.
-                                                 again says why the model could not answer, while Chat waits to ask it again
-    GET  /chats/<id>/sides                        its side chats, the oldest first: [{"id", "running", "words", "about", "at", "talk": [{"asked", "answer"}]}]. words are
-                                                  what the user asked about, about is the "time" of a message near them, and at is how many messages this chat had then
-    GET  /chats/<id>/pictures/<message>/<number>  a picture that the model was shown
-    GET  /chats/<id>/shows/<message>/<number>     a picture that is in what the agent said, one of the "shows" of that message
-    POST /chats/<id> {"text": ...}                a message from the user. A new id starts a chat. With "from", it is a side chat that goes on from that one,
-                                                  about {"words", "time"}, which can both be left out. With "side", it tells this chat what came out of that side chat of it.
-                                                  With "quote", it is about words of this chat: {"words", "time", "said"}. said is if they are the agent's.
-                                                  With "files", the user sent those with it. "images" are the pictures that the model is shown. Both are paths of files sent before
-    POST /chats/<id>/files/<name>                 a file that the user sends, as it is and not in JSON. Gives its {"path"}, for the message that comes after it
-    POST /chats/<id>/back {"time": ...}           takes back one of the "waiting" messages of the user, by its time. Gives an error if the agent has read it
-    POST /chats/<id>/stop {}                      also ends its commands in the background
-    POST /chats/<id>/again {}                     goes on after an error. The first line of "error" is for the user, the rest is what exactly went wrong
-    POST /chats/<id>/title {"title": ...}         gives the chat a name. An empty one takes it away again
-    POST /chats/<id>/seen {}                      the user has it open
-    POST /chats/<id>/delete {}                    also deletes its side chats
-    GET  /chats/<id>/model                        {"provider", "model", "effort", "providers"}: what answers in this chat, or null, how much it thinks, or empty for as much
-                                                  as it does by itself, and all the providers there are
-    POST /chats/<id>/model {"provider": ..., "model": ...}       picks another one for this chat and for new ones, from the next step. It can have an "effort"
-    GET and POST /model                           the same, only for new ones
-    GET  /views/<app>/<view>                      {"there"}: if there is such a view, which an answer can open
-    GET  /providers                               [{"id", "name", "ready"}]: what the user calls each provider, and if it is connected. Takes a moment
-    GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them
-    GET  /model/<provider>?about=<model>          {"limit", "sees", "efforts"}: the most tokens that it takes, or 0 if that is not known, if it sees pictures, or null, and how much
-                                                  it can be asked to think, such as ["low", "high"], or empty if it has no levels. Takes a moment"""
+    """README.md has what it can be asked."""
     server: _Server
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:

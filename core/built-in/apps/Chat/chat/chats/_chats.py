@@ -34,31 +34,7 @@ class Head(NamedTuple):
 
 
 class Chats:
-    """The files are the truth. What was read from one counts only until it changes, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
-    the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
-    programs or novum add.
-
-    Every message also has "for", which says who gets it: "both", "model" or "user". When the model and the user need different things, there is a message
-    for each. Such as with files: the user sees them in their own message, which has "files", and the model is told where they are in a system message
-    before it.
-
-    "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
-    are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. There, "notes" of a message are what the model is told
-    before it. They become messages when the agent reads it. What is known about the chat itself is in <id>.json, as
-    {"provider": "...", "model": "..."} for what answers in it, "title" if the user gave it a name, and "unseen" if it finished
-    and the user has not opened it since. "time" is when a message was added, in milliseconds.
-
-    A side chat is <id>_side_<letters>.jsonl. It goes on from another chat and holds only what is its own. Its first line is not a message. It is
-    {"from": "<id of the other chat>", "until": <time>}, and what the other chat holds up to that time comes before the rest. "words" there are what the user
-    asks about, and "about" is the time of a message in the turn where they are. Without that first line, a side chat is one like any other. A system message
-    with "side": "<id of the other chat>" is where the user begins. What is known about the other chat counts for it too.
-
-    A system message with "ended": {"pid", "status"} says that a command in the background ended, and one with "stopped" is where the user pressed stop.
-
-    "shows" of the agent's message is {<path>: <copy>}, for the pictures of this computer that are in its text.
-
-    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known"}. One with words that the user
-    quotes has "quote": {"words", "time"}, where time is that of a message near them."""
+    """The files are the truth. What was read from one counts only until it changes, because the agent may edit them. README.md has their format."""
 
     def __init__(self, folder: Path, sent: Path, log: Path, home: Path, problems: Problems) -> None:
         """sent is the folder for the files that the user sends, log the file for what each step cost, and home where a path of the agent begins."""
