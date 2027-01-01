@@ -71,6 +71,8 @@ def provider(name):
     check(f"{name} says what the answer took, also in the words of the service", {k: v for k, v in usage.items() if k != "service"} == {"in": 100, "cached": 80, "out": 10} and 100 in usage["service"].values(), usage)
     printed, code, errors = printed_by(name, [says("REFUSE")])
     check(f"{name} says it when the model refuses", (code == "3" and "refuses" in errors) or printed[-1].get("cut") == "content_filter", errors or printed)
+    _, code, errors = printed_by(name, [says("LONG")])
+    check(f"{name} says it when a chat is too long", code == "6" and errors.startswith("This chat is too long for fake."), (code, errors))
     _, message, errors = ask(name, [says("look"), {"role": "assistant", "content": "yes"}, {**says("here"), "images": ["/tmp/see.png"]}], "plain")
     check(f"{name} has a model that takes less, and that works too", message.get("content") == f"{name} is done" and "plain cannot see pictures: /tmp/see.png" in json.dumps(sent_to(name)[-1]), errors)
     wrong = [r["wrong"] for r in sent_to(name) if r["wrong"]]

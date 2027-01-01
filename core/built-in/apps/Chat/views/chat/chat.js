@@ -1,6 +1,7 @@
 // The page of the chat: the main chat, and beside it a side question or an older turn. chat.html loads this one, and it loads the rest.
 import { NONE, pane } from "./pane.js";
 import { $, el, icon, press, tight } from "./parts.js";
+import { about } from "./about.js";
 import { picker } from "./picker.js";
 import { thinking } from "./thinking.js";
 import { added, answerOf, asked, copyAnswer, said, sent, sideText, titleOf } from "./turns.js";
@@ -146,7 +147,7 @@ addEventListener("keydown", e => {       // also when nothing has the focus, suc
 });
 
 picker($("#main .model"), main);
-thinking($("#main .thinking"), main);
+const ask = about($("#main .can"), thinking($("#main .thinking"), main));
 chats.sides(now => { every = now; list(); });
 let watched = false, done = "";       // if the user sees this view, and the open chat if it does not work
 const look = () => { if (watched && done) chats.seen(done).catch(() => {}); };
@@ -165,6 +166,7 @@ chats.follow(chat => {
   if (other) { open = chat.id; sideId = besideTurn = null; topic = {}; document.body.classList.remove("aside", "beside"); list(); }
   main.show(chat);
   done = chat.running ? "" : chat.id; look();
+  if (done) ask();        // some models say only after their first answer how much they read
   if (picked) main.box.focus();
   toPlace();
 });

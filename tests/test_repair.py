@@ -4,6 +4,7 @@ import re
 
 from harness import (
     PORT,
+    chat,
     check,
     connecting,
     finish,
@@ -73,6 +74,12 @@ def test_repair():
     check("a question is not lost when nothing is wrong any more", asked and asked["title"] == "Novum has a question about the Calm app" and not problems() and not until(lambda: box() != asked, 3), (asked, box()))
     check("it is done after the answer", answer("Calm", "Yes") == 200 and shown(lambda b: b["title"] == "The Calm app works again" and b["says"] == "They are back.", 10), box())
     inside("rm /home/agent/tools/ls")
+
+
+def test_long_chat():
+    plan(Chat=[[["sed -i 's/\"for\": \"both\"/\"for\": \"user\"/' /home/agent/apps/Chat/data/chats/long.jsonl; echo '{\"role\": \"system\", \"content\": \"They printed something large.\", \"for\": \"both\"}' >> /home/agent/apps/Chat/data/chats/long.jsonl; curl -s --json '{}' http://localhost:4100/apps/Chat/api/chats/long/again"], "I made room in a chat."]])
+    say("long", "echo TOO-BIG")
+    check("a chat that is too long gets room and goes on by itself", until(lambda: chat("long")["messages"][-1]["content"] == "done" and not chat("long")["error"], 30) and until(lambda: box() is None, 15), chat("long"))
 
 
 def test_question():

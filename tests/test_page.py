@@ -383,6 +383,47 @@ echo '{"provider": "queues", "model": "one"}' > /home/agent/apps/Chat/data/chats
     check("and what it has read cannot be taken back", all(web("/apps/Chat/api/chats/queue/back", {"time": t})[0] == 500 for t in (late, chat("queue")["messages"][2]["time"])))
 
 
+def test_can():
+    """What a model can do is beside its name, without what its provider does not know."""
+    inside("""mkdir -p /home/agent/providers; cat > /home/agent/providers/cans <<'EOF'
+#!/bin/sh
+[ "$1" = --list ] && printf 'sees\\nblind\\nunknown\\n' && exit
+[ "$1 $2" = "--about sees" ] && echo '{"limit": 262144, "sees": true}' && exit
+[ "$1 $2" = "--about blind" ] && { [ -e /tmp/can-loaded ] && echo '{"limit": 1048576, "sees": false}' || echo '{"limit": 0, "sees": false}'; exit; }
+[ "$1" = --about ] && exit 1
+cat > /dev/null; touch /tmp/can-loaded
+echo '{"message": {"role": "assistant", "content": "read"}}'
+EOF
+chmod +x /home/agent/providers/cans
+echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/can.json""")
+    web("/apps/Chat/api/chats/can", {"text": "What can you do"})
+    finish("can")
+    inside("rm /tmp/can-loaded")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        view = page.frame_locator("iframe[src*='Chat/views/chat']")
+        page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("What can you do").first.click()
+        can = view.locator("#main .can")
+        expect(can.get_by_role("img", name="Sees pictures")).to_be_visible()
+        expect(can).to_have_text("262K")
+        def pick(model):
+            web("/apps/Chat/api/chats/can/model", {"provider": "cans", "model": model})
+        pick("blind")
+        expect(can.get_by_role("img", name="Does not see pictures")).to_be_visible()
+        expect(can).to_have_text("")
+        web("/apps/Chat/api/chats/can", {"text": "And now"})
+        expect(can).to_have_text("1M")
+        check("what the model of the chat can do is beside its name, also what is only known after it answered", True)
+        pick("unknown")
+        expect(can).to_be_hidden()
+        check("nothing is there if its provider does not say", True)
+        browser.close()
+    web("/apps/Chat/api/model", {"provider": "ollama", "model": "fake"})
+    inside("rm /home/agent/providers/cans")
+
+
 def test_quote():
     """Words that the user selects in an answer go with their next message."""
     web("/apps/Chat/api/chats/quote", {"text": "SAY Soup keeps three days"})

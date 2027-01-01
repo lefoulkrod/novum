@@ -62,7 +62,8 @@ class _Api(BaseHTTPRequestHandler):
     GET  /views/<app>/<view>                      {"there"}: if there is such a view, which an answer can open
     GET  /providers                               [{"id", "name", "ready"}]: what the user calls each provider, and if it is connected. Takes a moment
     GET  /model/<provider>                        {"models", "problem"}: the names of its models, or why it cannot list them
-    GET  /model/<provider>?efforts=<model>        how much that model can be asked to think, such as ["low", "high"]. Empty if it has no levels. Takes a moment"""
+    GET  /model/<provider>?about=<model>          {"limit", "sees", "efforts"}: the most tokens that it takes, or 0 if that is not known, if it sees pictures, or null, and how much
+                                                  it can be asked to think, such as ["low", "high"], or empty if it has no levels. Takes a moment"""
     server: _Server
 
     def send(self, body: Any, kind: str = "application/json", code: int = 200) -> None:
@@ -99,8 +100,8 @@ class _Api(BaseHTTPRequestHandler):
         elif path == "/providers":
             self.send(self.server.model.ready())
         elif path.startswith("/model/") and path[7:] in self.server.model.providers():
-            of = parse_qs(self.path.partition("?")[2]).get("efforts")
-            self.send(self.server.model.efforts(path[7:], of[0]) if of else self.server.model.models(path[7:]))
+            of = parse_qs(self.path.partition("?")[2]).get("about")
+            self.send(self.server.model.about(path[7:], of[0]) if of else self.server.model.models(path[7:]))
         else:
             self.send({"error": "not found"}, code=404)
 

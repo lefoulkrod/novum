@@ -1,0 +1,5 @@
+#!/bin/sh
+# Says when a chat is nearly full
+[ "$TOKENS_LIMIT" -gt 0 ] || exit 0
+full=$((TOKENS_USED * 100 / TOKENS_LIMIT))
+[ "$full" -lt 80 ] || echo "At the last step, this chat was $full% full. To make room, edit its file: give old messages \"for\": \"user\" and add a summary. Do it in one command, with no other beside it."
