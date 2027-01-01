@@ -1,4 +1,6 @@
+import contextlib
 import json
+import os
 import re
 import signal
 import subprocess
@@ -21,26 +23,57 @@ TRY = 30            # seconds that the shell gets to answer, besides wait
 type Notify = Callable[[str, str, dict[str, Any], bool], None]        # is given the chat, a text, which command ended as {"command", "status"}, and if the agent goes on with it
 
 
-class _Behind:
-    """A command that runs in the background."""
+class _Running:
+    """The shell that runs a command. It answers in a file and not to this program, so that the answer is there after a restart too: a line of JSON when the
+    command ends or goes to the background, and another one when it ends there."""
 
-    def __init__(self, proc: subprocess.Popen[bytes], pid: int) -> None:
-        """proc is the shell that waits for it, and pid is what the agent knows it by."""
-        self.proc, self.pid = proc, pid
+    def __init__(self, file: Path, proc: subprocess.Popen[bytes] | None, shell: int, began: str) -> None:
+        """proc is None if it is from before a restart. shell is its pid, and began tells it from another program that got that pid later."""
+        self._file, self._proc, self._shell, self._began = file.open("rb"), proc, shell, began
+        self._lines, self._rest = list[bytes](), b""
         self.stopped = False        # the user pressed stop
+        self.pid = 0                # what the agent knows the command by, once it is in the background
+
+    def runs(self) -> bool:
+        return self._proc.poll() is None if self._proc else bool(self._began) and began(self._shell) == self._began
+
+    def answer(self, number: int, **parts: type) -> dict[str, Any] | None:
+        """Line 0 or 1, or None if there is none yet. Empty if it does not have these parts."""
+        over = not self.runs()      # first, because it can answer and end meanwhile
+        *lines, self._rest = (self._rest + self._file.read()).split(b"\n")
+        self._lines += lines
+        if over and self._rest:     # it left the last line open
+            self._lines, self._rest = [*self._lines, self._rest], b""
+        if number >= len(self._lines):
+            return {} if over else None
+        try:
+            value = json.loads(self._lines[number].decode(errors="replace"))
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) and all(isinstance(value.get(k), kind) for k, kind in parts.items()) else {}
+
+    def signal(self, what: int) -> None:
+        if self.runs():
+            with contextlib.suppress(OSError):
+                os.kill(self._shell, what)
 
     def stop(self) -> None:
         self.stopped = True
-        self.proc.send_signal(signal.SIGTERM)
+        self.signal(signal.SIGTERM)
 
 
 class Shell:
     """The tool with which the model does all it does. It is a program like its other tools, so the agent can change it. When its own does not work, the built-in one runs until it changes."""
 
     def __init__(self, tools: Tools, home: Path, background: Path, programs: Programs, problems: Problems) -> None:
-        """home is where commands run. background is a folder for a note of each command that runs there."""
+        """home is where commands run. background is a folder for what the shell answers, and a note of each command that runs there."""
         self._tools, self._home, self._background, self._programs, self._problems = tools, home, background, programs, problems
-        self._behind: dict[str, list[_Behind]] = {}        # by chat
+        self._behind: dict[str, list[_Running]] = {}        # by chat
+        self._left = {file.with_suffix(".said"): job for file in background.glob("*.job") for job in read_lines(file)[0][:1]
+                      if job.keys() >= {"chat", "pid", "command", "output", "shell", "began"}}      # what ran in the background before a restart
+        for file in [*background.glob("*.said"), *background.glob("*.job")]:
+            if file.with_suffix(".said") not in self._left:     # nobody waits for these
+                file.unlink()
         self._wrong = ""
         self._broken = 0        # when its own was last changed, if that one does not work
 
@@ -69,24 +102,29 @@ class Shell:
         except (TypeError, ValueError):
             wait = WAIT
         tool = self._pick()
+        self._background.mkdir(parents=True, exist_ok=True)
+        file = self._background / f"{time.time_ns()}.said"
         try:
-            proc = self._programs.start([tool, "--wait", str(wait)], tool.parent, subprocess.PIPE, given=command)
+            with file.open("xb") as out:
+                proc = self._programs.start([tool, "--wait", str(wait)], tool.parent, out, given=command)
         except OSError as e:        # such as when its first line names a program that is not there
+            file.unlink(missing_ok=True)
             if self._gave_up(tool, str(e)):
                 return self.run(cid, turn, command, wait, notify)
             return {"role": "tool", "tool_name": "shell", "content": f"[the shell did not start, so this was not run. {e}]"}
-        began, first = time.monotonic(), _first(proc)
+        shell, start = _Running(file, proc, proc.pid, began(proc.pid)), time.monotonic()
         hurried = False
-        while not first.ready(0.02):
-            if time.monotonic() - began > wait + TRY:       # it hangs
+        while (said := shell.answer(0, running=bool, pid=int, output=str, content=str, status=str)) is None:
+            if time.monotonic() - start > wait + TRY:       # it hangs
                 break
             if turn.stop:
-                proc.send_signal(signal.SIGTERM)
-            elif turn.hurry and not hurried and time.monotonic() - began > 1 and _listens(proc):       # the user sent a message. Let quick commands finish
+                shell.signal(signal.SIGTERM)
+            elif turn.hurry and not hurried and time.monotonic() - start > 1 and _listens(proc):       # the user sent a message. Let quick commands finish
                 hurried = True
-                proc.send_signal(signal.SIGUSR1)
-        said = first.value
+                shell.signal(signal.SIGUSR1)
+            time.sleep(0.02)
         if not said:
+            file.unlink(missing_ok=True)
             self._programs.kill(proc)
             why = f"the shell stopped with exit code {proc.wait()}"
             note = f". This was your own, {tool}. The built-in one runs until you change it" if self._gave_up(tool, why) else ""
@@ -96,15 +134,13 @@ class Shell:
         if said["running"]:
             why = "It is in the background because the user sent a message. Answer that now, before anything else. " if turn.hurry and wait > 0 else ""
             status += f". {why}You get a message when it ends, so do not wait for it or check on it."
-            job = self._background / f"{Path(said['output']).stem}.job"
-            job.parent.mkdir(parents=True, exist_ok=True)
-            job.write_text(json.dumps({"chat": cid, "pid": said["pid"], "command": command, "output": said["output"]}))
-            behind = _Behind(proc, said["pid"])
-            self._behind.setdefault(cid, []).append(behind)
-            threading.Thread(target=self._report, args=(cid, behind, said, job, command, notify), daemon=True).start()
+            job = {"chat": cid, "pid": said["pid"], "command": command, "output": said["output"], "shell": proc.pid, "began": began(proc.pid)}
+            file.with_suffix(".job").write_text(json.dumps(job))
+            self._wait_for(shell, file, job, notify)
             if turn.stop:       # the user pressed it just before this was in the list
-                behind.stop()
+                shell.stop()
         else:
+            file.unlink(missing_ok=True)
             proc.wait()
         return {"role": "tool", "tool_name": "shell", "content": f"{said['content']}\n[{status}]".strip()}
 
@@ -117,19 +153,31 @@ class Shell:
         for behind in [*self._behind.get(cid, [])]:
             behind.stop()
 
-    def _report(self, cid: str, behind: _Behind, said: dict[str, Any], job: Path, command: str, notify: Notify) -> None:
-        last = _Line(behind.proc, status=str, end=str)
-        while not last.ready(60):
-            pass
-        behind.proc.wait()
-        end = last.value or {"status": "nobody knows how", "end": ""}
-        job.unlink(missing_ok=True)
-        status = "the user stopped it" if behind.stopped else end["status"]
-        try:
-            notify(cid, f"The command with pid {said['pid']} ended: {status}. It was: {command[:200]}\n"
-                        f"Its output is in {said['output']}. The end of it:\n{end['end']}", {"command": said["pid"], "status": status}, not behind.stopped)
-        finally:
-            self._behind[cid].remove(behind)        # after that, so that the chat works all the time until the agent goes on
+    def pick_up(self, notify: Notify) -> None:
+        """Wait again for the commands that ran in the background before a restart. They go on if only this program restarted."""
+        for file, job in self._left.items():
+            file.touch()        # the agent may have deleted it
+            self._wait_for(_Running(file, None, job["shell"], job["began"]), file, job, notify)
+
+    def _wait_for(self, shell: _Running, file: Path, job: dict[str, Any], notify: Notify) -> None:
+        """Tell the agent when a command in the background ends."""
+        cid, shell.pid = job["chat"], job["pid"]
+        self._behind.setdefault(cid, []).append(shell)
+
+        def wait() -> None:
+            while (last := shell.answer(1, status=str, end=str)) is None or shell.runs():
+                time.sleep(0.2)
+            for suffix in (".job", ".said"):
+                file.with_suffix(suffix).unlink(missing_ok=True)
+            status = "the user stopped it" if shell.stopped else last.get("status", "interrupted")
+            how = f"ended: {status}" if last or shell.stopped else "was interrupted. It may still be running"
+            try:
+                notify(cid, f"The command with pid {shell.pid} {how}. It was: {str(job['command'])[:200]}\n"
+                            f"Its output is in {job['output']}.{' The end of it:' if last else ''}\n{last.get('end', '')}".strip(), {"command": shell.pid, "status": status}, not shell.stopped)
+            finally:
+                self._behind[cid].remove(shell)     # after that, so that the chat works all the time until the agent goes on
+
+        threading.Thread(target=wait, daemon=True).start()
 
     def _pick(self) -> Path:
         tool = self._tools.find("shell")
@@ -146,37 +194,6 @@ class Shell:
         self._problems.set("shell", self._wrong)
         return True
 
-    def report_lost(self, notify: Notify) -> None:
-        """Tell the agent about commands in the background that nobody waits for since a restart. They still run if only the agent restarted."""
-        for file in self._background.glob("*.job"):
-            for job in read_lines(file)[0]:
-                notify(str(job.get("chat")), f"The command with pid {job.get('pid')} was interrupted. It may still be running. It was: {str(job.get('command'))[:200]}\n"
-                                         f"Its output is in {job.get('output')}.", {"command": job.get("pid"), "status": "interrupted"}, True)
-            file.unlink()
-
-
-class _Line:
-    """The next line of JSON that a program prints, read without holding anything up."""
-
-    def __init__(self, proc: subprocess.Popen[bytes], **parts: type) -> None:
-        """parts are what must be in it."""
-        self.value: dict[str, Any] | None = None        # None if it printed none, or one without those parts
-        self._parts = parts
-        self._thread = threading.Thread(target=self._read, args=(proc,), daemon=True)
-        self._thread.start()
-
-    def _read(self, proc: subprocess.Popen[bytes]) -> None:
-        try:
-            value = json.loads(proc.stdout.readline().decode(errors="replace") if proc.stdout else "")
-        except ValueError:
-            return
-        if isinstance(value, dict) and all(isinstance(value.get(k), kind) for k, kind in self._parts.items()):
-            self.value = value
-
-    def ready(self, wait: float) -> bool:
-        self._thread.join(wait)
-        return not self._thread.is_alive()
-
 
 def _listens(proc: subprocess.Popen[bytes]) -> bool:
     """If it has said what to do on USR1. Until then, and that can take a while on a busy computer, the signal would end it."""
@@ -187,5 +204,10 @@ def _listens(proc: subprocess.Popen[bytes]) -> bool:
     return bool(caught and int(caught[1], 16) >> (signal.SIGUSR1 - 1) & 1)
 
 
-def _first(proc: subprocess.Popen[bytes]) -> _Line:
-    return _Line(proc, running=bool, pid=int, output=str, content=str, status=str)
+def began(pid: int) -> str:
+    """When a program began. Empty if it does not run."""
+    try:
+        state, *more = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
+    except OSError:
+        return ""
+    return "" if state == "Z" else more[18]

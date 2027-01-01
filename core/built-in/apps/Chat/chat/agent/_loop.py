@@ -146,7 +146,7 @@ class Agent:
                                          "content": "[this command was interrupted, its result is unknown]"})
             if last.get("tool_calls") or (last.get("role") in ("user", "system") and last.get("event") != "stopped") or waiting:
                 self._start(cid)
-        self._shell.report_lost(self._notify)
+        self._shell.pick_up(self._notify)
 
     def _notify(self, cid: str, text: str, ended: dict[str, Any], wake: bool) -> None:
         """Tell the agent that a command ended. With wake, it goes on, unless the user stopped the chat."""

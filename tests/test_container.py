@@ -49,6 +49,25 @@ def test_pkill():
     inside("rm -r /home/agent/apps/Killer /home/agent/apps/Root")
 
 
+def test_chat_restart():
+    """Only Chat starts again, as when the agent changes it. What runs in the background goes on."""
+    say("lands", ["until [ -e /tmp/land ]; do sleep 0.1; done; echo landed", 0])
+    say("halts", ["sleep 64", 0])
+    before = [finish(cid)["background"] for cid in ("lands", "halts")]
+    inside("sudo kill -9 $(pgrep -of apps/Chat/main.py)")
+    until(lambda: web("/apps/Chat/api/chats")[0] != 200)
+    until(lambda: web("/apps/Chat/api/chats")[0] == 200)
+    check("the chats still have their commands after Chat started again", before == [chat(cid)["background"] for cid in ("lands", "halts")] and all(before), (before, chat("lands")))
+    check("and nothing is said of them yet", [chat(cid)["messages"][-1]["role"] for cid in ("lands", "halts")] == ["assistant"] * 2, chat("lands")["messages"])
+    inside("touch /tmp/land")
+    until(lambda: not chat("lands")["background"])
+    told, answer = finish("lands")["messages"][-2:]
+    check("the agent is told when one ends, and how", "ended: exit code 0" in told["content"] and told["content"].endswith("landed") and told["attached"][0]["status"] == "exit code 0" and answer["role"] == "assistant", told)
+    web("/apps/Chat/api/chats/halts/stop", {})
+    check("stop still ends one", until(lambda: not chat("halts")["background"]) and not inside("pgrep -xf 'sleep 64'").strip() and "the user stopped it" in chat("halts")["messages"][-2]["content"], chat("halts")["messages"])
+    check("nothing is left of them", not inside("ls /home/agent/apps/Chat/data/background").strip(), inside("ls /home/agent/apps/Chat/data/background"))
+
+
 def test_restart():
     inside("""mkdir -p /home/agent/apps/Needs /home/agent/apps/s; cd /home/agent/apps; printf '#!/bin/sh\\necho Needs >> /tmp/installs\\n' > Needs/install
 printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec sleep 2222\\n' > s/start; chmod +x */install */start""")
@@ -63,7 +82,7 @@ printf '#!/bin/sh\\nexec sleep 3333\\n' > Needs/start; printf '#!/bin/sh\\nexec 
     check("stop stops the command", until(lambda: not chat("stopped")["running"], 5) and not inside("pgrep -xf 'sleep 63'").strip())
     inside("""echo '{"role": "user", "content": "sent before the restart", "for": "both"}' > /home/agent/apps/Chat/data/chats/cut.waiting""")
     pid = inside("pgrep -f apps/Chat/main.py").split()[0]
-    inside(f"sudo pkill -f core/server/main.py; kill -9 {pid}")
+    inside(f"sudo pkill -f core/server/main.py; kill -9 {pid}; pkill -9 -f 'tools/shell --wait 0'")       # as when the container starts again, in which nothing goes on
     time.sleep(1)
     until(lambda: web("/apps/Chat/api/chats")[0] == 200)
     data = finish("cut")
