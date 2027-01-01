@@ -16,7 +16,7 @@ All of it is in /home/agent/apps/Chat/data, also when the built-in Chat runs.
 | `files/ID/` | What the user sent in it, and copies of pictures. They are deleted with the chat |
 | `plugins/` | What you add to every chat. See below |
 | `steps.jsonl` | What each answer of a model took |
-| `background/` | The commands that run in the background |
+| `background/` | A note of each command that runs in the background, and what the shell answers. It goes on when Chat starts again |
 
 ### A message
 
