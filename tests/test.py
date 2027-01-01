@@ -46,7 +46,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
                   chat.test_side_by_side, apps.test_api, apps.test_sockets, page.test_layout, page.test_history_by_touch, apps.test_programs, commands.test_shell, commands.test_look, page.test_views,
                   chat.test_refused, chat.test_read_along, chat.test_hooks, chat.test_tools, chat.test_pictures, chat.test_edit, chat.test_for, commands.test_why,
                   commands.test_long), (chat.test_system_messages,)],
-    "page": [(page.test_answers,), (page.test_steps,), (page.test_going_on,), (page.test_queue,), (page.test_quote,), (page.test_looks,), (page.test_spaces,)],
+    "page": [(page.test_answers,), (page.test_steps,), (page.test_going_on,), (page.test_queue,), (page.test_quote,), (page.test_can,), (page.test_looks,), (page.test_spaces,)],
     "secrets": [(secrets.test_fake_tokens, chat.test_help), (secrets.test_secrets_page, secrets.test_hosts, secrets.test_any_text, secrets.test_carried), (secrets.test_sign_in,), (secrets.test_renewed,), (secrets.test_saved,), (secrets.test_no_leak,), (secrets.test_rebuilt,)],
     "window": [(secrets.test_window, apps.test_failing_install), (secrets.test_no_leak,)],
     "restart": [(container.test_restart, secrets.test_silent_secrets)],
