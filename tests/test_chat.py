@@ -291,10 +291,14 @@ def test_too_long():
     wrong = data["problems"].get("the length of chats/long", "")
     check("a chat that is too long for its model says so", (data["error"] or "").startswith("This chat is too long for this model."), data["error"])
     check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/again" in wrong, data["problems"])
-    inside(f"""sed -i 's/"for": "both"/"for": "user"/' {file}; echo '{{"role": "system", "content": "They printed something large.", "for": "both"}}' >> {file}""")
+    how = re.findall(r"```bash\n(sed .*?)```", inside("cat /core/built-in/apps/Chat/README.md"), re.DOTALL)[0]
+    inside(f"sed -i 's/echo TOO-BIG/echo a lot/' {file}")       # room is not made in what the user said
+    inside(how.replace("FILE", file).replace("SUMMARY", "They printed something large."))
     web("/apps/Chat/api/chats/long/again", {})
     data = finish("long")
     check("with a summary in place of what was there, it goes on", data["messages"][-1]["content"] == "done" and not data["error"] and "the length of chats/long" not in data["problems"], data)
+    sent = requests("long")[-1]
+    check("the model has what the user said and the summary", sent[1]["role"] == "user" and all(words in sent[1]["content"] for words in ("echo a lot", "They printed something large.")), sent[1:])
 
 
 def test_nearly_full():
@@ -306,7 +310,13 @@ def test_nearly_full():
     mine = "/home/agent/apps/Chat/data/plugins/nearly-full"
     inside("""echo '{"provider": "ollama", "model": "levels"}' > /home/agent/apps/Chat/data/chats/full.json""")
     said = told("echo one")
-    check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and 'change "for" to "user"' in said and "/chats/full.jsonl" in said, said)
+    check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and "/chats/full.jsonl" in said, said)
+    room = re.findall(r"\n(sed .*?\nEOF\n)", said, re.DOTALL)[0].replace("SUMMARY", "It printed one.")
+    inside(f"cat > /tmp/room.sh <<'END'\n{room}END")
+    say("full", "sh /tmp/room.sh; rm /tmp/room.sh")
+    messages, sent = finish("full")["messages"], requests("full")[-1]
+    check("what it is told to run makes room, and it is not told again at once", "It printed one." in str(sent) and "% full" not in str(sent) and not any(m["role"] == "assistant" for m in sent), sent)
+    check("the user still has all of it", sum(m["role"] == "assistant" and m["for"] == "user" for m in messages) >= 3, messages)
     check("a plugin of the agent with the same name is used instead", "nearly over" in (said := told(f"mkdir -p {mine}; printf '#!/bin/sh\\n[ $CHAT_ID != full ] || echo nearly over\\n' > {mine}/before; chmod +x {mine}/before", "true")) and "91% full" not in said, said)
     check("and an empty one turns it off", "full" not in (said := told(f"rm {mine}/before", "echo two")), said)
     inside(f"rm -r {mine}")

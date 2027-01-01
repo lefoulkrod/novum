@@ -209,6 +209,8 @@ class Model:
             known.add(call["id"])
         said = reply.get("usage")
         usage: dict[str, Any] = said if isinstance(said, dict) else {}
+        if usage.get("out") == 0 and not message.get("content") and not message.get("tool_calls"):      # or the chat would end without a word
+            raise NoAnswerError(f"{model} gave no answer. Try again, or pick another model.")
         tokens = {f"tokens_{k}": usage[k] if isinstance(usage.get(k), int) else 0 for k in ("in", "cached", "out")}
         return message, {"model": model, "time": start, "seconds": round(time.time() - start, 1), **tokens, **({"service": usage["service"]} if usage.get("service") else {})}
 

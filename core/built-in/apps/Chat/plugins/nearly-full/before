@@ -1,10 +1,17 @@
 #!/bin/sh
-# Says when a chat is nearly full, and how to make room
+# Says when a chat is nearly full, and gives a command that makes room
 [ "$TOKENS_LIMIT" -gt 0 ] || exit 0
 full=$((TOKENS_USED * 100 / TOKENS_LIMIT))
 [ "$full" -ge 80 ] || exit 0
+# If that step made room, it hid itself as well. How full the chat is now is not known before the next one
+grep '"role": "assistant"' "$CHAT_FILE" | tail -n 1 | grep -q '"for": "user"' && exit 0
 cat <<END
-At the last step, this chat was $full% full. Make room now, in one command with no other beside it: change $CHAT_FILE, which has one message in JSON on each line.
-- Keep every line, but change "for" to "user" in the old ones. The user still sees them, and you do not.
-- After those, add a line with a summary of all that you still need: {"role": "system", "for": "both", "content": "..."}
+At the last step, this chat was $full% full. Make room before you go on. Run this with a summary of your own, and no other command beside it:
+
+sed -i '/"role": "user"/!s/"for": "both"/"for": "user"/' $CHAT_FILE
+cat >> $CHAT_FILE <<'EOF'
+{"role": "system", "for": "both", "content": "SUMMARY"}
+EOF
+
+The user still sees all of the chat. You only see what the user said, and your summary. So put in it all that you still need, and what is left to do.
 END

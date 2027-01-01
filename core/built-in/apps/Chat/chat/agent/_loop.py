@@ -202,7 +202,7 @@ class Agent:
             known = isinstance(e, ProviderError | DamagedError)
             wrong = str(e) if known else f"Something went wrong in Chat itself.\n{type(e).__name__}: {e}"
             if isinstance(e, TooLongError):     # somebody else can repair that, because the agent of this chat cannot work
-                self._problems.set(f"the length of chats/{cid}", f'its model does not take that much, so it stopped. To make room, change {self._chats.file(cid)}, which has one message in JSON on each line. Keep every line, but change "for" to "user" in the old ones. After those, add a line with a summary: {{"role": "system", "for": "both", "content": "..."}}. Then POST {{}} as JSON to /chats/{cid}/again of the API of Chat, and it goes on.')
+                self._problems.set(f"the length of chats/{cid}", f'its model does not take that much, so it stopped. Make room in {self._chats.file(cid)} as the README.md of Chat says. Then POST {{}} as JSON to /chats/{cid}/again of the API of Chat, and it goes on.')
             elif not isinstance(e, DamagedError):     # that is one already
                 self._problems.set("the last turn", f"it stopped in the chat {cid}. {wrong}")
             with self._lock:
