@@ -259,6 +259,7 @@ def test_steps():
         expect(did.get_by_text("[exit code 3]")).to_be_visible()
         check("the steps are in two parts, before and after what the user added", True)
         page.frame_locator("iframe[src*='Chat/views/history']").get_by_text("/tmp/attic.png").first.click()
+        expect(did.locator("> details > summary")).to_have_count(1)     # the chat before this one had two
         did.locator("> details > summary").click()
         looks = did.locator(".step", has_text="Look at")
         expect(looks.locator("summary")).to_have_text(["Look at room.png", "Look at attic.pngfailed"])
