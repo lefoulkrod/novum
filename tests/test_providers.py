@@ -41,7 +41,6 @@ def provider(name):
     about = json.loads(run(name, "--about", MODELS[name][0])[0][0])
     check(f"{name} says what a model takes", (about["limit"] or name == "other") and (about["sees"] or name in ("groq", "other")), about)
 
-    inside("printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/see.png")
     chat: list[dict[str, Any]] = [says("before"), {"role": "assistant", "content": "I look", "thinking": "of another model", "tool_calls": [{"id": "toolu_1", "name": "a.b", "arguments": "text"}, {}]},
             {"role": "tool", "tool_call_id": "toolu_1", "content": "first"}, says(json.dumps(["echo one", "echo two"]))]
     pieces, message, errors = ask(name, chat)
@@ -85,6 +84,7 @@ def provider(name):
 
 
 def test_providers():
+    inside("printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/see.png")
     with ThreadPoolExecutor(len(MODELS)) as pool:
         list(pool.map(provider, MODELS))
 
