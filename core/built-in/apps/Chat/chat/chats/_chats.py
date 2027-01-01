@@ -36,8 +36,15 @@ class Head(NamedTuple):
 class Chats:
     """The files are the truth. What was read from one counts only until it changes, because the agent may edit them. A chat is <id>.jsonl, with one message per line, in
     the format in /core/help/providers.md. The role says who wrote it. "user" is only for what the user wrote, and "system" is for what the agent, its
-    programs or novum add. "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
-    are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. What is known about the chat itself is in <id>.json, as
+    programs or novum add.
+
+    Every message also has "for", which says who gets it: "both", "model" or "user". When the model and the user need different things, there is a message
+    for each. Such as with files: the user sees them in their own message, which has "files", and the model is told where they are in a system message
+    before it.
+
+    "images" is a list of paths, of pictures that the model is shown. "files" is one of all that the user sent with a message. They
+    are in a folder for each chat, and are deleted with it. What waits to be read is in <id>.waiting. There, "notes" of a message are what the model is told
+    before it. They become messages when the agent reads it. What is known about the chat itself is in <id>.json, as
     {"provider": "...", "model": "..."} for what answers in it, "title" if the user gave it a name, and "unseen" if it finished
     and the user has not opened it since. "time" is when a message was added, in milliseconds.
 
@@ -46,10 +53,12 @@ class Chats:
     asks about, and "about" is the time of a message in the turn where they are. Without that first line, a side chat is one like any other. A system message
     with "side": "<id of the other chat>" is where the user begins. What is known about the other chat counts for it too.
 
+    A system message with "ended": {"pid", "status"} says that a command in the background ended, and one with "stopped" is where the user pressed stop.
+
     "shows" of the agent's message is {<path>: <copy>}, for the pictures of this computer that are in its text.
 
-    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known", "note"}. note is what the model gets of it. One with words
-    that the user quotes has "quote": {"words", "time", "note"}, where time is that of a message near them."""
+    A message that the user sends from a side chat to the other one has "from_side": {"id", "asked", "questions", "known"}. One with words that the user
+    quotes has "quote": {"words", "time"}, where time is that of a message near them."""
 
     def __init__(self, folder: Path, sent: Path, log: Path, home: Path, problems: Problems) -> None:
         """sent is the folder for the files that the user sends, log the file for what each step cost, and home where a path of the agent begins."""
@@ -124,6 +133,10 @@ class Chats:
         """What the user asked in a side chat, each with its answer: {"asked", "files", "answer", "commands"}. An answer is empty until it is there."""
         own, talk = self._own(cid), list[dict[str, Any]]()
         for m in own[max((n for n, m in enumerate(own) if "side" in m), default=-1) + 1:]:
+            if m.get("stopped") and talk and not talk[-1]["answer"]:
+                talk[-1]["answer"] = "[stopped by the user]"
+            if not is_for(m, "user"):
+                continue
             text = str(m.get("content") or "").strip()
             if m["role"] == "user" and (not talk or talk[-1]["answer"]):
                 talk.append({"asked": text, "files": [*(m.get("files") or [])], "answer": "", "commands": []})
@@ -159,9 +172,11 @@ class Chats:
                 Path(path).unlink()
 
     def take_waiting(self, cid: str) -> None:
-        """Move the waiting messages into the chat."""
+        """Move the waiting messages into the chat, each after what the model is told with it."""
         for m in self.waiting(cid):
-            self.append(cid, m)
+            for note in m.get("notes") or []:
+                self.append(cid, {"role": "system", "content": note, "for": "model"})
+            self.append(cid, {k: v for k, v in m.items() if k != "notes"})
         self._waiting_file(cid).unlink(missing_ok=True)
 
     def ids(self) -> list[str]:
@@ -268,9 +283,10 @@ class Chats:
         return head
 
     def _find_head(self, cid: str, now: list[Mark]) -> Head:
-        about, messages = self.about(cid), self._own(cid) + self.waiting(cid)
+        about, every = self.about(cid), self._own(cid) + self.waiting(cid)
+        messages = [m for m in every if is_for(m, "user")]
         first = next((str(m.get("content") or ", ".join(Path(str(f)).name for f in m.get("files") or [])) for m in messages if m["role"] == "user"), cid)
-        time = max((m["time"] for m in messages if _timed(m)), default=_changed(now))
+        time = max((m["time"] for m in every if _timed(m)), default=_changed(now))
         said = [" ".join(str(m["content"]).split()) for m in messages if m["role"] in ("user", "assistant") and m.get("content")]
         return Head(str(about.get("title") or first[:60]), time, bool(about.get("unseen")), said)
 
@@ -323,11 +339,18 @@ def _until(messages: list[dict[str, Any]], time: float) -> list[dict[str, Any]]:
     return messages[:next((n for n, m in enumerate(messages) if _timed(m) and m["time"] > time), len(messages))]
 
 
+def is_for(message: dict[str, Any], who: str) -> bool:
+    """If this is for the "user", or the "model"."""
+    return message.get("for") in ("both", who)
+
+
 def _mistake(message: dict[str, Any]) -> str | None:
     """What would stop the agent from using a message."""
     calls = message.get("tool_calls") or []
     if message["role"] not in ("user", "assistant", "tool", "system"):
         return f"No message can have the role {str(message['role'])[:50]!r}."
+    if message.get("for") not in ("both", "model", "user"):
+        return f'Every message needs "for", which is "both", "model" or "user". This is not one of them: {str(message.get("for"))[:50]!r}'
     if not isinstance(calls, list) or not all(isinstance(c, dict) for c in calls):
         return f"tool_calls must be a list of objects, and this is not: {str(calls)[:200]}"
     return None

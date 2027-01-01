@@ -94,11 +94,11 @@ def test_halt():
     web("/apps/Chat/api/chats/halt/stop", {})
     check("stop ends what runs, also in the background", until(lambda: not chat("halt")["running"] and not chat("halt")["background"]) and not inside("pgrep -xf 'sleep 6[01]'").strip())
     m = finish("halt")["messages"]
-    check("a stopped chat is told but not woken", "the user stopped it" in str([x["content"] for x in m if x["role"] == "system"]) and m[-1]["content"] == "[stopped by the user]", m)
+    check("a stopped chat is told but not woken", "the user stopped it" in str([x["content"] for x in m if x["role"] == "system"]) and m[-1].get("stopped"), m)
     say("haltlater", ["sleep 62", 0])
     finish("haltlater")
     web("/apps/Chat/api/chats/haltlater/stop", {})
-    check("also when the agent has answered", until(lambda: not chat("haltlater")["background"]) and [x["role"] for x in finish("haltlater")["messages"]][-3:] == ["assistant", "system", "assistant"], chat("haltlater")["messages"])
+    check("also when the agent has answered", until(lambda: not chat("haltlater")["background"]) and [x["role"] for x in finish("haltlater")["messages"]][-3:] == ["assistant", "system", "system"], chat("haltlater")["messages"])
     say("haltroot", ["echo begun; sudo sleep 64", 600])
     until(lambda: inside("pgrep -xf 'sleep 64'").strip())
     web("/apps/Chat/api/chats/haltroot/stop", {})

@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-from chat.chats import Chats
+from chat.chats import Chats, is_for
 
 LONGEST = 12_000        # letters of what was said in a side chat, that the other chat is told. The last answer is always whole
 COMMANDS = 30
@@ -16,8 +16,8 @@ def side_note(chats: Chats, cid: str) -> str:
     return SIDE.format(own=chats.file(cid), file=chats.file(chats.start(cid)["from"]), about=_about(chats, cid))
 
 
-def from_side(chats: Chats, cid: str, side: str, text: str) -> dict[str, Any]:
-    """What a chat is told of one of its side chats, with a message of the user. Only what is new, if it was told of that before."""
+def from_side(chats: Chats, cid: str, side: str, text: str) -> tuple[dict[str, Any], str]:
+    """What a message of the user says about one of the side chats of a chat, and what the model is told. Only what is new, if it was told of that before."""
     talk = chats.talk(side)
     known = max((int(m["from_side"].get("known") or 0) for m in [*chats.read(cid), *chats.waiting(cid)] if isinstance(m.get("from_side"), dict) and m["from_side"].get("id") == side), default=0)
     new = talk[known:] or talk[-1:]
@@ -36,11 +36,11 @@ def from_side(chats: Chats, cid: str, side: str, text: str) -> dict[str, Any]:
         "What you did there, so files can be different from what you know:\n" + "\n".join([*([f"- [{len(done) - COMMANDS} more before these]"] if len(done) > COMMANDS else []), *done[-COMMANDS:]])
         if done else "You ran no commands there.",
         f"All of it is in {chats.file(side)}. Read that if you need the details.",
-        "What the user says about it comes after this." if text.strip()
+        "What the user says about it is the next message." if text.strip()
         else "The user wrote nothing with it, and expects a reply. If something was decided there that is not done yet, do it now. If not, say in a sentence what you take from it.",
     ]
     return {"id": side, "asked": next((t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]) for t in new), ""), "questions": len(new),
-            "known": len([t for t in talk if t["answer"]]), "note": "\n\n".join(p for p in parts if p)}
+            "known": len([t for t in talk if t["answer"]])}, "\n\n".join(p for p in parts if p)
 
 
 def _about(chats: Chats, side: str) -> str:
@@ -52,18 +52,18 @@ def _about(chats: Chats, side: str) -> str:
     return f"\n\nIt is about these words{f', from your answer to “{asked}”' if asked else ''}:\n{_lines(words)}"
 
 
-def quote(chats: Chats, cid: str, words: str, time: float | None, said: bool) -> dict[str, Any]:
-    """Words of a chat that the user quotes in a message. time is that of a message near them, and said is if they are the agent's."""
+def quote_note(chats: Chats, cid: str, words: str, time: float | None, said: bool) -> str:
+    """What the model is told when the user quotes words of a chat. time is that of a message near them, and said is if they are the agent's."""
     asked = _asked_before(chats, cid, time)
     source = f", from your answer{f' to “{asked}”' if asked else ''}" if said else f", from where they asked “{asked}”" if asked else ""
-    return {"words": words, "time": time, "note": f"The user quotes this{source}:\n{_lines(words)}"}
+    return f"In the next message, the user quotes this{source}:\n{_lines(words)}"
 
 
 def _asked_before(chats: Chats, cid: str, time: float | None) -> str:
     """What the user asked last before the message with that time, in one line. Empty if there is none."""
     asked = ""
     for m in chats.read(cid):
-        if m["role"] == "user" and m.get("content"):
+        if m["role"] == "user" and is_for(m, "user") and m.get("content"):
             asked = str(m["content"]).strip().split("\n")[0][:200]
         if m.get("time") == time:
             return asked

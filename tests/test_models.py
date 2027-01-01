@@ -87,7 +87,7 @@ def test_models():
 
     pick("anthropic", "claude-new", "models")
     inside("""sed -i 's/claude is done/shorter/; s/echo three/echo 3/; /"echo one"/{n;d}' /home/agent/apps/Chat/data/chats/models.jsonl
-printf '%s\\n' '{"role": "assistant", "content": "an old answer"}' '{"role": "tool", "content": "of nothing"}' '{"role": "assistant", "content": "", "tool_calls": [{"name": "a.b", "arguments": "text"}, {}]}' '{"role": "tool", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
+printf '%s\\n' '{"role": "assistant", "for": "both", "content": "an old answer"}' '{"role": "tool", "for": "both", "content": "of nothing"}' '{"role": "assistant", "for": "both", "content": "", "tool_calls": [{"name": "a.b", "arguments": "text"}, {}]}' '{"role": "tool", "for": "both", "content": "first"}' > /home/agent/apps/Chat/data/chats/edited.jsonl""")
     say("models", "true")
     say("edited", "true")
     data, other = finish("models"), finish("edited")

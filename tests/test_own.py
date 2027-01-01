@@ -106,7 +106,7 @@ def test_own_shell():
 def test_damaged():
     say("counted", "true")
     counted = finish("counted")["stats"]
-    inside("""cd /home/agent/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
+    inside("""cd /home/agent/apps/Chat/data/chats; mkdir folder.jsonl; echo '{"role": "assistant", "for": "both", "content": "", "tool_calls": 7}' > calls.jsonl; echo '{"role": ["x"]}' > role.jsonl
 echo '{"chat": ["x"], "tokens_in": "many"}' >> /home/agent/apps/Chat/data/steps.jsonl; rm -rf /home/agent/apps/Chat/data/plugins; echo x > /home/agent/apps/Chat/data/plugins; pkill -f apps/Chat/main.py""")
     check("damaged chats do not stop the agent from starting", back())
     check("and what the steps of a chat took is still known", counted["steps"] == 2 and chat("counted")["stats"] == counted, counted)

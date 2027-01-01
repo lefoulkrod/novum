@@ -1,7 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from chat.chats import Chats
+from chat.chats import Chats, is_for
 from chat.model import Model, RefusedError, StoppedError
 from chat.plugins import Plugins
 from chat.problems import Problems
@@ -9,7 +9,9 @@ from chat.problems import Problems
 from ._briefing import Briefing
 from ._eyes import Eyes
 from ._shell import Notify, Shell
-from ._turn import STOPPED, Turn
+from ._turn import Turn, stop_note
+
+OURS = ("for", "time", "files", "quote", "from_side", "side", "shows", "ended", "stopped")       # what only Chat and its views use
 
 
 class Step:
@@ -25,8 +27,9 @@ class Step:
             message = self._ask(cid, turn)
         except StoppedError:        # what it wrote until then stays
             draft = turn.draft() or {"thinking": "", "text": ""}
-            self._keep(cid, turn, {"role": "assistant", "content": f"{draft['text']}\n\n{STOPPED}".strip(),
-                                   **({"thinking": draft["thinking"]} if draft["thinking"] else {})})
+            if draft["text"] or draft["thinking"]:
+                self._keep(cid, turn, {"role": "assistant", "content": draft["text"], **({"thinking": draft["thinking"]} if draft["thinking"] else {})})
+            self._keep(cid, turn, stop_note())
             return
         self._keep(cid, turn, message)
         if calls := message.get("tool_calls") or []:
@@ -55,7 +58,7 @@ class Step:
             if not turn.gone:
                 images = self._chats.keep_pictures(cid, message.get("images") or [])
                 shows = self._chats.keep_shown(cid, str(message.get("content") or "")) if message["role"] == "assistant" else {}
-                self._chats.append(cid, {**message, **({"images": images} if images else {}), **({"shows": shows} if shows else {})})
+                self._chats.append(cid, {"for": "both", **message, **({"images": images} if images else {}), **({"shows": shows} if shows else {})})
         turn.begin(None)
 
     def _run_plugins(self, name: str, cid: str) -> list[str]:
@@ -64,14 +67,15 @@ class Step:
 
     def _ask(self, cid: str, turn: Turn) -> dict[str, Any]:
         said = self._run_plugins("before", cid)     # first, because it may edit the chat
-        chat, briefing = self._chats.file(self._chats.origin(cid)), self._briefing      # a side chat begins just like the other one, so that the model does not have to read all of that again
-        core, full = briefing.core(chat), briefing.full(chat)
+        file, briefing = self._chats.file(self._chats.origin(cid)), self._briefing      # a side chat begins just like the other one, so that the model does not have to read all of that again
+        core, full = briefing.core(file), briefing.full(file)
         said += briefing.now()
-        history = [_for_model(m) for m in self._chats.read(cid)]
+        chat = self._chats.read(cid)
+        history = [{k: v for k, v in m.items() if k not in OURS} for m in chat if is_for(m, "model")]
         # What plugins say goes last, so that the model's cache of everything above it still works.
         extra = [{"role": "system", "content": "\n\n".join(said)}] if said else []
         try:
-            message = self._send(cid, turn, len(history), [{"role": "system", "content": full}, *history, *extra])
+            message = self._send(cid, turn, len(chat), [{"role": "system", "content": full}, *history, *extra])
             self._problems.set("the last step", None)
             return message
         except RefusedError as e:
@@ -81,7 +85,7 @@ class Step:
             self._problems.set("the last step", f"it only worked without your plugins and tool list. With them: {e}")
             note = f"Your plugins and tool list were left out of this step. With them, the model refused: {e}\nFind what is wrong and repair it."
             try:
-                return self._send(cid, turn, len(history), [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
+                return self._send(cid, turn, len(chat), [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
             except RefusedError:
                 self._problems.set("the last step", None)     # they were not the cause
                 raise
@@ -93,14 +97,3 @@ class Step:
         message, cost = self._model.ask(cid, messages, tools, lambda why: turn.begin(at, why), turn.add, lambda: turn.stop)
         self._chats.log_step(cid, cost)
         return message
-
-
-def _for_model(message: dict[str, Any]) -> dict[str, Any]:
-    """With what the user sent besides the text: what came out of a side chat, what they quote, and where the files are."""
-    files, parts = message.get("files"), [str(message.get("content") or "")]
-    if files and isinstance(files, list):
-        parts.append(f"<system-message>\nThe user sent these files with this message:\n{chr(10).join(map(str, files))}\n</system-message>")
-    for more in (message.get("quote"), message.get("from_side")):
-        if isinstance(more, dict) and more.get("note"):
-            parts.insert(0, f"<system-message>\n{more['note']}\n</system-message>")
-    return {**{k: v for k, v in message.items() if k not in ("time", "from_side", "quote", "shows")}, "content": "\n\n".join(p for p in parts if p)}

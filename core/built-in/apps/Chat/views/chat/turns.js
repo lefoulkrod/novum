@@ -1,8 +1,6 @@
 import { markdown } from "./markdown.js";
 import { copy, el, fileBox, fileName, first, icon, plain, press } from "./parts.js";
 
-const STOPPED = "[stopped by the user]";
-
 // What the model wrote for a tool so far. It is the text of an object that may stop anywhere.
 export function soFar(text) {
   const part = name => { const found = text.match(new RegExp(`"${name}"\\s*:\\s*("(?:[^"\\\\]|\\\\(?:u[0-9a-fA-F]{4}|[^u]))*)`)); try { return found ? JSON.parse(found[1] + '"') : undefined; } catch { return undefined; } };
@@ -35,14 +33,27 @@ export function lasted(ms, short) {
 }
 
 // A turn is one thing the user asked, and all that the agent did and said about it, up to its answer. What the user adds while it works is one of its steps, of the
-// kind added. When a command in the background ends after the answer, the agent goes on in the same turn.
+// kind added. When a command in the background ends after the answer, the agent goes on in the same turn. What is only for the model is not shown.
 export function turnsOf(chat, from) {
   const all = [], behind = new Map(); let t, calls = [];      // behind: the commands in the background, by their pid
   const { draft } = chat;        // what the agent is writing now is shown like a message
-  [...chat.messages, ...(draft ? [{ role: "assistant", content: draft.text, thinking: draft.thinking, tool_calls: draft.calls.map(c => ({ name: c.name, arguments: soFar(c.arguments) })) }] : [])].forEach((m, i) => {
+  const goOn = time => {          // after its answer, because something woke it. held has the notes that came after that answer, which are of the next turn if it does not go on
+    if (t.over && !t.stopped) t.steps.push({ kind: "woken", key: time + "w", time: t.held[0]?.time ?? time });
+    t.steps.push(...t.held.splice(0)); t.over = false;
+  };
+  [...chat.messages, ...(draft ? [{ role: "assistant", for: "both", content: draft.text, thinking: draft.thinking, tool_calls: draft.calls.map(c => ({ name: c.name, arguments: soFar(c.arguments) })) }] : [])].forEach((m, i) => {
     if (i < from) return;
     const pictures = [m.images || []].flat().map((path, n) => ({ path, src: chats.picture(i, n, chat.id) }));
-    if (!t || t.over && m.role === "user") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: [], times: [], start: i, over: false });
+    if (m.for === "model") {
+      if (!t || !m.ended && !m.stopped) return;
+      if (m.time) t.times.push(m.time);
+      if (m.stopped) { t.stopped = t.over = true; return; }
+      const { pid, status } = m.ended, s = behind.get(String(pid));
+      if (!t.stopped) goOn(m.time);
+      if (s) { behind.delete(String(pid)); t.steps.push({ ...s, parts: [["Result", m.content]], pictures, how: { "exit code 0": "", "the user stopped it": "stopped", interrupted: "interrupted" }[status] ?? "failed", took: m.time - s.began || 0, key: i + "e", time: m.time }); }
+      return;
+    }
+    if (!t || t.over && m.role === "user") all.push(t = { asks: [], pictures: [], files: [], told: [], steps: t?.held.splice(0) ?? [], held: [], times: [], start: i, over: false });
     if (m.time) t.times.push(m.time);
     if (m.role === "user") {
       const text = String(m.content ?? ""), said = { text, pictures, files: chats.files(m), quote: m.quote, told: m.from_side ? [m.from_side] : [] };
@@ -61,16 +72,12 @@ export function turnsOf(chat, from) {
       return;
     }
     if (m.role === "system") {
-      const [, pid, end] = String(m.content).match(/^The command with pid (\d+) ended: (.*?)\. It was: /) ?? [], s = behind.get(pid);
-      if (t.over && !t.stopped) t.steps.push({ kind: "woken", key: i + "w", time: m.time });
-      t.over = false;
-      if (s) { behind.delete(pid); t.steps.push({ ...s, parts: [["Result", m.content]], pictures, how: end === "exit code 0" ? "" : end === "the user stopped it" ? "stopped" : "failed", took: m.time - s.began || 0, key: i + "e", time: m.time }); return; }
-      t.steps.push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s", time: m.time });
+      (t.over ? t.held : t.steps).push({ kind: "note", title: first(m.content), parts: [["", m.content]], pictures, key: i + "s", time: m.time });
       return;
     }
-    const whole = String(m.content ?? ""), cut = whole.endsWith(STOPPED), text = cut ? whole.slice(0, -STOPPED.length).trimEnd() : whole;       // the user can stop it in the middle of an answer
+    goOn(m.time);
+    const text = String(m.content ?? "");
     if (m.thinking) t.steps.push({ kind: "thinking", title: first(m.thinking), parts: [["", m.thinking]], pictures: [], key: i + "t", time: m.time, running: i === chat.messages.length && !text && !draft.calls.length });
-    if (cut) t.stopped = true;
     if (text.trim()) t.steps.push({ kind: "said", title: plain(text), text, parts: [], pictures, shows: Object.fromEntries(Object.keys(m.shows ?? {}).map((path, n) => [path, chats.shown(i, n, chat.id)])), coming: i === chat.messages.length, key: i + "a", time: m.time });
     calls = [m.tool_calls ?? []].flat().map((c, n) => {       // a model can send a command that is not text, or no command at all
       const at = { kind: "command", pictures: [], key: i + "c" + n, began: m.time }, path = String(c?.arguments?.path ?? "");
@@ -82,12 +89,13 @@ export function turnsOf(chat, from) {
     t.steps.push(...calls);
     t.over = !calls.length;
   });
+  if (chat.running && t?.held.length) goOn();
   if (chat.running && t) { t.running = true; for (const s of calls) s.running = !s.done; }
   for (const pid of chat.background) { const s = behind.get(String(pid)); if (s) s.running = true; }
   if (t) t.waits = !t.running && chat.background.length > 0;      // it has answered, and goes on when a command in the background ends
   if (draft?.again && t) t.steps.push({ kind: "again", title: first(draft.again), parts: [["", draft.again]], pictures: [], key: "again", running: true });
   for (const x of all) {        // the answer is what it said last. What it said on the way is one of the steps.
-    x.answer = endOf(x.steps);
+    x.answer = endOf(x.steps); x.steps.push(...x.held.splice(0));
     const last = x.steps.findLastIndex(s => s.kind === "said");
     x.failed = !x.over && !x.running && !x.stopped;
     if (!x.answer.length && !x.running && last > x.steps.findLastIndex(s => s.kind === "added" || s.kind === "woken")) x.answer = x.steps.splice(last, 1);
@@ -131,12 +139,10 @@ function quoted(q, go) {      // the words that it is about, over it. go: shows 
   box.disabled = !go; box.title = q.words;
   return [box];
 }
-function told(side, openSide) {       // what the agent was told of a side question, in one line that opens
-  const d = el("details", "told"), sum = el("summary");
-  sum.innerHTML = icon("ask"); sum.append(side.questions === 1 ? "1 question from the side" : `${side.questions} questions from the side`);
-  sum.insertAdjacentHTML("beforeend", icon("arrow", "icon arrow"));
-  d.append(sum, el("pre", "", side.note), press("", "", "Open the side question", () => openSide(side.id)));
-  return d;
+function told(side, openSide) {       // the side question that the agent was told of
+  const b = press("quiet told", icon("ask"), side.questions === 1 ? "1 question from the side" : `${side.questions} questions from the side`, () => openSide(side.id));
+  b.title = "Open the side question";
+  return b;
 }
 export const sent = t => [...t.pictures.map(p => { const img = picture(p); img.onclick = () => img.classList.toggle("all"); return img; }), ...t.files.map(f => fileBox(fileName(f)))];
 export const answerOf = t => [...t.before, ...t.answer].flatMap(s => [textOf(s), ...s.pictures.map(picture)]);
