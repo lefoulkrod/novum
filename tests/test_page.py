@@ -191,6 +191,14 @@ def test_history_by_touch():
         page.get_by_role("button", name="Show all chats").tap()
         expect(row.get_by_role("button", name="Rename or delete")).to_be_visible()
         check("a chat can be deleted with a finger, but not by accident", True)
+        page = browser.new_page(viewport={"width": 138, "height": 800})
+        page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/history.html")
+        row.page.close()
+        row = page.locator("[data-id=touched]")
+        row.hover()
+        expect(row.get_by_role("button", name="Rename or delete")).to_be_visible()
+        row.locator(".open").click(timeout=3000)        # in the middle
+        check("nor is a chat renamed when it is clicked in a narrow History", row.locator("input").count() == 0)
         browser.close()
 
 
