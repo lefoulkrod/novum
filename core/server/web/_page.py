@@ -132,7 +132,7 @@ class Page(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if self.was_call():
             return
-        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|look|problems|log)", self.path) or not self.is_json():
+        if not re.fullmatch(r"/api/(layout(/reset|/undo)?|scheme|look|only-built-in|problems|log)", self.path) or not self.is_json():
             return self.send({"error": "bad request"}, code=400)
         try:
             body = json.loads(self.body() or b"{}")
@@ -154,6 +154,11 @@ class Page(BaseHTTPRequestHandler):
         elif self.path == "/api/look":
             if not self.site.looks.pick(str(body.get("look"))):
                 return self.send({"error": "there is no such look"}, code=404)
+        elif self.path == "/api/only-built-in":
+            try:
+                self.site.use_only_built_in(body.get("yes") is True)
+            except OSError as e:
+                return self.send({"error": str(e)}, code=409)
         else:
             return self.change_layout(self.path.removeprefix("/api/layout"), body)
         self.send({"ok": True})

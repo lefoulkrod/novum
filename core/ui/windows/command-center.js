@@ -6,7 +6,7 @@ import { openLooks, picking } from "./looks.js";
 import { arrangements } from "./menus.js";
 import { drawn } from "./place.js";
 import { add, enter, left, pin, remove, rename, wants } from "./spaces.js";
-import { offer, resetAll, setScheme, undo } from "./sync.js";
+import { offer, resetAll, setScheme, undo, useBuiltIn, versions } from "./sync.js";
 import { has, homeOf, label, others, shown } from "./tree.js";
 import { go } from "./views.js";
 
@@ -49,6 +49,8 @@ function entries() {
     { head: "Actions", icon: "key", text: "Secrets", act: openSecrets, note: "Add or remove what your agent can use" },
     undo ? { head: "Actions", icon: "back", text: undo.text, act: undo.act }
       : { head: "Actions", icon: "reset", text: "Reset the layout and look", act: resetAll, note: "The first windows come back. Nothing is deleted" },
+    ...!versions() ? [] : [state.versions.off ? { head: "Actions", icon: "back", text: `Use your agent's ${versions()} again`, act: () => useBuiltIn(false), note: "The built-in ones run now" }
+      : { head: "Actions", icon: "reset", text: `Use the built-in ${versions()}`, act: () => useBuiltIn(true), note: "Your agent's are kept" }],
   ];
 }
 function find() {                                     // what fits the words that are typed

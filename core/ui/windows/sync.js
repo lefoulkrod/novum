@@ -108,7 +108,7 @@ export async function refresh(signal) {               // with a signal, it waits
     dress(now.look.version, now.style ?? null);
     state.first = now.first.spaces[0];
     const before = JSON.stringify([state.views.map(v => [v.name, v.title, v.problem])]);
-    state.views = now.views;
+    state.views = now.views; state.versions = now.versions;
     let changed = before !== JSON.stringify([state.views.map(v => [v.name, v.title, v.problem])]);
     if (now.layout && now.version !== version) { turn(now.layout); version = now.version; changed = true; }
     if (!state.layout) { turn(now.first); changed = true; }
@@ -146,5 +146,13 @@ export async function resetAll() {
 async function unreset() {
   try { await saving; await post("/api/layout/undo"); unsure(); } catch { complain("Undo did not work. Try again."); }
   refresh();
+}
+// The user can run the built-in apps instead of the agent's own versions of them, such as when those are broken, and go back
+export const versions = () => Object.values(state.versions.names).join(" and ");
+export async function useBuiltIn(yes) {
+  const r = await post("/api/only-built-in", { yes }).catch(() => null);
+  if (!r?.ok) complain("That did not work. Try again.");
+  await refresh();
+  return !!r?.ok;
 }
 $("#undo").onclick = () => undo?.act();

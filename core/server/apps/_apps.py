@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from server.files import write_text
 from server.watch import Watch
 
 
@@ -20,10 +21,10 @@ class App:
 class Apps:
     """Folders. Each has views, which are windows on the page, or a program called start that keeps running, or both. What it saves is in data."""
 
-    def __init__(self, built_in: Path, own: Path, fixed: Path, tools: list[Path], watch: Watch) -> None:
+    def __init__(self, built_in: Path, own: Path, fixed: Path, switch: Path, tools: list[Path], watch: Watch) -> None:
         """built_in has the apps that novum comes with, and own those of the agent. One in own runs instead of a built-in one with its name, but not
-        instead of fixed, which is one app. tools are folders of programs that a view may run too, and the first that has one counts."""
-        self._built_in, self._own, self._fixed, self._tools = built_in, own, fixed, tools
+        instead of fixed, which is one app. While the file switch is there, none of them runs instead of a built-in one. tools are folders of programs that a view may run too, and the first that has one counts."""
+        self._built_in, self._own, self._fixed, self._switch, self._tools = built_in, own, fixed, switch, tools
         self._watch = watch
         self._lock = threading.Lock()
         self._seen: tuple[int, list[dict[str, Any]]] = (-1, [])     # the views, and the count of the watch when they were looked at
@@ -35,17 +36,34 @@ class Apps:
         return self._own / name / "data"
 
     def all(self) -> dict[str, App]:
-        found = {}
+        found: dict[str, App] = {}
+        off = self.versions() if self.only_built_in() else {}
         for folder in (self._built_in, self._own):
             for d in sorted(folder.glob("[!.]*")):
                 try:
-                    if d.is_dir() and (d.name not in found or _is_version(d)):
+                    if d.is_dir() and (d.name not in found or (_is_version(d) and d.name not in off)):
                         found[d.name] = App(d.name, d, self.data(d.name), (self._built_in / d.name).is_dir())
                 except OSError:
                     pass
         name = self._fixed.name
         found[name] = App(name, self._fixed, self.data(name), built_in=True)
         return found
+
+    def versions(self) -> dict[str, str]:
+        """The built-in apps that the agent has its own version of, and what the user calls the built-in ones."""
+        pages = {d.name: d / "views" / "main.html" for d in sorted(self._built_in.glob("[!.]*")) if _is_version(self._own / d.name)}
+        return {name: (page.is_file() and _title(page)) or name for name, page in pages.items()}
+
+    def only_built_in(self) -> bool:
+        """If the built-in apps run, and not the agent's own versions of them."""
+        return self._switch.exists()
+
+    def use_only_built_in(self, yes: bool) -> None:
+        """The agent's own versions stay where they are, so that the user can go back to them."""
+        if yes:
+            write_text(self._switch, "")
+        else:
+            self._switch.unlink(missing_ok=True)
 
     def views(self) -> list[dict[str, Any]]:
         """Every view, those of novum's own apps first. An app with nothing to run or show is in it too, as a problem. It looks at their files only

@@ -1,13 +1,13 @@
 // ---- the box that says what novum is repairing, or that the page is not connected to it ----
 
-import { $, el, icon, post } from "./common.js";
-import { refresh } from "./sync.js";
+import { $, el, icon, post, state } from "./common.js";
+import { refresh, useBuiltIn, versions } from "./sync.js";
 import { go } from "./views.js";
 
 // It is there only when a repair takes long, or needs the user. core/repair decides that, and gives the title and what happened. says is what the agent wrote.
 const box = $("#repair");
 const parts = {}, part = (name, tag, cls, props) => parts[name] = el(tag, cls, props);
-let now = null, more = false;
+let now = null, more = false, own = "";
 let off = null, timers = [];      // what the box says while novum does not answer. To the user the page is novum, so it must not say that novum is off
 
 const act = (path, body) => post("/apps/repair/api/" + path, { what: now.what, ...body }).then(r => { refresh(); return r.ok; }, () => false);
@@ -21,7 +21,7 @@ form.onsubmit = async e => {
   parts.text.value = "";
   if (!await act("say", { text })) parts.text.value ||= text;      // it was not sent
 };
-agent.append(part("says", "p", "says"), part("asked", "p", "asked"), part("answers", "div", "answers"), part("wrong", "p", "wrong"), form,
+agent.append(part("says", "p", "says"), part("asked", "p", "asked"), part("answers", "div", "answers"), part("builtIn", "button", "built-in", { type: "button", onclick: () => useBuiltIn(true) }), part("wrong", "p", "wrong"), form,
   part("more", "button", "more", { type: "button", onclick: () => { more = !more; draw(); } }));
 box.append(top, part("since", "p", "since"), agent);
 
@@ -30,8 +30,9 @@ const time = () => { if (now && !off) parts.since.textContent = `${now.happened}
 setInterval(time, 20000);
 
 addEventListener("news", e => {
-  const value = e.detail.repair;
-  if (JSON.stringify(value) === JSON.stringify(now)) return;
+  const value = e.detail.repair, before = own;
+  own = JSON.stringify(state.versions);
+  if (own === before && JSON.stringify(value) === JSON.stringify(now)) return;
   if (value?.what !== now?.what) more = false;
   now = value;
   draw();
@@ -56,6 +57,10 @@ function draw() {
   parts.asked.textContent = now.asked; parts.asked.hidden = !now.asked;
   parts.answers.replaceChildren(...now.answers.map((text, i) => el("button", i ? "" : "primary", { type: "button", textContent: text, onclick: () => act("say", { text }) })),
     ...(now.model ? [el("button", "primary", { type: "button", textContent: "Choose a model", onclick: () => go("Providers/main") })] : []));
+  // The agent's own version can be what is broken, and then the built-in one works. It can also be in the way of picking a model
+  const { names, off: isOff } = state.versions;
+  parts.builtIn.hidden = isOff || !versions() || !(now.model || now.what.replace("apps/", "") in names);
+  parts.builtIn.textContent = `Use the built-in ${versions()}`;
   parts.wrong.textContent = now.wrong; parts.wrong.hidden = !more;
   form.hidden = !more || !now.talk;
   parts.more.hidden = !now.wrong && !now.talk;

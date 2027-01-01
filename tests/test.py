@@ -51,7 +51,7 @@ STEPS: dict[str, list[tuple[Callable[[], None], ...]]] = {
     "window": [(secrets.test_window, apps.test_failing_install), (secrets.test_no_leak,)],
     "restart": [(container.test_chat_restart,), (container.test_restart, secrets.test_silent_secrets)],
     "models": [(models.test_models,), (providers.test_providers,), (providers.test_remembered,), (providers.test_efforts,), (providers.test_connect,)],
-    "own": [(own.test_told,), (own.test_own_programs,), (own.test_own_shell,), (own.test_damaged,)],
+    "own": [(own.test_told,), (own.test_own_programs,), (own.test_built_in_again,), (own.test_own_shell,), (own.test_damaged,)],
     "repair": [(repair.test_repair,), (repair.test_long_chat,)],
     "question": [(repair.test_question,)],
     "broken": [(repair.test_broken_chat,)],
