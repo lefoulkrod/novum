@@ -37,7 +37,7 @@ def test_shell():
 
 
 def test_look():
-    say("look", "printf '\\211PNG\\r\\n\\032\\nrest' > ~/q.png; echo text > /tmp/t.png", {"look": "q.png"}, {"look": "/tmp/none.png"}, {"look": "/tmp/t.png"}, {"look": "/root/secret.png"},
+    say("look", "printf '\\211PNG\\r\\n\\032\\nrest' > ~/q.png; echo 'RIFF1234WAVE a sound' > /tmp/t.png", {"look": "q.png"}, {"look": "/tmp/none.png"}, {"look": "/tmp/t.png"}, {"look": "/root/secret.png"},
         {"together": [{"look": "~/q.png"}, "echo between"]})
     data, picture = finish("look"), "iVBORw0KGgpyZXN0"
     tools = [m for m in data["messages"] if m["role"] == "tool"]

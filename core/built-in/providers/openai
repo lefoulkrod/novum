@@ -585,7 +585,7 @@ def picture(path):
     if file.stat().st_size > BIGGEST:
         return None, f"it is over {BIGGEST / 1e6} MB, make it smaller"
     data = file.read_bytes()
-    kind = next((k for start, k in KINDS.items() if data.startswith(start)), None)
+    kind = next((k for start, k in KINDS.items() if data.startswith(start)), None) if data[:4] != b"RIFF" or data[8:12] == b"WEBP" else None        # a sound can be RIFF too
     return (f"data:{kind};base64,{base64.b64encode(data).decode()}", "") if kind else (None, "it is not a PNG, JPEG, GIF or WebP")
 
 
