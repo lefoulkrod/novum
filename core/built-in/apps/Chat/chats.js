@@ -78,7 +78,7 @@ const chats = (() => {
     picture: path =>                                  // the address of a picture that a chat has a copy of
       novum.address(String(path).replace(/^.*\/files\/([^/]+)\/([^/]+)$/, (_, chat, name) => `chats/${chat}/pictures/${encodeURIComponent(name)}`)),
     view: async view =>                               // opens a view, such as Shopping/main or Shopping/main#bread. false if it is not there any more
-      (await fetch(view.split("#")[0].replace(/^([^/]+)\/(.+)$/, (_, app, name) => `/apps/${encodeURIComponent(app)}/views/${encodeURIComponent(name)}.html`))).ok && novum.show(view),
+      await novum.has(view) && novum.show(view),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
       (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
     back: async (time, chat = open()) => {            // takes back a message that waits, by its time. An error if the agent has read it

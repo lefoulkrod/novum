@@ -139,6 +139,10 @@ const novum = (() => {
     // Opens a view, or brings it to the front: novum.show("Garden/plant"). With { fill: true } it is the whole page until it is closed. It can have a link, which says
     // what to show: novum.show("Garden/plant#quince"). That view has it in location.hash, as on any website: novum.follow(() => location.hash, draw) draws it now, and at each new one.
     show: (view, more) => tell({ show: view, ...more }),
+    has: async view => {                              // if there is such a view, such as before you show one that the user may have deleted
+      const [app, name] = view.split("#")[0].split("/").map(encodeURIComponent);
+      return (await fetch(`/apps/${app}/views/${name}.html`)).ok;
+    },
     // novum.notify("Garden/watered", "quince") tells the other views that are open now in this browser tab. Those that called novum.listen("Garden/watered", use)
     // get use("quince"). Nothing keeps it. Start the name with that of your app.
     notify: (name, value) => tell({ notify: name, value }),
