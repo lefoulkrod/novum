@@ -240,8 +240,8 @@ def test_steps():
     inside("printf '\\211PNG\\r\\n\\032\\n' > /tmp/room.png")
     say("looks", {"look": "/tmp/room.png"}, {"look": "/tmp/attic.png"})
     finish("looks")
-    say("steps", ["exit 3", 5, "Try the door"], ["sleep 4", 20, "Wait for it"], ["echo in", 5, "Go in"])
-    until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs
+    say("steps", ["exit 3", 5, "Try the door"], ["until [ -e /tmp/door ]; do sleep 0.1; done", 20, "Wait for it"], ["echo in", 5, "Go in"])
+    until(lambda: len(chat("steps")["messages"]) == 4)       # the second command runs, and goes on in the background until the end of this test
     web("/apps/Chat/api/chats/steps", {"text": "Close it after you"})
     finish("steps")
     with sync_playwright() as p:
@@ -267,6 +267,7 @@ def test_steps():
         expect(looks.first.get_by_role("img", name="Picture shown to the agent")).to_be_visible()
         check("a picture that the agent looked at is in the step where it did", True)
         browser.close()
+    inside("touch /tmp/door")
 
 
 def test_going_on():
