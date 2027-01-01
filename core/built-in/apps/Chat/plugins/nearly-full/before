@@ -1,5 +1,5 @@
 #!/bin/sh
-# Says when a chat is nearly full, and gives a command that makes room
+# Says when a chat is nearly full, and how to make room
 [ "$TOKENS_LIMIT" -gt 0 ] || exit 0
 full=$((TOKENS_USED * 100 / TOKENS_LIMIT))
 [ "$full" -ge 80 ] || exit 0
@@ -8,8 +8,7 @@ grep '"role": *"assistant"' "$CHAT_FILE" | tail -n 1 | grep -q '"for": *"user"' 
 cat <<END
 At the last step, this chat was $full% full. Make room before you go on. Run this, with your summary in place of the three lines in brackets, and no other command beside it:
 
-sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' $CHAT_FILE
-python3 -c 'import json, sys; print(json.dumps({"role": "system", "for": "both", "content": sys.stdin.read()}))' >> $CHAT_FILE <<'EOF'
+$PWD/make-room $CHAT_FILE <<'EOF'
 [what you still need to know]
 [what is done]
 [what is left to do]

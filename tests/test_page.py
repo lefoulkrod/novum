@@ -260,7 +260,7 @@ def test_search():
         expect(found).to_be_in_viewport()
         check("it goes to an older turn, and shows where the words are", "hit" in (found.get_attribute("class") or ""))
         box.fill("handsaw")
-        expect(row.locator("mark")).to_have_text("handsaw")
+        expect(row.locator("mark")).to_have_text(["handsaw"])        # a list, because there are two until it has looked
         row.click()
         expect(view.locator("#side .answer")).to_contain_text("A folding handsaw.")
         check("what was said in a side question opens that one", True)

@@ -295,7 +295,7 @@ def test_too_long():
     wrong = data["problems"].get("the length of chats/long", "")
     check("a chat that is too long for its model says so", (data["error"] or "").startswith("This chat is too long for this model."), data["error"])
     check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/again" in wrong, data["problems"])
-    how = re.findall(r"```bash\n(sed .*?)```", inside("cat /core/built-in/apps/Chat/README.md"), re.DOTALL)[0]
+    how = re.findall(r"```bash\n(/core/\S+/make-room .*?)```", inside("cat /core/built-in/apps/Chat/README.md"), re.DOTALL)[0]
     inside(f"sed -i 's/echo TOO-BIG/echo a lot/' {file}")       # room is not made in what the user said
     inside(how.replace("FILE", file).replace("SUMMARY", 'They printed "something large".\nAnd {more}}.'))
     web("/apps/Chat/api/chats/long/again", {})
@@ -315,7 +315,9 @@ def test_nearly_full():
     inside("""echo '{"provider": "ollama", "model": "levels"}' > /home/agent/apps/Chat/data/chats/full.json""")
     said = told("echo one")
     check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and "/chats/full.jsonl" in said, said)
-    room = re.findall(r"\n(sed .*?\nEOF\n)", said, re.DOTALL)[0].replace("[what is done]", "It printed one.")
+    room = re.findall(r"\n(\S+/make-room .*?\nEOF\n)", said, re.DOTALL)[0]
+    check("it needs a summary", "Nothing was changed" in inside(room.replace("<<", "2>&1 <<")), room)
+    room = re.sub(r"\[.*\]", "It printed one.", room, flags=re.DOTALL)
     inside(f"cat > /tmp/room.sh <<'END'\n{room}END")
     say("full", "sh /tmp/room.sh; rm /tmp/room.sh")
     messages, sent = finish("full")["messages"], requests("full")[-1]

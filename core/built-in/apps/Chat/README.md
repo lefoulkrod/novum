@@ -42,8 +42,7 @@ You can edit a chat, also your own while you work in it. Keep every line, becaus
 A model takes only so much. This makes room in a chat that is nearly full or too long. The model then sees only what the user said, and your summary of the rest. The user still sees all of it.
 
 ```bash
-sed -i '/"role": *"user"/!s/"for": *"both"/"for": "user"/' FILE
-python3 -c 'import json, sys; print(json.dumps({"role": "system", "for": "both", "content": sys.stdin.read()}))' >> FILE <<'EOF'
+/core/built-in/apps/Chat/plugins/nearly-full/make-room FILE <<'EOF'
 SUMMARY
 EOF
 ```
