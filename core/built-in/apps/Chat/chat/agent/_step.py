@@ -82,13 +82,10 @@ class Step:
             if full == core and not extra:
                 raise
             # Something the agent made may be the cause. Without it, the agent can still work and repair it.
-            self._problems.set("the last step", f"it only worked without your plugins and tool list. With them: {e}")
             note = f"Your plugins and tool list were left out of this step. With them, the model refused: {e}\nFind what is wrong and repair it."
-            try:
-                return self._send(cid, turn, len(chat), [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])
-            except RefusedError:
-                self._problems.set("the last step", None)     # they were not the cause
-                raise
+            message = self._send(cid, turn, len(chat), [{"role": "system", "content": core}, *history, {"role": "system", "content": note}])      # if that is refused too, they were not the cause
+            self._problems.set("the last step", f"it only worked without your plugins and tool list. With them: {e}")
+            return message
 
     def _send(self, cid: str, turn: Turn, at: int, messages: list[dict[str, Any]]) -> dict[str, Any]:
         """at is which message of the chat the answer will be."""
