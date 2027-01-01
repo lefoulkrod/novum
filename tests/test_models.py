@@ -66,6 +66,10 @@ def test_models():
     check("it gets its own words back as they were, with the thinking", [b["type"] for b in sent[-1]["messages"][-2]["content"]] == ["thinking", "tool_use"] and json.dumps(sent[-1]).count("signature") == 3, sent[-1])
     check("a picture is in the result", [b["type"] for b in sent[2]["messages"][-1]["content"][0]["content"]] == ["text", "image"], sent[2]["messages"][-1])
     check("the size of the chat is of the model in use", until(lambda: inside("cat /tmp/limit").strip() == "110 of 200000"), inside("cat /tmp/limit"))
+    inside("printf '\\211PNG\\r\\n\\032\\n\\0\\0\\0\\015IHDR\\0\\0\\004\\0\\0\\0\\046\\0' > /tmp/long.png; printf '\\377\\330\\377\\340\\0\\004ab\\377\\300\\0\\013\\010\\0\\100\\046\\0more' > /tmp/wide.jpg")     # 1024 x 9728, and 9728 x 64
+    say("large", "echo look", {"look": "/tmp/long.png"}, {"look": "/tmp/wide.jpg"})
+    finish("large")
+    check("a picture with more dots than Claude takes is left out, and the model is told", str(claude("large")[-1]["body"]).count("more than 8000 dots on a side") == 2, chat("large"))
     check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
 
     def thinks(cid=None):

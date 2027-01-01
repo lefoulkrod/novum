@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Any
 
-KINDS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8", b"RIFF")      # a model refuses the whole chat if a file is not a picture
+KINDS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF8")      # a model refuses the whole chat if a file is not a picture
 
 
 class Eyes:
@@ -32,6 +32,7 @@ def _mistake(file: Path) -> str:
         if not file.is_file():
             return "is not a file"
         with file.open("rb") as f:
-            return "" if f.read(8).startswith(KINDS) else "is not a PNG, JPEG, WebP or GIF. Convert it first"
+            start = f.read(12)
+        return "" if start.startswith(KINDS) or (start[:4], start[8:]) == (b"RIFF", b"WEBP") else "is not a PNG, JPEG, WebP or GIF. Convert it first"
     except (OSError, ValueError) as e:
         return f"cannot be read. {e}"
