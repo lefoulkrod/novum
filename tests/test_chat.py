@@ -317,7 +317,7 @@ def test_nearly_full():
     check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and "/chats/full.jsonl" in said, said)
     room = re.findall(r"\n(\S+/make-room .*?\nEOF\n)", said, re.DOTALL)[0]
     check("it needs a summary", "Nothing was changed" in inside(room.replace("<<", "2>&1 <<")), room)
-    room = re.sub(r"\[.*\]", "It printed one.", room, flags=re.DOTALL)
+    room = room.replace("[what is done]", "[what is done] It printed one.")
     inside(f"cat > /tmp/room.sh <<'END'\n{room}END")
     say("full", "sh /tmp/room.sh; rm /tmp/room.sh")
     messages, sent = finish("full")["messages"], requests("full")[-1]
