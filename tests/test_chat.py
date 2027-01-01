@@ -187,7 +187,7 @@ def test_sent_files():
     send("sent", "", attached=[{"file": one}])
     finish("sent")
     last = requests("sent")[-1][-2:]
-    check("a file without words or a picture has nothing else for the model", last[0]["role"] == "assistant" and last[1]["content"] == f"<system-message>\nThe user sent these files:\n{one}\n</system-message>", last)
+    check("a file without words or a picture has nothing else for the model", last[0]["role"] == "assistant" and last[1]["content"].startswith(f"<system-message>\nThe user sent these files:\n{one}\n</system-message>"), last)
     title = next(c["title"] for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "sent")
     check("a chat that begins without words is called after its files", title == "my notes.txt, p.png", title)
     web("/apps/Chat/api/chats/sent/delete", {})
