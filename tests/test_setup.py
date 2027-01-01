@@ -61,7 +61,7 @@ def first_model(page: Page):
     page.goto(f"http://localhost:{VIEWS}/apps/Chat/views/chat.html")
     page.evaluate("sessionStorage.draft = 'left over'")         # the browser keeps what another novum had at this address
     page.goto(f"http://localhost:{PORT}/novum.css")
-    page.evaluate("""sessionStorage.shared = '{"Chat/open": "gone"}'""")
+    page.evaluate("""sessionStorage.links = '{"Chat/chat": "#gone"}'""")
     page.goto(f"http://localhost:{PORT}/")
     view = at(page, "Welcome to Novum")
     expect(view.locator(".providers button")).to_have_count(len(NAMES))
@@ -100,7 +100,7 @@ def first_model(page: Page):
         return view.evaluate("[document.querySelector('.model').innerText, document.querySelector('textarea').value]")
     until(lambda: shown() == ["gpt-9", ""], 0.5)      # the view was told to look. By itself, it does so each second
     said = shown()
-    check("Chat has that model at once, and an empty box", said == ["gpt-9", ""] and "gone" not in page.evaluate("sessionStorage.shared ?? ''"), said)
+    check("Chat has that model at once, and an empty box", said == ["gpt-9", ""] and "gone" not in page.evaluate("sessionStorage.links ?? ''"), said)
     expect(page.locator('#stage iframe[src*="/apps/Providers/"]:visible')).to_have_count(0)
     check("and Model providers is closed", "Providers/main" in json.loads(inside("cat /home/agent/layout.json"))["closed"], inside("cat /home/agent/layout.json"))
     check("one that works is picked", picked() == {"provider": "openai", "model": "gpt-9"}, picked())

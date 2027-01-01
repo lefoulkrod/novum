@@ -96,6 +96,40 @@ def test_layout():
     check("other websites cannot reset", web("/api/layout/reset", {}, "text/plain")[0] == 400)
 
 
+def test_links():
+    """A view opens another one at something, and tells the open ones what happened."""
+    inside("""mkdir -p /home/agent/apps/Plants/views; cd /home/agent/apps/Plants/views
+        echo '<title>List</title><script src="/novum.js"></script><p></p><script>novum.listen("Plants/watered", v => document.querySelector("p").textContent = v)</script>' > list.html
+        echo '<title>One</title><script src="/novum.js"></script><p></p><i></i><script>novum.follow(() => location.hash, v => document.querySelector("p").textContent = v)
+            novum.listen("Plants/watered", v => document.querySelector("i").textContent += v.name)</script>' > one.html""")
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page()
+        page.goto(f"http://localhost:{PORT}/")
+        one = page.frame_locator("iframe[src*='Plants/views/one']")
+        expect(page.frame_locator("iframe[src*='Chat/views/chat']").locator("#main textarea")).to_be_visible()
+        tell = next(f for f in page.frames if "Chat/views/chat" in f.url)
+        tell.evaluate("novum.show('Plants/list')")
+        tell.evaluate("novum.show('Plants/one#quince')")
+        expect(one.locator("p")).to_have_text("#quince")
+        loaded = next(f for f in page.frames if "Plants/views/one" in f.url)
+        loaded.evaluate("window.same = true")
+        tell.evaluate("novum.show('Plants/one#fig')")
+        expect(one.locator("p")).to_have_text("#fig")
+        check("a view that is open gets a new link, and does not load again", loaded.evaluate("window.same") is True)
+        loaded.evaluate("location.replace('#pear')")
+        expect(one.locator("p")).to_have_text("#pear")
+        loaded.evaluate("novum.notify('Plants/watered', 'by itself')")
+        tell.evaluate("novum.notify('Plants/else', {name: 'no'}); novum.notify('Plants/watered', {name: 'pear'})")
+        expect(one.locator("i")).to_have_text("pear")
+        check("a view that listens is told, and not what it says itself", one.locator("i").inner_text() == "pear")
+        page.reload()
+        expect(one.locator("p")).to_have_text("#pear")
+        check("the link is still there when the page loads again", True)
+        browser.close()
+    inside("rm -r /home/agent/apps/Plants")
+
+
 def test_looks():
     def now():
         return json.loads(web("/api/views")[1])["look"]
