@@ -151,15 +151,15 @@ const ask = about($("#main .can"), thinking($("#main .thinking"), main));
 chats.sides(now => { every = now; list(); });
 let watched = false, done = "";       // if the user sees this view, and the open chat if it does not work
 const look = () => { if (watched && done) chats.seen(done).catch(() => {}); };
-let place = null;       // where another view, such as History, wants the user to go. Nothing can be moved to in a view that is not on the page yet
-function toPlace() {
+function toPlace() {    // goes to where the link says, such as one from History. Nothing can be moved to in a view that is not on the page yet
+  const place = chats.place();
   if (!place || !watched || place.chat !== open) return;
-  const { in: id, time, words } = place;
-  place = null; chats.arrived();
+  const { id, time, words } = place;
+  chats.arrived();
   if (id !== open) showSide(id); else if (narrow.matches && document.body.classList.contains("aside")) hideSide();       // it is over the main chat then
-  (id === open ? main : side).seek(time, words);
+  if (time) (id === open ? main : side).seek(time, words.split(" "));
 }
-chats.place(now => { place = now; toPlace(); });
+addEventListener("hashchange", toPlace);
 novum.seen(yes => { watched = yes; look(); toPlace(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else

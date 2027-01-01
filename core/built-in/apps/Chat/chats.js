@@ -1,13 +1,26 @@
 // The chats, for a view of Chat: <script src="/novum.js"></script><script src="/apps/Chat/chats.js"></script>. It uses only novum.js and the API of Chat.
 const chats = (() => {
-  const OPEN = "Chat/open";                           // what the views share: the chat the user has open. "" is a new one
-  const PLACE = "Chat/place";                         // and the message in it to go to, until Chat is there
-  const open = () => { const id = novum.shared(OPEN); return id === null ? "" : id; };      // undefined is not known yet
+  // What is after the # in the address of Chat/chat says which chat is open. Nothing is a new one. A message in it can follow, by its time, and words to
+  // look for there: <chat>/<time>/<words>. With the id of a side chat, that one is open beside its chat.
+  const HERE = novum.view === "Chat/chat";
+  const link = () => { const [id, time, words = ""] = location.hash.slice(1).split("/"); return { id, chat: sideOf(id) ?? id, time: +time, words: new URLSearchParams("words=" + words).get("words") }; };
+  let told = "";                                      // another view hears from Chat/chat which one is open
+  const open = () => HERE ? link().chat : told;
   const call = (path, value) => novum.api("chats" + path, value);
   const sideOf = id => id.match(/^(.+)_side_\w+$/)?.[1];      // the chat that a side chat was asked in
   const none = { id: "", messages: [], waiting: [], running: false, background: [], error: null, problems: [], stats: {} };
   const looks = [], again = () => looks.forEach(look => look());
   const follow = (read, use) => { const look = novum.follow(read, use); looks.push(look); return look; };
+  const tell = () => novum.notify("Chat/opened", open());
+  if (HERE) {
+    addEventListener("hashchange", tell);
+    novum.listen("Chat/which", tell); tell();         // either of them can load first
+    novum.listen("Chat/deleted", chat => { if (chat === open()) location.replace("#"); });
+  } else {
+    novum.listen("Chat/opened", chat => { told = chat; again(); });
+    novum.notify("Chat/which");
+  }
+  novum.listen("Providers/picked", again);
   // What the user sends is kept as it is. The agent also sees a picture, in a smaller copy if it is large or of a kind that models do not take.
   const SMALL = ".small.jpg", SEEN = /^image\/(png|jpeg|gif|webp)$/, SIDE = 2000, BYTES = 1.5e6;
   async function toSee(file) {                        // null if it is not a picture that the browser can read
@@ -52,7 +65,7 @@ const chats = (() => {
       const start = () => { if (seen && chat.running && listening !== chat.id) listen(listening = chat.id); };
       const look = follow(async () => {
         const id = other ? other() : open();          // with other, a function that gives a chat's id, it follows that chat. It gives back a function that reads again now.
-        return id ? { id, ...await call("/" + id) } : id === "" ? none : undefined;
+        return id ? { id, ...await call("/" + id) } : id === null ? undefined : none;
       }, now => { if (now.id !== chat.id) draft = null; chat = now; show(); start(); });
       novum.seen(yes => { seen = yes; start(); });    // a browser has only a few requests at a time, so a view that nobody sees does not hold one
       return look;
@@ -72,14 +85,14 @@ const chats = (() => {
     },
     sides: use => follow(async () => {                // the side chats of the open chat: calls use([{id, running, words, about, at, talk: [{asked, answer}, ...]}, ...]) now, and at each change
       const id = open();                              // about: the time of a message near the words. at: how many messages the chat had when it was asked
-      return id ? call(`/${id}/sides`) : id === "" ? [] : undefined;
+      return id ? call(`/${id}/sides`) : [];
     }, use),
     picture: (message, number, chat = open()) =>      // the address of a picture: which message in the chat, and which of its images
       novum.address(`chats/${chat}/pictures/${message}/${number}`),
     shown: (message, number, chat = open()) =>        // the same for a picture in what the agent said: which of the "shows" of that message
       novum.address(`chats/${chat}/shows/${message}/${number}`),
-    view: async view =>                               // opens a view, such as Shopping/main. false if it is not there any more
-      (await novum.api("views/" + view.split("/").map(encodeURIComponent).join("/"))).there && novum.show(view),
+    view: async view =>                               // opens a view, such as Shopping/main or Shopping/main#bread. false if it is not there any more
+      (await novum.api("views/" + view.split("#")[0].split("/").map(encodeURIComponent).join("/"))).there && novum.show(view),
     files: message =>                                 // the paths of what the user sent with a message that is not one of its pictures
       (message.files ?? []).filter(f => ![f, f + SMALL].some(p => message.images?.includes(p))),
     back: async (time, chat = open()) => {            // takes back a message that waits, by its time. An error if the agent has read it
@@ -90,11 +103,11 @@ const chats = (() => {
     rename: async (chat, title) => { await call(`/${chat}/title`, { title }); again(); },       // without a title, it is called after its first words again
     delete: async chat => {                           // for good, with its side chats
       await call(`/${chat}/delete`, {});
-      if (open() === chat) novum.share(OPEN, ""); else again();
+      novum.notify("Chat/deleted", chat); again();
     },
     model: use => follow(async () => {                // what answers in the open chat: {provider, model, effort, providers}. Without a model, none was picked yet
       const id = open();
-      return id === undefined ? id : await novum.api(id ? `chats/${id}/model` : "model");
+      return novum.api(id ? `chats/${id}/model` : "model");
     }, use),
     providers: () => novum.api("providers"),            // [{id, name, ready}]: what the user calls each, and if it is connected. The view Providers/main lets the user connect one
     models: provider => novum.api("model/" + encodeURIComponent(provider)),       // {models, problem}: the names of its models, or why it cannot list them. The first line of that is for the user
@@ -103,12 +116,11 @@ const chats = (() => {
       await novum.api(chat ? `chats/${chat}/model` : "model", { provider, model, effort }); again();
     },
     open: (chat, place) => {                          // shows a chat. "" is a new, empty one. With a place, {in, time, words}, it goes to that message and shows where the words are
-      novum.share(PLACE, place ? { ...place, chat } : null);
-      novum.share(OPEN, chat);
-      if (novum.view !== "Chat/chat") novum.show("Chat/chat");
+      const to = place ? [place.in, place.time, encodeURIComponent(place.words)].join("/") : chat;
+      if (HERE) location.replace("#" + to); else novum.show("Chat/chat#" + to);
     },
-    place: use => follow(async () => novum.shared(PLACE), use),       // for the view that shows the chats: calls use({chat, in, time, words}) when another view asks for a place, and else use(null)
-    arrived: () => novum.share(PLACE, null),          // it went to that place
+    place: () => { const now = link(); return now.time || now.id !== now.chat ? now : null; },       // for Chat/chat: where in the open chat to go, as {id, chat, time, words}, or null. id is the chat or the side chat
+    arrived: () => location.replace("#" + open()),    // it went there
   };
   return api;
 })();

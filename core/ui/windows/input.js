@@ -8,7 +8,7 @@ import { arrangements } from "./menus.js";
 import { drawn } from "./place.js";
 import { enter, wanted } from "./spaces.js";
 import { close, drop, fill, full, has, homeOf, leaves, minimize, others, part, raise, ready, setPlace, show, shown, tile } from "./tree.js";
-import { go, share, tell } from "./views.js";
+import { follow, go, keep, notify, tell } from "./views.js";
 
 // The keys, with Alt and Shift held, or Control and Option on a Mac. They are for the view that the user is in. novum.js passes them on from inside a view.
 // Control and K, or Command and K on a Mac, is the command center.
@@ -54,14 +54,15 @@ addEventListener("message", e => {
   const f = [...stage.querySelectorAll("iframe")].find(f => f.contentWindow === e.source);
   if (!f || e.data?.novum !== 1) return;
   f.said = true;
-  if (typeof e.data.share === "string") share(e.data.share, e.data.value);
+  if (typeof e.data.notify === "string") notify(f, e.data.notify, e.data.value);
+  else if (typeof e.data.link === "string") keep(f.dataset.name, e.data.link);
   else if (e.data.close) {
     if (state.layout.fill === f.dataset.name) delete state.layout.fill;       // the windows come back, and not the tab beside it
     close(f.dataset.name);
-    if (typeof e.data.show === "string") go(e.data.show);
+    if (typeof e.data.show === "string") go(follow(e.data.show));
   }
   else if (typeof e.data.show === "string") {
-    const { show: name, fill: whole } = e.data, asks = f.dataset.name;
+    const name = follow(e.data.show), whole = e.data.fill, asks = f.dataset.name;
     if (homeOf(asks) || homeOf(name)) { state.front = name; show(name); if (whole && ready(name)) fill(name); }
     else { wanted.add(others().some(s => has(s, name)) ? name : asks); redraw(); }      // it is in another space: that gets a dot, and the user stays where they are
   }

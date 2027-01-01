@@ -100,7 +100,7 @@ function marked(text) {            // with the words the user looks for marked
   const words = box.value.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
   return text.split(RegExp(`(${words})`, "i")).map((part, n) => n % 2 ? el("mark", { textContent: part }) : part);
 }
-const place = c => hits?.[c.id].time ? { in: hits[c.id].in, time: hits[c.id].time, words: box.value.toLowerCase().trim().split(/\s+/) } : null;       // Chat is another view. chats.open tells it
+const place = c => hits?.[c.id].time ? { in: hits[c.id].in, time: hits[c.id].time, words: box.value.toLowerCase().trim().replace(/\s+/g, " ") } : null;
 function row(c) {
   const open = el("button", { className: "open", title: c.title, onclick: () => chats.open(c.id, place(c)) }, el("span", { textContent: c.title }), ...state(c));
   if (c.open) open.ariaCurrent = "true";

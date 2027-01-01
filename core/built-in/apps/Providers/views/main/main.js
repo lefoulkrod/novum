@@ -163,7 +163,7 @@ async function models(p, connecting) {
   };
 }
 function done(provider, model) {
-  novum.share("Providers/picked", { provider, model });       // Chat looks at once then
+  novum.notify("Providers/picked", { provider, model });       // Chat looks at once then
   if (first) novum.looks();                           // the last step
   novum.close(first ? "Chat/chat" : undefined);
 }
