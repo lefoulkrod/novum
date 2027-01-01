@@ -4,7 +4,7 @@
 FAKE = r'''
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-broken = []
+broken, loaded = [], {}
 def call(c): return {"function": {"name": "look", "arguments": {"path": c["look"]}} if isinstance(c, dict) else {"name": "shell", "arguments": dict(zip(("command", "wait", "why"), c if isinstance(c, list) else [c]))}}
 def repair(messages):
     """What the agent that repairs does: /tmp/repair.json has {part of the first message: [[commands, answer] for each message to it]}. Without that, there is no answer."""
@@ -13,18 +13,23 @@ def repair(messages):
     return turns[min(len(said), len(turns)) - 1]
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.end_headers(); self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "talk", "capabilities": ["completion"]}]}')
+        self.send_response(200); self.end_headers()
+        if self.path == "/api/ps": self.wfile.write(json.dumps({"models": [{"name": n, "context_length": l} for n, l in loaded.items()]}).encode()); return
+        self.wfile.write(b'{"models": [{"name": "fake"}, {"name": "blind"}, {"name": "embed"}, {"name": "talk", "capabilities": ["completion"]}]}')
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path == "/api/show":
-            out = {"model_info": {"fake.context_length": 1000}, "capabilities": {"blind": ["completion", "tools"], "embed": ["embedding"]}.get(body["model"], ["completion", "tools", "vision"])}
+            out = {"model_info": {"fake.context_length": 4000}, "capabilities": {"blind": ["completion", "tools"], "embed": ["embedding"]}.get(body["model"], ["completion", "tools", "vision"])}
             if body["model"] in ("fake", "levels"): out["thinking"] = {"values": [True, False, *(["low", "high"] if body["model"] == "levels" else [])], "default": True}
         else:
             open("/tmp/requests.jsonl", "a").write(json.dumps(body["messages"]) + "\n")
             open("/tmp/tools.jsonl", "a").write(json.dumps([body["model"], [t["function"]["name"] for t in body["tools"]]]) + "\n")
             if "think" in body: open("/tmp/thinks.jsonl", "a").write(json.dumps(body["think"]) + "\n")
-            if "TOO-BIG" in json.dumps(body["messages"]):
-                self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "prompt too long"}'); return
+            loaded[body["model"]] = 120 if body["model"] == "levels" else 1000       # less than it could take
+            if "TOO-ODD" in json.dumps(body["messages"]):
+                self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "odd prompt"}'); return
+            if "TOO-BIG" in json.dumps(body["messages"]) and body.get("truncate") is body.get("shift") is False:
+                self.send_response(400); self.end_headers(); self.wfile.write(b'{"error": "the prompt is longer than the context length currently available to the model"}'); return
             todo, ran = [], 0
             for m in body["messages"]:
                 if m["role"] == "user" and m["content"].startswith("["): todo, ran = json.JSONDecoder().raw_decode(m["content"])[0], 0
@@ -95,6 +100,7 @@ class H(BaseHTTPRequestHandler):
                     said = b["text"]
                     if said.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(said)[0], 0
                 elif b["type"] == "tool_result": ran += 1
+        if "LONG" in said: return self.answer(400, '{"error": {"message": "prompt is too long: 200001 tokens > 200000 maximum"}}')
         thought, blocks, end = f"thought {len(body['messages'])}", [], "end_turn"
         if ran < len(todo): do = {"path": todo[ran]["look"]} if isinstance(todo[ran], dict) else {"command": todo[ran]}; end = "tool_use"; blocks = [("tool_use", {"id": f"toolu_{len(body['messages'])}", "name": "look" if "path" in do else "shell", "input": {}}, "input_json_delta", "partial_json", json.dumps(do))]
         else: blocks = [("text", {"text": ""}, "text_delta", "text", "claude is done")]
@@ -253,6 +259,8 @@ class H(BaseHTTPRequestHandler):
                 asked = t
                 if t.startswith('["'): todo, ran = json.JSONDecoder().raw_decode(t)[0], 0
             elif m.get("role") == "tool" or m.get("type") == "function_call_output": ran += 1
+        if "LONG" in asked: return self.fail(400, {"google": "The input token count (1048577) exceeds the maximum number of tokens allowed (1048576).", "xai": "This model's maximum prompt length is 1000 but the request contains 1001 tokens.",
+                                                   "mistral": "Prompt contains 1001 tokens, too large for model with 1000 maximum context length"}.get(name, "Your input exceeds the context window of this model."))
         call = json.dumps({"command": todo[ran]}) if ran < len(todo) else None
         thought, words = f"thought {len(said)}", ["" if call else f"{name} ", "" if call else "is done"]
         end = "length" if "CUT" in asked else "content_filter" if "REFUSE" in asked else "tool_calls" if call else "stop"

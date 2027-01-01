@@ -43,7 +43,7 @@ def main() -> None:
     own = {k: v for k, v in os.environ.items() if k == "NOVUM_APP"}      # what these log is of this app
     problems = Problems(CORE / "tools" / "log", RUN / "problems.json", programs, own)
     chats = Chats(DATA / "chats", DATA / "files", DATA / "steps.jsonl", HOME, problems)
-    plugins = Plugins(DATA / "plugins", RUN / "internal" / "agent", programs, own, problems)
+    plugins = Plugins([DATA / "plugins", APP / "plugins"], RUN / "internal" / "agent", programs, own, problems)
     model = Model(HOME / "model.json", chats, providers, programs, problems)
     shell = Shell(tools, HOME, DATA / "background", programs, problems)
     briefing = Briefing([CORE / "help" / "start-here.md", APP / "prompt.md"], tools, plugins, problems, HOME / "apps" / "repair" / "data" / "now.json")

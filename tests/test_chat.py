@@ -264,24 +264,52 @@ chmod +x /home/agent/providers/slowly""")
 
 
 def test_refused():
-    say("refused", "mkdir -p /home/agent/apps/Chat/data/plugins/big; cd /home/agent/apps/Chat/data/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"BIG; true\\n' > before; chmod +x before",
+    say("refused", "mkdir -p /home/agent/apps/Chat/data/plugins/big; cd /home/agent/apps/Chat/data/plugins/big; printf '#!/bin/sh\\n[ $CHAT_ID = refused ] && echo TOO-\"\"ODD; true\\n' > before; chmod +x before",
         "rm -r /home/agent/apps/Chat/data/plugins/big", "true")
     data = finish("refused")
     last = [r[-1]["content"] for r in requests("refused")]
     check("the loop survives a plugin the model refuses", data["messages"][-1]["content"] == "done" and not data["error"], data["error"])
-    check("the agent is told why", any("left out of this step" in t and "prompt too long" in t for t in last), last)
+    check("the agent is told why", any("left out of this step" in t and "odd prompt" in t for t in last), last)
     check("the problem goes away once repaired", "the last step" not in data["problems"], data["problems"])
-    say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-BIG")
+    say("refused2", "echo a long enough start that the title of this chat does not have it", "echo TOO-ODD")
     error = finish("refused2")["error"] or ""
-    check("a chat that is itself too big shows what the service said first", error.startswith("Ollama does not accept this: prompt too long\n"), error)
+    check("a chat that is itself refused shows what the service said first", error.startswith("Ollama does not accept this: odd prompt\n"), error)
     row = next(c for c in json.loads(web("/apps/Chat/api/chats")[1]) if c["id"] == "refused2")
     check("the list of chats says so too", row["error"] == error and not row["running"], row)
-    inside("sed -i s/TOO-BIG/too-big/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
+    inside("sed -i s/TOO-ODD/too-odd/ /home/agent/apps/Chat/data/chats/refused2.jsonl")
     web("/apps/Chat/api/chats/refused2/again", {})
     data = finish("refused2")
     check("it can go on from there when that is repaired", data["error"] is None and [m["content"] for m in data["messages"] if m["role"] == "user"] == [data["messages"][0]["content"]] and data["messages"][-1]["content"] == "done", data)
     web("/apps/Chat/api/chats/refused2/again", {})
     check("and not when all is answered", len(finish("refused2")["messages"]) == len(data["messages"]))
+
+
+def test_too_long():
+    file = "/home/agent/apps/Chat/data/chats/long.jsonl"
+    say("long", "echo TOO-BIG")
+    data = finish("long")
+    wrong = data["problems"].get("the length of chats/long", "")
+    check("a chat that is too long for its model says so", (data["error"] or "").startswith("This chat is too long for this model."), data["error"])
+    check("and is a problem of its own, which says how to make room", file in wrong and "/chats/long/again" in wrong, data["problems"])
+    inside(f"""sed -i 's/"for": "both"/"for": "user"/' {file}; echo '{{"role": "system", "content": "They printed something large.", "for": "both"}}' >> {file}""")
+    web("/apps/Chat/api/chats/long/again", {})
+    data = finish("long")
+    check("with a summary in place of what was there, it goes on", data["messages"][-1]["content"] == "done" and not data["error"] and "the length of chats/long" not in data["problems"], data)
+
+
+def test_nearly_full():
+    """The plugin that comes with Chat. The model takes 120 tokens, and each step is 110."""
+    def told(*commands):
+        say("full", *commands)
+        finish("full")
+        return requests("full")[-1][-1]["content"]
+    mine = "/home/agent/apps/Chat/data/plugins/nearly-full"
+    inside("""echo '{"provider": "ollama", "model": "levels"}' > /home/agent/apps/Chat/data/chats/full.json""")
+    said = told("echo one")
+    check("the agent is told when a chat is nearly full, and what to do", "this chat was 91% full" in said and 'give old messages "for": "user"' in said, said)
+    check("a plugin of the agent with the same name is used instead", "nearly over" in (said := told(f"mkdir -p {mine}; printf '#!/bin/sh\\n[ $CHAT_ID != full ] || echo nearly over\\n' > {mine}/before; chmod +x {mine}/before", "true")) and "91% full" not in said, said)
+    check("and an empty one turns it off", "full" not in (said := told(f"rm {mine}/before", "echo two")), said)
+    inside(f"rm -r {mine}")
 
 
 def test_hooks():
