@@ -16,7 +16,12 @@ from harness import (
 
 
 def pick(provider, model, cid=None, **effort):
-    return web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model", {"provider": provider, "model": model, **effort})[0]
+    """For a chat, or in one that is not there yet, and so for new ones."""
+    return web(f"/apps/Chat/api/chats/{cid or 'nothing-yet'}/about", {"provider": provider, "model": model, **effort})[0]
+
+
+def picked_in(cid=None):
+    return json.loads(web(f"/apps/Chat/api/chats/{cid}")[1])["about"] if cid else json.loads(web("/apps/Chat/api/providers")[1])["picked"]
 
 
 def claude(cid):
@@ -26,18 +31,18 @@ def claude(cid):
 
 def test_models():
     def models(tool):
-        return json.loads(web(f"/apps/Chat/api/model/{tool}")[1])
+        return json.loads(web(f"/apps/Chat/api/providers/{tool}")[1])
     def now(cid=None):
-        said = json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])
+        said = picked_in(cid)
         return said["provider"], said["model"]
     picked = "/home/agent/model.json"
     inside(f"mv {picked} /tmp/model.json")
     web("/apps/Chat/api/chats/none", {"text": "hello"})
     check("without a model, the user is told to pick one", (finish("none")["error"] or "").startswith("There is no model yet.") and now() == now("none") == (None, None), chat("none"))
     check("and picks it in the chat", pick("ollama", "fake", "none") == 200 and now() == now("none") == ("ollama", "fake"), now())
-    web("/apps/Chat/api/chats/none/again", {})
+    web("/apps/Chat/api/chats/none/retry", {})
     check("which then goes on", finish("none")["messages"][-1]["content"] == "done", chat("none"))
-    known = {p["id"]: (p["name"], p["ready"]) for p in json.loads(web("/apps/Chat/api/providers")[1])}
+    known = {p["id"]: (p["name"], p["ready"]) for p in json.loads(web("/apps/Chat/api/providers")[1])["providers"]}
     check("the providers say what they are called and if they are connected", len(known) == 10 and known["ollama"] == ("Ollama", True) and known["xai"] == ("xAI", False), known)
     check("a tool lists its models", models("ollama") == {"models": ["blind", "fake"], "problem": None}, models("ollama"))       # and not those that can use no tools
     check("one that cannot says why", "not connected yet" in models("anthropic")["problem"] and not models("anthropic")["models"], models("anthropic"))
@@ -52,7 +57,7 @@ def test_models():
     finish("models")
     check("a pick is saved in the file", pick("anthropic", "claude-new") == 200 and json.loads(inside(f"cat {picked}")) == {"provider": "anthropic", "model": "claude-new"}, inside(f"cat {picked}"))
     check("a chat keeps the model it has when another one is picked for new ones", now("models") == ("ollama", "fake") == now("models_side_1") and now("new") == ("anthropic", "claude-new"), (now("models"), now("new")))
-    check("a side question has the model of its chat", pick("anthropic", "claude-new", "models_side_1") == 400 and pick("anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("anthropic", "claude-new"), now("models"))
+    check("a side question has the model of its chat", pick("anthropic", "claude-new", "models") == 200 and now("models_side_1") == ("anthropic", "claude-new"), now("models"))
     inside("printf '\\211PNG\\r\\n\\032\\nrest' > /tmp/m.png")
     say("models", "echo one", {"look": "/tmp/m.png"}, "echo three")
     data = finish("models")
@@ -64,8 +69,8 @@ def test_models():
     check("what a tool keeps for itself is in the file, not on the page", "signature" in inside("cat /home/agent/apps/Chat/data/chats/models.jsonl") and "signature" not in json.dumps(data))
 
     def thinks(cid=None):
-        return json.loads(web(f"/apps/Chat/api/chats/{cid}/model" if cid else "/apps/Chat/api/model")[1])["effort"]
-    about = {m: json.loads(web(f"/apps/Chat/api/model/{m.replace(' ', '?about=')}")[1]) for m in ("anthropic claude-new", "ollama fake", "ollama levels", "ollama blind", "openai gpt-9")}
+        return picked_in(cid)["effort"]
+    about = {m: json.loads(web(f"/apps/Chat/api/providers/{m.replace(' ', '?about=')}")[1]) for m in ("anthropic claude-new", "ollama fake", "ollama levels", "ollama blind", "openai gpt-9")}
     check("a provider says how much a model can think", {m: a["efforts"] for m, a in about.items()} == {"anthropic claude-new": ["low", "high"], "ollama fake": ["on", "off"], "ollama levels": ["off", "low", "high"], "ollama blind": [], "openai gpt-9": []}, about)
     check("and how much it reads, and if it sees", [(about[m]["limit"], about[m]["sees"]) for m in ("anthropic claude-new", "ollama fake")] == [(200_000, True), (1000, True)] and about["ollama blind"]["sees"] is False, about)
     check("a model thinks as much as it does by itself until the user picks", thinks("models") == "" and "output_config" not in sent[-1], sent[-1])

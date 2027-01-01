@@ -38,7 +38,7 @@ function drawBeside(all) {
 }
 
 // The side questions of the open chat. Each is a chat of its own that goes on from this one, so the agent knows what "this" is.
-let open, every = [], sides = [], sideId = null, topic = {};       // sideId: the side question in the panel, or null for one not asked yet. topic: what that will be about, as {words, time}
+let open, sides = [], sideId = null, topic = {};       // sideId: the side question in the panel, or null for one not asked yet. topic: what that will be about, as {words, time}
 const got = new Map(), narrow = matchMedia("(max-width: 44rem)");
 const main = pane($("#main"), {
   placeholder: "Ask for anything", label: "Message", keep: "draft", fresh: true, stats: true, from: () => 0, empty: welcome, emptyKey: () => 0, after: () => [],
@@ -129,11 +129,6 @@ function showSide(id, words = "") {
   side.box.focus();
 }
 function hideSide() { document.body.classList.remove("aside"); main.draw(); main.box.focus(); }
-function list() {
-  sides = every.filter(s => s.id.startsWith(open + "_side_"));
-  if (open !== undefined) main.draw();
-  head();
-}
 const step = by => showSide(sides[(sideId ? sides.findIndex(s => s.id === sideId) : sides.length) + by]?.id ?? null);
 $("#before").onclick = () => step(-1);
 $("#after").onclick = () => step(1);
@@ -146,11 +141,9 @@ addEventListener("keydown", e => {       // also when nothing has the focus, suc
   if (e.key === "Escape" && !e.defaultPrevented && besideTurn !== null) { e.preventDefault(); closeBeside(); }
 });
 
-picker($("#main .model"), main);
-const ask = about($("#main .can"), thinking($("#main .thinking"), main));
-chats.sides(now => { every = now; list(); });
-let watched = false, done = "";       // if the user sees this view, and the open chat if it does not work
-const look = () => { if (watched && done) chats.seen(done).catch(() => {}); };
+const pick = picker($("#main .model"), main), [can, ask] = about($("#main .can"), thinking($("#main .thinking"), main));
+let answers = "", watched = false, unseen = "";       // what answers, if the user sees this view, and the open chat if it finished and they have not seen that
+const look = () => { if (watched && unseen) chats.seen(unseen).catch(() => {}); };
 function toPlace() {    // goes to where the link says, such as one from History. Nothing can be moved to in a view that is not on the page yet
   const place = chats.place();
   if (!place || !watched || place.chat !== open) return;
@@ -163,10 +156,13 @@ addEventListener("hashchange", toPlace);
 novum.seen(yes => { watched = yes; look(); toPlace(); });
 chats.follow(chat => {
   const other = open !== chat.id, picked = other && open !== undefined;      // not when this view has just loaded, the user may be typing somewhere else
-  if (other) { open = chat.id; sideId = besideTurn = null; topic = {}; document.body.classList.remove("aside", "beside"); list(); }
+  if (other) { open = chat.id; sideId = besideTurn = null; topic = {}; document.body.classList.remove("aside", "beside"); }
+  const { title, unseen: fresh, ...model } = chat.about, now = JSON.stringify(model);
+  if (now !== answers) { answers = now; pick(model); can(model); }
+  sides = chat.sides; head();
   main.show(chat);
-  done = chat.running ? "" : chat.id; look();
-  if (done) ask();        // some models say only after their first answer how much they read
+  unseen = fresh && !chat.running ? chat.id : ""; look();
+  if (chat.id && !chat.running) ask();        // some models say only after their first answer how much they read
   if (picked) main.box.focus();
   toPlace();
 });

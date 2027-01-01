@@ -275,9 +275,9 @@ def test_answers():
     web("/apps/Chat/api/chats/shows", {"text": text})
     shows = finish("shows")["messages"][-1].get("shows", {})
     inside("rm '/home/agent/my rain.svg'")
-    status, _, headers = call("Chat/api/chats/shows/shows/1/0")
+    status, _, headers = call("Chat/api/chats/shows/pictures/my%20rain.svg")
     check("a picture in an answer is kept with the chat, and one that is not there is not", [*shows] == ["/home/agent/my rain.svg"] and "/files/shows/" in shows["/home/agent/my rain.svg"] and status == 200 and headers["Content-Type"] == "image/svg+xml", (shows, status))
-    check("nothing else can be read that way", call("Chat/api/chats/shows/shows/0/0")[0] == call("Chat/api/chats/shows/shows/1/1")[0] == 404)
+    check("nothing else can be read that way", {call(f"Chat/api/chats/shows/pictures/{name}")[0] for name in ("lost.png", "..%2f..%2fchats%2fshows.jsonl", "..%2fpics%2fp.png", "..")} == {404})
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page()
@@ -443,7 +443,7 @@ echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/
         expect(can.get_by_role("img", name="Sees pictures")).to_be_visible()
         expect(can).to_have_text("262K")
         def pick(model):
-            web("/apps/Chat/api/chats/can/model", {"provider": "cans", "model": model})
+            web("/apps/Chat/api/chats/can/about", {"provider": "cans", "model": model})
         pick("blind")
         expect(can.get_by_role("img", name="Does not see pictures")).to_be_visible()
         expect(can).to_have_text("")
@@ -454,7 +454,7 @@ echo '{"provider": "cans", "model": "sees"}' > /home/agent/apps/Chat/data/chats/
         expect(can).to_be_hidden()
         check("nothing is there if its provider does not say", True)
         browser.close()
-    web("/apps/Chat/api/model", {"provider": "ollama", "model": "fake"})
+    web("/apps/Chat/api/chats/nothing-yet/about", {"provider": "ollama", "model": "fake"})
     inside("rm /home/agent/providers/cans")
 
 

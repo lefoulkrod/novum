@@ -245,10 +245,9 @@ class Chats:
             now = {k: v for k, v in {**self.about(cid), **values}.items() if v}
             self._about_file(cid).write_text(json.dumps(now) + "\n")
 
-    def seen(self, cid: str) -> None:
-        """The user has it open."""
-        if self.about(cid).get("unseen"):
-            self.note(cid, unseen=False)
+    def picture(self, cid: str, name: str) -> Path:
+        """One that a chat has a copy of."""
+        return self._sent / cid / name
 
     def head(self, cid: str) -> Head:
         now, known = [mark(f) for f in self._files(cid)], self._heads.get(cid)

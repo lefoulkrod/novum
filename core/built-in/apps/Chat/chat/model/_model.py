@@ -58,7 +58,7 @@ class Model:
         """Every one there is."""
         return self._providers.names()
 
-    def ready(self) -> list[dict[str, Any]]:
+    def all(self) -> list[dict[str, Any]]:
         """What the user calls each, and if it can be asked now, such as when it has its key. It says so itself. One that does not is taken as ready."""
         def about(name: str) -> dict[str, Any]:
             try:

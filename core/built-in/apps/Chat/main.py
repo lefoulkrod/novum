@@ -50,7 +50,7 @@ def main() -> None:
     agent = Agent(chats, model, shell, Eyes(HOME), briefing, plugins, problems, make_folders)
     if "NOVUM_APP" in os.environ:
         agent.resume()
-    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, [HOME / "apps", CORE / "built-in" / "apps"], problems).serve_forever()
+    api_server(Path(os.environ["NOVUM_SOCKET"]), chats, agent, model, problems).serve_forever()
 
 
 if __name__ == "__main__":

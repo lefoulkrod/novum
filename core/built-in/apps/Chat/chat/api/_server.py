@@ -1,9 +1,10 @@
 import contextlib
+import hashlib
 import json
 import mimetypes
 import re
 import socketserver
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
@@ -14,19 +15,33 @@ from chat.chats import Chats, DamagedError
 from chat.model import Model
 from chat.problems import Problems
 
+MOST = 16           # chats that it remembers what views have of
+
 
 class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> None:
-        self.chats, self.agent, self.model, self.apps, self.problems = chats, agent, model, apps, problems
+    def __init__(self, socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> None:
+        self.chats, self.agent, self.model, self.problems = chats, agent, model, problems
+        self._digests: dict[str, tuple[list[dict[str, Any]], list[str]]] = {}
         super().__init__(str(socket), _Api)
 
+    def digests(self, cid: str, messages: list[dict[str, Any]]) -> list[str]:
+        """What the first 0, 1, 2 and so on of these messages are in short, so that a view can say which ones it has."""
+        before, known = self._digests.pop(cid, ([], [""]))
+        same = next((n for n, (a, b) in enumerate(zip(before, messages, strict=False)) if a != b), min(len(before), len(messages)))
+        known = known[:same + 1]
+        for m in messages[same:]:
+            known.append(hashlib.blake2b((known[-1] + json.dumps(m)).encode(), digest_size=8).hexdigest())
+        self._digests[cid] = messages, known        # it is the latest one now
+        for old in [*self._digests][:-MOST]:
+            self._digests.pop(old, None)
+        return known
 
-def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, apps: Sequence[Path], problems: Problems) -> socketserver.BaseServer:
-    """apps are the folders with apps."""
-    return _Server(socket, chats, agent, model, apps, problems)
+
+def api_server(socket: Path, chats: Chats, agent: Agent, model: Model, problems: Problems) -> socketserver.BaseServer:
+    return _Server(socket, chats, agent, model, problems)
 
 
 class _Api(BaseHTTPRequestHandler):
@@ -43,38 +58,55 @@ class _Api(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self) -> None:
-        path, chats, agent = self.path.partition("?")[0], self.server.chats, self.server.agent
+        path, _, query = self.path.partition("?")
+        chats, model, asked = self.server.chats, self.server.model, {k: v[0] for k, v in parse_qs(query).items()}
         if path == "/chats":
-            words = parse_qs(self.path.partition("?")[2]).get("find")
             rows = sorted(map(self._row, chats.ids()), key=lambda row: row["time"], reverse=True)
-            found = chats.find(words[0]) if words else {}
-            self.send([{"id": r["id"], **found[r["id"]]} for r in rows if r["id"] in found] if words else rows)
+            if "find" in asked:
+                found = chats.find(asked["find"])
+                rows = [{"id": r["id"], **found[r["id"]]} for r in rows if r["id"] in found]
+            self.send(rows)
         elif chat := re.fullmatch(r"/chats/([\w-]+)", path):
-            self._send_chat(chat[1])
-        elif draft := re.fullmatch(r"/chats/([\w-]+)/draft", path):
-            after = re.search(r"\bafter=(\d+)", self.path.partition("?")[2])
             with contextlib.suppress(OSError):      # the view was closed meanwhile
-                self.send(agent.news(draft[1], int(after[1]) if after else 0))
-        elif sides := re.fullmatch(r"/chats/([\w-]+)/sides", path):
-            self.send([side for cid in sorted(chats.sides(sides[1])) for side in self._side(cid)])
-        elif picture := re.fullmatch(r"/chats/([\w-]+)/(pictures|shows)/(\d+)/(\d+)", path):
-            self._send_picture(picture[1], picture[2], int(picture[3]), int(picture[4]))
-        elif model := re.fullmatch(r"(?:/chats/([\w-]+))?/model", path):
-            provider, name = self.server.model.now(model[1] or "") or (None, None)
-            self.send({"provider": provider, "model": name, "effort": self.server.model.effort(model[1] or ""), "providers": self.server.model.providers()})
-        elif view := re.fullmatch(r"/views/([^/]+)/([^/]+)", path):
-            self.send({"there": any((apps / unquote(view[1]) / "views" / f"{unquote(view[2])}.html").is_file() for apps in self.server.apps)})
+                self.send(self._chat(chat[1], asked.get("after", "")))
+        elif picture := re.fullmatch(r"/chats/([\w-]+)/pictures/([^/]+)", path):
+            self._send_picture(chats.picture(picture[1], unquote(picture[2])))
         elif path == "/providers":
-            self.send(self.server.model.ready())
-        elif path.startswith("/model/") and path[7:] in self.server.model.providers():
-            of = parse_qs(self.path.partition("?")[2]).get("about")
-            self.send(self.server.model.about(path[7:], of[0]) if of else self.server.model.models(path[7:]))
+            self.send({"picked": self._picked(""), "providers": model.all()})
+        elif (provider := re.fullmatch(r"/providers/([^/]+)", path)) and (name := unquote(provider[1])) in model.providers():
+            self.send(model.about(name, asked["about"]) if "about" in asked else model.models(name))
         else:
             self.send({"error": "not found"}, code=404)
 
     def _row(self, cid: str) -> dict[str, Any]:
         head, since = self.server.chats.head(cid), self.server.agent.since(cid)
         return {"id": cid, "title": head.title, "time": since or head.time, "running": since is not None, "background": bool(self.server.agent.behind(cid)), "error": head.problem or self.server.agent.error(cid), "unseen": head.unseen}
+
+    def _picked(self, cid: str) -> dict[str, Any]:
+        provider, name = self.server.model.now(cid) or (None, None)
+        return {"provider": provider, "model": name, "effort": self.server.model.effort(cid)}
+
+    def _chat(self, cid: str, after: str) -> dict[str, Any]:
+        """All about a chat. after is the mark of what the view has, and it gets only the messages that are new since."""
+        chats, agent = self.server.chats, self.server.agent
+        known = re.fullmatch(r"(\d+)-(\w*)-(\d+)", after)
+        if known:
+            agent.wait(cid, int(known[3]))
+        mark, draft = agent.writing(cid)        # before the messages. What is new after this is in the next answer, and never missed
+        try:
+            messages, waiting, error, unseen = chats.read(cid), chats.waiting(cid), agent.error(cid), chats.head(cid).unseen
+        except (DamagedError, OSError) as e:
+            messages, waiting, error, unseen = [], [], str(e), False
+        digests = self.server.digests(cid, messages)
+        have = int(known[1]) if known else 0
+        start = have if known and have < len(digests) and digests[have] == known[2] else 0      # the agent can change what was there before
+        return {"mark": f"{len(messages)}-{digests[-1]}-{mark}", "from": start,
+                "messages": [{k: v for k, v in m.items() if k != "kept"} for m in messages[start:]],        # not what a provider keeps for itself
+                "draft": {k: v for k, v in draft.items() if k != "at"} if draft and draft["at"] == len(messages) else None,
+                "waiting": waiting, "running": mark > 0, "background": agent.behind(cid), "error": error, "connect": agent.to_connect(cid),
+                "about": {"title": chats.about(cid).get("title") or "", "unseen": unseen, **self._picked(cid)},
+                "sides": [side for one in sorted(chats.sides(cid)) for side in self._side(one)],
+                "stats": chats.stats(cid), "problems": self.server.problems.now()}
 
     def _side(self, cid: str) -> list[dict[str, Any]]:
         chats = self.server.chats
@@ -86,23 +118,11 @@ class _Api(BaseHTTPRequestHandler):
                  "at": max((n for n, m in enumerate(all_) if "side" in m), default=0),
                  "talk": [{"asked": t["asked"] or ", ".join(Path(str(f)).name for f in t["files"]), "answer": t["answer"]} for t in talk]}]
 
-    def _send_chat(self, cid: str) -> None:
-        chats, agent = self.server.chats, self.server.agent
-        try:
-            messages, waiting, error = chats.read(cid), chats.waiting(cid), agent.error(cid)
-        except (DamagedError, OSError) as e:
-            messages, waiting, error = [], [], str(e)
-        messages = [{k: v for k, v in m.items() if k != "kept"} for m in messages]      # not what a provider keeps for itself
-        self.send({"messages": messages, "waiting": waiting, "running": agent.running(cid), "background": agent.behind(cid), "error": error, "connect": agent.to_connect(cid), "stats": chats.stats(cid), "problems": self.server.problems.now()})
-
-    def _send_picture(self, cid: str, kind: str, message: int, number: int) -> None:
-        try:    # only pictures that a chat mentions
-            said = self.server.chats.read(cid)[message]
-            file = Path([*(said["images"] if kind == "pictures" else said["shows"].values())][number])
-            data = file.read_bytes()
-        except (LookupError, TypeError, AttributeError, OSError, DamagedError):
+    def _send_picture(self, file: Path) -> None:
+        kind = mimetypes.guess_type(file.name)[0] or ""
+        if not kind.startswith("image/") or not file.is_file():
             return self.send({"error": "not found"}, code=404)
-        self.send(data, mimetypes.guess_type(file.name)[0] or "application/octet-stream")
+        self.send(file.read_bytes(), kind)
 
     def do_POST(self) -> None:
         if file := re.fullmatch(r"/chats/([\w-]+)/files/([^/?]+)", self.path):
@@ -130,33 +150,25 @@ class _Api(BaseHTTPRequestHandler):
 
     def _asked(self, body: Any) -> Callable[[], None]:
         """What to do. An error says that it makes no sense."""
-        chats, agent, model = self.server.chats, self.server.agent, self.server.model
-        path = re.fullmatch(r"/chats/([\w-]+)(?:/(back|stop|again|title|model|seen|delete))?|/(model)", self.path)
+        chats, agent = self.server.chats, self.server.agent
+        path = re.fullmatch(r"/chats/([\w-]+)(?:/(about|back|stop|retry|delete))?", self.path)
         if not path:
             raise LookupError(self.path)
-        cid, what = path[1] or "", path[2] or path[3]
-        if cid and what in ("back", "again", "title", "model", "seen") and not chats.exists(cid):
+        cid, what = path[1], path[2]
+        if (what in ("back", "retry") or (what == "about" and "model" not in body)) and not chats.exists(cid):
             raise LookupError(cid)
         match what:
-            case "model":
-                provider, name, effort = body["provider"], body["model"], body.get("effort") or ""
-                if provider not in model.providers() or not isinstance(name, str) or not name or not isinstance(effort, str):
-                    raise ValueError("no such model")
-                return lambda: model.pick(provider, name, cid, effort)
+            case "about":
+                return self._note(cid, body)
             case "back":
                 time = float(body["time"])
                 return lambda: agent.take_back(cid, time)
             case "stop":
                 return lambda: agent.stop(cid)
-            case "again":
-                return lambda: agent.again(cid)
-            case "seen":
-                return lambda: chats.seen(cid)
+            case "retry":
+                return lambda: agent.retry(cid)
             case "delete":
                 return lambda: agent.delete(cid)
-            case "title":
-                title = " ".join(str(body["title"]).split())
-                return lambda: chats.note(cid, title=title)
         text, files, images = str(body["text"]), body.get("files") or [], body.get("images") or []
         if not all(isinstance(f, str) and chats.has_file(cid, f) for f in [*files, *images]):
             raise LookupError("no such file")
@@ -173,6 +185,26 @@ class _Api(BaseHTTPRequestHandler):
                 agent.branch(source, cid, words, near if isinstance(near, int | float) else None)
             agent.say(cid, text, files, images, side, quoted)
         return say
+
+    def _note(self, cid: str, body: dict[str, Any]) -> Callable[[], None]:
+        """What to change about a chat."""
+        chats, model, values = self.server.chats, self.server.model, dict[str, str | bool]()
+        if not body or body.keys() - {"title", "unseen", "provider", "model", "effort"}:
+            raise ValueError("nothing that can be changed")
+        if "title" in body:
+            values["title"] = " ".join(str(body["title"]).split())
+        if "unseen" in body:
+            values["unseen"] = bool(body["unseen"])
+        picked = (body["provider"], body["model"], body.get("effort") or "") if body.keys() & {"provider", "model", "effort"} else None
+        if picked and not (picked[0] in model.providers() and picked[1] and all(isinstance(p, str) for p in picked)):
+            raise ValueError("no such model")
+
+        def note() -> None:
+            if picked:
+                model.pick(picked[0], picked[1], cid, picked[2])
+            if any(values[k] != (chats.about(cid).get(k) or type(values[k])()) for k in values):        # a view says often that it was seen
+                chats.note(cid, **values)
+        return note
 
     def address_string(self) -> str:
         return "novum"      # a socket file has no address

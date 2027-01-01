@@ -135,7 +135,7 @@ class Work:
             if now - one.ended > one.pause or self._model.now() != self._model.now(one.chat):      # the user picked another one
                 one.state = State.WORKING
                 self._use_model(one)
-                self._agent.again(one.chat)
+                self._agent.retry(one.chat)
             return
         if one.state is not State.WORKING:
             return

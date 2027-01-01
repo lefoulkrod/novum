@@ -6,7 +6,7 @@ import { way } from "./way.js";
 const KINDS = { command: "Ran", thinking: "Thought", note: "Note", output: "Result", said: "Said", again: "Trying again" };
 const TEXT = ".added .text, :is(.earlier, .answer, .saying) :is(p, li, tr, pre, h1, h2, h3, h4, h5, h6)";       // the pieces to look for words in
 const LINES = 6;        // of a command that is still being written
-export const NONE = { id: "", messages: [], waiting: [], running: false, background: [], error: null, problems: [], stats: {} };
+export const NONE = { id: "", messages: [], waiting: [], running: false, background: [], error: null, draft: null, about: {}, sides: [], problems: [], stats: {} };
 const about = error => (error ?? "").split("\n").slice(1).join("\n");        // an error says why in its first line, and here exactly what went wrong
 
 // One chat on the screen. The main chat is one, and the side question is another. more = { empty, bar, after, send, beside, asides, missed, drawn, openSide }
@@ -129,7 +129,7 @@ export function pane(root, more) {
     return row;
   }
   function failed(error) {
-    const box = el("div", "error"), other = press("retry", "", chat.connect ? "Connect" : "Model providers", () => novum.show("Providers/main")), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.again(chat.id); } finally { retry.disabled = false; } });
+    const box = el("div", "error"), other = press("retry", "", chat.connect ? "Connect" : "Model providers", () => novum.show("Providers/main")), retry = press("retry", "", "Try again", async () => { retry.disabled = true; try { await chats.retry(chat.id); } finally { retry.disabled = false; } });
     box.append(retry, other, inline(first(error), el("span")));
     if (about(error)) {
       const more = el("details");

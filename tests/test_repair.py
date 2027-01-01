@@ -77,7 +77,7 @@ def test_repair():
 
 
 def test_long_chat():
-    plan(Chat=[[["sed -i 's/\"for\": \"both\"/\"for\": \"user\"/' /home/agent/apps/Chat/data/chats/long.jsonl; echo '{\"role\": \"system\", \"content\": \"They printed something large.\", \"for\": \"both\"}' >> /home/agent/apps/Chat/data/chats/long.jsonl; curl -s --json '{}' http://localhost:4100/apps/Chat/api/chats/long/again"], "I made room in a chat."]])
+    plan(Chat=[[["sed -i 's/\"for\": \"both\"/\"for\": \"user\"/' /home/agent/apps/Chat/data/chats/long.jsonl; echo '{\"role\": \"system\", \"content\": \"They printed something large.\", \"for\": \"both\"}' >> /home/agent/apps/Chat/data/chats/long.jsonl; curl -s --json '{}' http://localhost:4100/apps/Chat/api/chats/long/retry"], "I made room in a chat."]])
     say("long", "echo TOO-BIG")
     check("a chat that is too long gets room and goes on by itself", until(lambda: chat("long")["messages"][-1]["content"] == "done" and not chat("long")["error"], 30) and until(lambda: box() is None, 15), chat("long"))
 
@@ -152,4 +152,4 @@ def test_no_answer():
     r = connecting("pick", "mine", "fake")
     check("a model that the user picks in Model providers is for repairs too", r["problem"] is None and json.loads(inside(f"cat {DATA}/model.json"))["provider"] == "mine", r)
     check("and it goes on with that at once", until(lambda: web("/apps/Weather/api/")[1] == "39 degrees", 15) and until(lambda: box() is None, 15), box())
-    check("what a chat uses does not change that", re.search("mine", inside("cat /home/agent/model.json")) and web("/apps/Chat/api/model", {"provider": "ollama", "model": "fake"})[0] == 200 and "mine" in inside(f"cat {DATA}/model.json"))
+    check("what a chat uses does not change that", re.search("mine", inside("cat /home/agent/model.json")) and web("/apps/Chat/api/chats/nothing-yet/about", {"provider": "ollama", "model": "fake"})[0] == 200 and "mine" in inside(f"cat {DATA}/model.json"))
