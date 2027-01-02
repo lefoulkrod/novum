@@ -13,7 +13,7 @@ from urllib.parse import unquote
 from chat.files import append_line, read_json, read_lines
 from chat.problems import Problems
 
-from ._message import attached, is_for, is_from_others, mistake
+from ._message import attached, is_for, is_from_others
 from ._recent import Mark, Recent, mark
 
 # A picture of this computer in what the agent says, as markdown. The view looks for the same, in views/chat/markdown.js
@@ -68,8 +68,7 @@ class Chats:
 
     def start(self, cid: str) -> dict[str, Any]:
         """Where a side chat goes on from. Any other has nothing here."""
-        first = next(iter(self._recent.lines(self.file(cid), "side_of")), {})
-        return first if isinstance(first.get("side_of"), str) and isinstance(first.get("until"), int | float) else {}
+        return self._recent.read(self.file(cid)).start
 
     def origin(self, cid: str) -> str:
         """The chat that a side chat goes on from, and that one from, and so on. Any other is its own."""
@@ -81,16 +80,14 @@ class Chats:
         """The messages in the file of a chat."""
         key = f"chats/{cid}"
         try:
-            messages = self._recent.lines(self.file(cid), "role")
-            wrong = next((w for w in map(mistake, messages) if w), None)
+            messages, _, broken, wrong = self._recent.read(self.file(cid))
         except OSError as e:
-            messages, wrong = [], str(e)
+            messages, broken, wrong = [], [], str(e)
         if wrong:
             wrong = f"{self.file(cid)} is damaged, so this chat is left alone. Repair the file. {wrong}"
             self._damaged.add(cid)
             self._problems.set(key, wrong)
             raise DamagedError(f"The file of this chat is damaged. Ask for a repair in a new chat.\n{wrong}")
-        broken = self._recent.broken(self.file(cid))
         if broken:
             self._damaged.add(cid)
         self._problems.set(key, f"Line {', '.join(map(str, broken))} of {self.file(cid)} is not a JSON object, so nobody sees it. Correct it." if broken else None)
@@ -132,7 +129,7 @@ class Chats:
 
     def waiting(self, cid: str) -> list[dict[str, Any]]:
         """Messages the agent has not read yet."""
-        return self._recent.lines(self._waiting_file(cid), "role")
+        return self._recent.read(self._waiting_file(cid)).messages
 
     def add_waiting(self, cid: str, message: dict[str, Any]) -> None:
         self._add(self._waiting_file(cid), message)

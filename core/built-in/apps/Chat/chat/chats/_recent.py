@@ -1,8 +1,10 @@
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from chat.files import read_lines
+
+from ._message import mistake
 
 type Mark = tuple[int, int] | None
 
@@ -16,28 +18,35 @@ def mark(path: Path) -> Mark:
     return now.st_mtime_ns, now.st_size
 
 
+class File(NamedTuple):
+    """What is in the file of a chat. Do not change it, because whoever asks next gets the same one."""
+    messages: list[dict[str, Any]]
+    start: dict[str, Any]       # where a side chat goes on from. Any other has nothing here
+    broken: list[int]           # the numbers of the lines that are no objects
+    wrong: str | None           # what would stop the agent from using the messages
+
+
 class Recent:
-    """The files that were read last, so that one that is asked for every second is only read again when it changed."""
+    """The files that were read last, so that one that is asked for every second is only read and checked again when it changed."""
 
     def __init__(self, most: int) -> None:
         self._most, self._lock = most, threading.Lock()
-        self._read: dict[Path, tuple[Mark, list[dict[str, Any]], list[int]]] = {}
+        self._read: dict[Path, tuple[Mark, File]] = {}
 
-    def lines(self, path: Path, key: str) -> list[dict[str, Any]]:
-        """Those that are objects with that key. Do not change what is in them, because whoever asks next gets the same ones."""
-        return [line for line in self._now(path)[1] if key in line]
-
-    def broken(self, path: Path) -> list[int]:
-        """The numbers of the lines that are no objects."""
-        return self._now(path)[2]
-
-    def _now(self, path: Path) -> tuple[Mark, list[dict[str, Any]], list[int]]:
+    def read(self, path: Path) -> File:
         now = mark(path)
         with self._lock:
             known = self._read.pop(path, None)
             if not known or known[0] != now:
-                known = now, *read_lines(path)
+                known = now, _read(path)
             self._read[path] = known        # it is the latest one now
             if len(self._read) > self._most:
                 del self._read[next(iter(self._read))]
-        return known
+        return known[1]
+
+
+def _read(path: Path) -> File:
+    lines, broken = read_lines(path)
+    messages, start = [line for line in lines if "role" in line], next((line for line in lines if "side_of" in line), {})
+    return File(messages, start if isinstance(start.get("side_of"), str) and isinstance(start.get("until"), int | float) else {},
+                broken, next((w for w in map(mistake, messages) if w), None))
